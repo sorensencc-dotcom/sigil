@@ -1,3 +1,19 @@
+export function resolveSafeCallbackUrl(rawCallbackUrl, token) {
+  if (typeof rawCallbackUrl !== 'string' || !rawCallbackUrl) return null;
+  let parsed;
+  try {
+    parsed = new URL(rawCallbackUrl);
+  } catch {
+    return null;
+  }
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+      !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)) {
+    return null;
+  }
+  parsed.searchParams.set('token', token);
+  return parsed.toString();
+}
+
 export function renderApprovalPage({ challenge, error = null } = {}) {
   const isInvalid = !challenge || challenge.used || (challenge.expiresAt && Date.parse(challenge.expiresAt) <= Date.now());
   const statusMessage = error ? `<div class="alert error">${escapeHtml(error)}</div>` : '';
@@ -99,6 +115,22 @@ export function renderApprovalPage({ challenge, error = null } = {}) {
       return btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=/g, '');
     }
 
+    function resolveSafeCallbackUrl(rawCallbackUrl, token) {
+      if (typeof rawCallbackUrl !== 'string' || !rawCallbackUrl) return null;
+      let parsed;
+      try {
+        parsed = new URL(rawCallbackUrl);
+      } catch {
+        return null;
+      }
+      if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+          !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)) {
+        return null;
+      }
+      parsed.searchParams.set('token', token);
+      return parsed.toString();
+    }
+
     const btn = document.getElementById('approve-btn');
     const statusText = document.getElementById('status-text');
 
@@ -144,8 +176,13 @@ export function renderApprovalPage({ challenge, error = null } = {}) {
         statusText.className = 'status-indicator success';
 
         if (callbackUrl) {
-          const sep = callbackUrl.includes('?') ? '&' : '?';
-          window.location.href = callbackUrl + sep + 'token=' + encodeURIComponent(data.token || challengeId);
+          const safeRedirectUrl = resolveSafeCallbackUrl(callbackUrl, data.token || challengeId);
+          if (safeRedirectUrl) {
+            window.location.href = safeRedirectUrl;
+          } else {
+            statusText.innerText = 'Error: Unsafe approval callback URL blocked.';
+            statusText.className = 'status-indicator error';
+          }
         } else {
           statusText.innerText = 'Approval Verified. You may close this tab.';
         }

@@ -534,6 +534,45 @@ test('authenticated approval challenge route returns public metadata only', asyn
   assert.equal(rejected.status, 400); assert.equal(rejected.body.code, 'APPROVAL_REQUIRED');
 });
 
+test('POST /v1/approval-challenges rejects unsafe callback URLs and accepts localhost HTTPS callbacks', async () => {
+  const challenges = new Map();
+  const server = createRelayServer({
+    relayOrigin: 'https://relay.example', approvalChallenges: challenges,
+    authenticate: async () => ({ endpoint_id: 'ep_codex' })
+  });
+  await new Promise((resolve) => server.listen(0, resolve)); const { port } = server.address();
+  try {
+    for (const callback_url of [
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      '/callback',
+      'callback',
+      'http://[invalid',
+      'not a url',
+      'http://evil.example/callback',
+      'https://evil.example/callback'
+    ]) {
+      const res = await request(port, { method: 'POST', path: '/v1/approval-challenges', body: { action_hash: 'sha256:abc', callback_url } });
+      assert.equal(res.status, 400, callback_url);
+      assert.equal(res.body.code, 'APPROVAL_REQUIRED', callback_url);
+    }
+    assert.equal(challenges.size, 0);
+
+    for (const callback_url of [
+      'https://127.0.0.1:4567/callback',
+      'https://localhost/cb',
+      'https://[::1]:8443/cb'
+    ]) {
+      const res = await request(port, { method: 'POST', path: '/v1/approval-challenges', body: { action_hash: 'sha256:abc', callback_url } });
+      assert.equal(res.status, 201, callback_url);
+      assert.equal(res.body.code, 'OK', callback_url);
+    }
+    assert.equal(challenges.size, 3);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('approval challenge rejects structured body.action (cannot authorize envelopes)', async () => {
   const challenges = new Map();
   const server = createRelayServer({ relayOrigin: 'https://relay.example', approvalChallenges: challenges, authenticate: async () => ({ endpoint_id: 'ep_codex' }) });
