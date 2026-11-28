@@ -11,7 +11,7 @@ import path from 'node:path';
 function request(port, token, { method, path, body, headers = {}, metadata = true } = {}) {
   const contractHeaders = metadata ? { 'x-sigil-request-id': 'request-1234', 'x-sigil-contract': 'sigil.connector/v1', 'x-sigil-caller': 'test-host', 'x-sigil-capability-scope': 'sigil.task/*' } : {};
   const authorizationHeader = token === null ? {} : { authorization: `Bearer ${token}` };
-  return new Promise((resolve, reject) => { const req = http.request({ port, method, path, headers: { ...authorizationHeader, 'content-type': 'application/json', ...contractHeaders, ...headers } }, (res) => { let text = ''; res.on('data', (chunk) => text += chunk); res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(text) })); }); req.on('error', reject); req.end(body ? JSON.stringify(body) : undefined); });
+  return new Promise((resolve, reject) => { const req = http.request({ port, method, path, headers: { ...authorizationHeader, 'content-type': 'application/json', ...contractHeaders, ...headers } }, (res) => { let text = ''; res.on('data', (chunk) => text += chunk); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(text) })); }); req.on('error', reject); req.end(body ? JSON.stringify(body) : undefined); });
 }
 
 test('connector server authenticates and exposes connector RPCs', async () => {
@@ -112,7 +112,7 @@ test('connector server exposes /mcp/memory for unified knowledge base access', a
   await app.listen();
   const port = app.address().port;
 
-  const res = await request(port, null, {
+  const res = await request(port, 'local-secret', {
     method: 'POST',
     path: '/mcp/memory',
     body: {
@@ -127,4 +127,209 @@ test('connector server exposes /mcp/memory for unified knowledge base access', a
   assert.equal(res.status, 200);
   assert.equal(res.body.id, 1);
   assert.equal(res.body.result.serverInfo.name, 'kb-context-cache');
+  assert.equal(res.headers['access-control-allow-origin'], undefined);
+});
+
+function countingKb() {
+  const calls = [];
+  const kbModule = {
+    daemonDatabase() { calls.push('daemonDatabase'); return {}; },
+    processRpcMessage(_db, message) {
+      calls.push(message?.method ?? 'message');
+      const result = message?.method === 'initialize'
+        ? { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'stub-kb' } }
+        : { content: [{ type: 'text', text: 'ok' }] };
+      return { jsonrpc: '2.0', id: message?.id ?? null, result };
+    }
+  };
+  return { calls, kbModule };
+}
+
+function rawMemory(port, { method, path = '/mcp/memory', token, headers = {}, body }) {
+  return new Promise((resolve, reject) => {
+    const reqHeaders = { ...headers };
+    if (token) reqHeaders.authorization = `Bearer ${token}`;
+    const req = http.request({ host: '127.0.0.1', port, method, path, headers: reqHeaders }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let parsed = null;
+        try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
+        resolve({ status: res.statusCode, headers: res.headers, text, body: parsed });
+      });
+    });
+    req.on('error', reject);
+    req.setTimeout(2000, () => { req.destroy(); reject(new Error('memory response timed out')); });
+    req.end(body);
+  });
+}
+
+function openMemorySse(port, { token, headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const reqHeaders = { accept: 'text/event-stream', ...headers };
+    if (token) reqHeaders.authorization = `Bearer ${token}`;
+    const req = http.request({ host: '127.0.0.1', port, method: 'GET', path: '/mcp/memory', headers: reqHeaders }, (res) => {
+      const chunks = [];
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({
+          status: res.statusCode,
+          headers: res.headers,
+          text: Buffer.concat(chunks).toString('utf8'),
+          close() { req.destroy(); res.destroy(); }
+        });
+      };
+      res.on('data', (chunk) => { chunks.push(chunk); if (res.statusCode === 200) finish(); });
+      res.on('end', finish);
+      res.on('error', (error) => { if (!settled) { settled = true; clearTimeout(timer); reject(error); } });
+    });
+    const timer = setTimeout(() => { req.destroy(); reject(new Error('memory SSE timed out')); }, 2000);
+    req.on('error', (error) => { clearTimeout(timer); reject(error); });
+    req.end();
+  });
+}
+
+function assertAcaoNotStar(headers) {
+  assert.notEqual(headers['access-control-allow-origin'], '*');
+}
+
+const memoryInit = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } });
+const memoryCall = JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'query_context_cache', arguments: { query: 'memory' } } });
+
+async function withMemoryServer(extra, fn) {
+  const kb = countingKb();
+  const app = createConnectorServer({ connector: { async sendTask() { return { accepted: true }; } }, token: 'local-secret', kbModule: kb.kbModule, ...extra });
+  await app.listen();
+  try { await fn(app.address().port, kb); }
+  finally { await app.close(); }
+}
+
+test('mcp memory rejects a missing or wrong bearer before the kb module', async () => {
+  await withMemoryServer({}, async (port, kb) => {
+    const missing = await rawMemory(port, { method: 'POST', body: memoryInit, headers: { 'content-type': 'application/json' } });
+    const wrong = await rawMemory(port, { method: 'POST', token: 'wrong-token', body: memoryInit, headers: { 'content-type': 'application/json' } });
+    const badOrigin = await rawMemory(port, { method: 'POST', body: memoryInit, headers: { 'content-type': 'application/json', origin: 'https://evil.example' } });
+    assert.equal(missing.status, 401);
+    assert.deepEqual(missing.body, { code: 'UNAUTHENTICATED', message: 'Authentication required' });
+    assert.equal(wrong.status, 401);
+    assert.deepEqual(wrong.body, { code: 'UNAUTHENTICATED', message: 'Authentication required' });
+    assert.equal(badOrigin.status, 401);
+    assert.equal(badOrigin.body.code, 'UNAUTHENTICATED');
+    assertAcaoNotStar(missing.headers);
+    assertAcaoNotStar(wrong.headers);
+    assertAcaoNotStar(badOrigin.headers);
+    assert.equal(kb.calls.length, 0);
+  });
+});
+
+test('mcp memory accepts a valid bearer and reaches the stub kb', async () => {
+  await withMemoryServer({}, async (port, kb) => {
+    const init = await rawMemory(port, { method: 'POST', token: 'local-secret', body: memoryInit, headers: { 'content-type': 'application/json' } });
+    const call = await rawMemory(port, { method: 'POST', token: 'local-secret', body: memoryCall, headers: { 'content-type': 'application/json' } });
+    assert.equal(init.status, 200);
+    assert.equal(init.body.result.serverInfo.name, 'stub-kb');
+    assert.equal(call.status, 200);
+    assert.deepEqual(call.body.result.content, [{ type: 'text', text: 'ok' }]);
+    assert.deepEqual(kb.calls, ['daemonDatabase', 'initialize', 'daemonDatabase', 'tools/call']);
+    assert.deepEqual(Object.keys(init.headers).filter((name) => name.startsWith('access-control-')), []);
+    assert.deepEqual(Object.keys(call.headers).filter((name) => name.startsWith('access-control-')), []);
+    assertAcaoNotStar(init.headers);
+    assertAcaoNotStar(call.headers);
+  });
+});
+
+test('mcp memory SSE requires the same bearer', async () => {
+  await withMemoryServer({}, async (port, kb) => {
+    const denied = await openMemorySse(port);
+    try {
+      assert.equal(denied.status, 401);
+      assert.equal(JSON.parse(denied.text).code, 'UNAUTHENTICATED');
+      assert.equal(kb.calls.length, 0);
+      assertAcaoNotStar(denied.headers);
+    } finally { denied.close(); }
+    const sse = await openMemorySse(port, { token: 'local-secret' });
+    try {
+      assert.equal(sse.status, 200);
+      assert.equal(sse.headers['content-type'], 'text/event-stream');
+      assert.match(sse.text, /event:\s*endpoint/);
+      assert.match(sse.text, /\/mcp\/memory\/message\?sessionId=/);
+      assert.equal(sse.headers['access-control-allow-origin'], undefined);
+      assertAcaoNotStar(sse.headers);
+      assert.ok(kb.calls.includes('daemonDatabase'));
+    } finally { sse.close(); }
+  });
+});
+
+test('mcp memory CORS echoes only an allowlisted origin', async () => {
+  const origin = 'https://memory.example';
+  await withMemoryServer({ allowedOrigins: [origin, '*'] }, async (port, kb) => {
+    const preflight = await rawMemory(port, { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'POST' } });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.text, '');
+    assert.equal(preflight.headers['access-control-allow-origin'], origin);
+    assert.equal(preflight.headers.vary, 'Origin');
+    assert.equal(preflight.headers['access-control-allow-methods'], 'GET, POST, OPTIONS');
+    assert.equal(preflight.headers['access-control-allow-headers'], 'Content-Type, Authorization, Mcp-Session-Id');
+    assert.equal(kb.calls.length, 0);
+
+    const posted = await rawMemory(port, { method: 'POST', token: 'local-secret', body: memoryInit, headers: { 'content-type': 'application/json', origin } });
+    assert.equal(posted.status, 200);
+    assert.equal(posted.headers['access-control-allow-origin'], origin);
+    assert.equal(posted.headers.vary, 'Origin');
+    assertAcaoNotStar(posted.headers);
+    assert.ok(kb.calls.includes('initialize'));
+
+    const beforeBlock = kb.calls.length;
+    const blockedPreflight = await rawMemory(port, { method: 'OPTIONS', headers: { origin: 'https://evil.example' } });
+    const blockedPost = await rawMemory(port, { method: 'POST', token: 'local-secret', body: memoryCall, headers: { 'content-type': 'application/json', origin: 'https://evil.example' } });
+    const missingOriginPreflight = await rawMemory(port, { method: 'OPTIONS' });
+    assert.equal(blockedPreflight.status, 403);
+    assert.equal(blockedPreflight.body.code, 'ORIGIN_NOT_ALLOWED');
+    assert.equal(blockedPost.status, 403);
+    assert.equal(blockedPost.body.code, 'ORIGIN_NOT_ALLOWED');
+    assert.equal(missingOriginPreflight.status, 403);
+    assert.equal(missingOriginPreflight.body.code, 'ORIGIN_NOT_ALLOWED');
+    assert.equal(blockedPreflight.headers['access-control-allow-origin'], undefined);
+    assert.equal(blockedPost.headers['access-control-allow-origin'], undefined);
+    assertAcaoNotStar(blockedPreflight.headers);
+    assertAcaoNotStar(blockedPost.headers);
+    assert.equal(kb.calls.length, beforeBlock);
+  });
+});
+
+test('mcp memory auth does not change /v1 auth or rate limits', async () => {
+  const kb = countingKb();
+  let calls = 0;
+  const app = createConnectorServer({
+    connector: { async sendTask() { calls += 1; return { accepted: true }; } },
+    token: 'local-secret',
+    kbModule: kb.kbModule,
+    maxRequestsPerWindow: 1,
+    rateWindowMs: 60_000
+  });
+  await app.listen();
+  const port = app.address().port;
+  try {
+    const memory = await rawMemory(port, { method: 'POST', token: 'local-secret', body: memoryInit, headers: { 'content-type': 'application/json' } });
+    const missing = await request(port, null, { method: 'POST', path: '/v1/tasks', body: {} });
+    const first = await request(port, 'local-secret', { method: 'POST', path: '/v1/tasks', body: {} });
+    const second = await request(port, 'local-secret', { method: 'POST', path: '/v1/tasks', body: {}, headers: { 'x-sigil-request-id': 'request-second' } });
+    assert.equal(memory.status, 200);
+    assert.equal(missing.status, 401);
+    assert.equal(missing.body.code, 'UNAUTHENTICATED');
+    assert.equal(first.status, 200);
+    assert.equal(first.body.result.accepted, true);
+    assert.equal(second.status, 429);
+    assert.equal(second.body.code, 'RATE_LIMITED');
+    assert.equal(calls, 1);
+    assertAcaoNotStar(memory.headers);
+    assertAcaoNotStar(first.headers);
+    assertAcaoNotStar(missing.headers);
+  } finally {
+    await app.close();
+  }
 });

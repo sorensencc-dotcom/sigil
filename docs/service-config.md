@@ -158,6 +158,33 @@ To check the port and start only this config's components when it is down, run `
 
 The connector provider must be one of Sigil's built-in adapters. The service config does not accept arbitrary commands or arguments.
 
+### Securing the MCP memory endpoint
+
+Every `/mcp/memory` request must send `Authorization: Bearer <connector_token>`. The SSE `GET` and the message `POST` both require that header.
+
+The token is `connector_token` in the connector identity file. Pass `--token` when that field is missing. When both are set, the daemon uses the identity value. The daemon exits with an error when the identity has no `connector_token` and `--token` is absent.
+
+A client that reaches the connector through Tailscale serve must send the same header. Tailscale serve does not add it.
+
+Cross-origin browser access is off unless you set an allowlist. Pass `--allowed-origin` once per origin, or set `SIGIL_CONNECTOR_ALLOWED_ORIGINS` to a comma-separated list. Each value must be an `http` or `https` origin with no path. The connector echoes that exact `Origin`. It does not send `Access-Control-Allow-Origin: *`.
+
+`modules/grok-bridge/config.json` sets the memory URL and sends no header. Add `Authorization` on the MCP client entry.
+
+```json
+{
+  "mcpServers": {
+    "kb-context-cache": {
+      "url": "http://127.0.0.1:4411/mcp/memory",
+      "headers": {
+        "Authorization": "Bearer <connector_token>"
+      }
+    }
+  }
+}
+```
+
+`connector-health` reads `connector_token` from each connector identity and sends it on the probe. A probe without that token gets `401`, and the health check reports the connector as down.
+
 ## CLI commands
 
 ### `sigil doctor` validation

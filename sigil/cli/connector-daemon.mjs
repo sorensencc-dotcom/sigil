@@ -15,15 +15,36 @@ const options = {
   port: { type: 'string', default: '4411' },
   'relay-url': { type: 'string' },
   identity: { type: 'string', default: '.sigil/grokbot.identity.json' },
-  token: { type: 'string', default: 'token_local_dev' },
+  token: { type: 'string' },
+  'allowed-origin': { type: 'string', multiple: true },
   'handoff-pins': { type: 'string' }
 };
+
+function isExactHttpOrigin(value) {
+  if (typeof value !== 'string' || value.length === 0 || value === '*') return false;
+  let url;
+  try { url = new URL(value); } catch { return false; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  if (url.username || url.password || url.search || url.hash) return false;
+  if (url.pathname !== '/' && url.pathname !== '') return false;
+  return value === url.origin;
+}
 
 const { values } = parseArgs({ options, allowPositionals: true });
 const port = parseInt(values.port, 10);
 const relayUrl = values['relay-url'];
 const identityPath = values.identity;
-const token = values.token;
+
+const allowedOrigins = [
+  ...(values['allowed-origin'] ?? []),
+  ...String(process.env.SIGIL_CONNECTOR_ALLOWED_ORIGINS ?? '').split(',').map((part) => part.trim()).filter(Boolean)
+];
+for (const origin of allowedOrigins) {
+  if (!isExactHttpOrigin(origin)) {
+    console.error(`Invalid allowed origin "${origin}". Use an http or https origin with no path, query, or "*".`);
+    process.exit(1);
+  }
+}
 
 // Keys whose signed room messages commit_handoff_memory accepts as evidence:
 // a JSON array of { endpoint_id, key_id, public_key_spki }, or an exported
@@ -46,6 +67,13 @@ if (!fs.existsSync(identityPath)) {
 }
 
 const identity = loadIdentity(identityPath);
+const identityToken = typeof identity.connector_token === 'string' && identity.connector_token.length > 0 ? identity.connector_token : undefined;
+const flagToken = typeof values.token === 'string' && values.token.length > 0 ? values.token : undefined;
+if (!identityToken && !flagToken) {
+  console.error('Refusing to start. The connector identity has no connector_token and --token was not set.');
+  process.exit(1);
+}
+const connectorToken = identityToken ?? flagToken;
 const privateKey = crypto.createPrivateKey(identity.private_key_pem ?? identity.private_key);
 
 // Memory-only mode (no --relay-url): /mcp/memory works, relay-backed routes fail closed.
@@ -78,9 +106,10 @@ const connector = createConnector({
 
 const connectorApp = createConnectorServer({
   connector,
-  token: identity.connector_token ?? token,
+  token: connectorToken,
   allowedCallers: [],
-  handoffTrustedKeys
+  handoffTrustedKeys,
+  allowedOrigins
 });
 
 connectorApp.server.listen(port, '127.0.0.1', () => {

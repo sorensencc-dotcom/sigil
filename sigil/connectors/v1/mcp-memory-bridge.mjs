@@ -155,6 +155,41 @@ function createFallbackKb() {
 
 // A tools/call can report failure as a JSON-RPC error or, per MCP, as a
 // result with isError set (kb-sync's vfs_upsert_document does the latter).
+const MEMORY_CORS_METHODS = 'GET, POST, OPTIONS';
+const MEMORY_CORS_HEADERS = 'Content-Type, Authorization, Mcp-Session-Id';
+
+function allowedOriginList(allowedOrigins) {
+  if (!Array.isArray(allowedOrigins)) return [];
+  return allowedOrigins.filter((origin) => typeof origin === 'string' && origin.length > 0 && origin !== '*');
+}
+
+export function isMcpMemoryPath(url) {
+  const pathname = new URL(url, 'http://localhost').pathname.replace(/\/+$/, '');
+  return pathname.startsWith('/mcp/memory');
+}
+
+// 'absent' sends no CORS headers. 'allow' echoes the request Origin. 'deny' sends none.
+export function applyMcpMemoryCors(request, response, allowedOrigins = []) {
+  const origin = request.headers?.origin;
+  if (origin === undefined) return 'absent';
+  if (typeof origin !== 'string' || !allowedOriginList(allowedOrigins).includes(origin)) return 'deny';
+  response.setHeader('Access-Control-Allow-Origin', origin);
+  response.setHeader('Vary', 'Origin');
+  response.setHeader('Access-Control-Allow-Methods', MEMORY_CORS_METHODS);
+  response.setHeader('Access-Control-Allow-Headers', MEMORY_CORS_HEADERS);
+  return 'allow';
+}
+
+export function memoryPreflight(request, response, allowedOrigins = []) {
+  if (applyMcpMemoryCors(request, response, allowedOrigins) !== 'allow') {
+    response.writeHead(403, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ code: 'ORIGIN_NOT_ALLOWED' }));
+    return;
+  }
+  response.writeHead(204);
+  response.end();
+}
+
 function toolCallFailure(response) {
   if (!response || typeof response !== 'object') return { message: 'no response from memory backend' };
   if (response.error) return response.error;
@@ -173,8 +208,9 @@ function toolCallFailure(response) {
  * pins are ignored, since a caller could pin a key it generated itself. With
  * no trusted keys configured, commit_handoff_memory refuses every handoff.
  */
-export function createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKeys = [] } = {}) {
+export function createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKeys = [], allowedOrigins = [] } = {}) {
   const trustedKeys = Array.isArray(handoffTrustedKeys) ? handoffTrustedKeys : [];
+  const origins = allowedOriginList(allowedOrigins);
   let kbModulePromise = null;
 
   async function getKbModule() {
@@ -205,12 +241,6 @@ export function createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKe
 
   const sseSessions = new Map();
 
-  function setCors(response) {
-    response.setHeader('Access-Control-Allow-Origin', '*');
-    response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-sigil-idempotency-key');
-  }
-
   async function readBody(request, maxBytes = 1024 * 1024) {
     const chunks = [];
     let size = 0;
@@ -224,18 +254,19 @@ export function createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKe
   }
 
   async function handleRequest(request, response) {
+    if (!isMcpMemoryPath(request.url)) return false;
+
     const parsedUrl = new URL(request.url, 'http://localhost');
     const pathname = parsedUrl.pathname.replace(/\/+$/, '');
 
-    if (!pathname.startsWith('/mcp/memory')) {
-      return false;
+    if (request.method === 'OPTIONS') {
+      memoryPreflight(request, response, origins);
+      return true;
     }
 
-    setCors(response);
-
-    if (request.method === 'OPTIONS') {
-      response.writeHead(204);
-      response.end();
+    if (applyMcpMemoryCors(request, response, origins) === 'deny') {
+      response.writeHead(403, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ code: 'ORIGIN_NOT_ALLOWED' }));
       return true;
     }
 
