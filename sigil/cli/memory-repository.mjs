@@ -938,7 +938,8 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       grant.revoked_at = (now instanceof Date ? now : new Date(now)).toISOString();
       return { ...grant, duplicate: false };
     },
-    async createApprovalChallenge(challenge, { onChange = null } = {}) {
+    async createApprovalChallenge(challenge, { onChange = null, now = new Date() } = {}) {
+      const timestamp = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
       return this.withTransaction(async () => {
         const row = {
           challenge_id: challenge.id,
@@ -947,7 +948,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
           webauthn_challenge: challenge.webauthnChallenge,
           callback_url: challenge.callbackUrl,
           status: 'pending',
-          created_at: new Date().toISOString(),
+          created_at: timestamp,
           expires_at: challenge.expiresAt,
           conversation_id: challenge.conversationId ?? null,
           message_id: challenge.messageId ?? null,
