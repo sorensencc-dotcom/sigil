@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { consumeApprovalResult, coseKeyToPublicKey, createApprovalChallenge, parseAttestationObject, verifyPackedAttestation, verifyWebAuthnApproval, verifyWebAuthnSignature } from './approval-ceremony.mjs';
+import { consumeApprovalResult, coseKeyToPublicKey, createApprovalChallenge, parseAttestationObject, validateApprovalCallbackUrl, verifyPackedAttestation, verifyWebAuthnApproval, verifyWebAuthnSignature } from './approval-ceremony.mjs';
 import crypto from 'node:crypto';
 
 function cborMap(entries) {
@@ -31,6 +31,32 @@ test('approval URL uses relay origin and binds challenge to action', () => {
 test('approval challenge requires HTTPS relay and localhost callback', () => {
   assert.throws(() => createApprovalChallenge({ relayOrigin: 'http://relay.example', actionHash: 'sha256:abc', callbackUrl: 'http://127.0.0.1/cb' }), { code: 'APPROVAL_REQUIRED' });
   assert.throws(() => createApprovalChallenge({ relayOrigin: 'https://relay.example', actionHash: 'sha256:abc', callbackUrl: 'http://evil.example/cb' }), { code: 'APPROVAL_REQUIRED' });
+});
+
+test('validateApprovalCallbackUrl and createApprovalChallenge enforce absolute localhost HTTP(S) callbacks', () => {
+  for (const valid of [
+    'http://127.0.0.1:4567/callback',
+    'https://127.0.0.1:4567/callback',
+    'https://localhost/cb',
+    'https://[::1]:8443/cb'
+  ]) {
+    assert.equal(validateApprovalCallbackUrl(valid).href, new URL(valid).href);
+    const challenge = createApprovalChallenge({ relayOrigin: 'https://relay.example', actionHash: 'sha256:abc', callbackUrl: valid });
+    assert.equal(challenge.callbackUrl, valid);
+  }
+  for (const invalid of [
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    '/callback',
+    'callback',
+    'http://[invalid',
+    'not a url',
+    'http://evil.example/cb',
+    'https://evil.example/cb'
+  ]) {
+    assert.throws(() => validateApprovalCallbackUrl(invalid), { code: 'APPROVAL_REQUIRED' });
+    assert.throws(() => createApprovalChallenge({ relayOrigin: 'https://relay.example', actionHash: 'sha256:abc', callbackUrl: invalid }), { code: 'APPROVAL_REQUIRED' });
+  }
 });
 
 test('approval result is single-use and action-bound', () => {

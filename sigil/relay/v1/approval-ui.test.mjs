@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { renderApprovalPage } from './approval-ui.mjs';
+import vm from 'node:vm';
+import { renderApprovalPage, resolveSafeCallbackUrl } from './approval-ui.mjs';
 import { createRelayServer } from './http-server.mjs';
 
 test('renderApprovalPage renders expired message when challenge is expired or used', () => {
@@ -335,4 +336,81 @@ test('renderApprovalPage truncates a very long body and flags it', () => {
 test('renderApprovalPage says so when the challenge carries no envelope', () => {
   const html = renderApprovalPage({ challenge: activeChallenge() });
   assert.match(html, /did not attach the action details/);
+});
+
+test('resolveSafeCallbackUrl allows only absolute localhost HTTP(S) URLs', () => {
+  assert.equal(resolveSafeCallbackUrl('http://127.0.0.1:4567/callback', 'tok_1'), 'http://127.0.0.1:4567/callback?token=tok_1');
+  assert.equal(resolveSafeCallbackUrl('https://127.0.0.1:4567/callback', 'tok_1'), 'https://127.0.0.1:4567/callback?token=tok_1');
+  assert.equal(resolveSafeCallbackUrl('https://localhost/cb?state=ok', 'tok_1'), 'https://localhost/cb?state=ok&token=tok_1');
+  assert.equal(resolveSafeCallbackUrl('https://[::1]:8443/cb', 'tok_1'), 'https://[::1]:8443/cb?token=tok_1');
+  for (const unsafe of [
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    '/callback',
+    'callback',
+    'http://[invalid',
+    'not a url',
+    'http://evil.example/callback',
+    'https://evil.example/callback',
+    ''
+  ]) {
+    assert.equal(resolveSafeCallbackUrl(unsafe, 'tok_1'), null, unsafe);
+  }
+});
+
+test('rendered approval page script blocks navigation for unsafe callback URLs and navigates for localhost HTTPS', async () => {
+  async function runRenderedApprovalScript(callbackUrl) {
+    const html = renderApprovalPage({
+      challenge: activeChallenge({ callbackUrl, webauthnChallenge: 'dGVzdA' })
+    });
+    assert.match(html, /function resolveSafeCallbackUrl\(/);
+    const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(scriptMatch);
+    let clickHandler = null;
+    const btn = { disabled: false, addEventListener(event, fn) { if (event === 'click') clickHandler = fn; } };
+    const statusText = { innerText: '', className: '' };
+    const win = { location: { href: 'https://relay.example/approve' } };
+    vm.runInNewContext(scriptMatch[1], {
+      document: { getElementById: (id) => (id === 'approve-btn' ? btn : statusText) },
+      navigator: {
+        credentials: {
+          get: async () => ({
+            id: 'cred_1',
+            response: {
+              clientDataJSON: new Uint8Array([1]).buffer,
+              authenticatorData: new Uint8Array([2]).buffer,
+              signature: new Uint8Array([3]).buffer
+            }
+          })
+        }
+      },
+      fetch: async () => ({ ok: true, json: async () => ({ token: 'tok_approved' }) }),
+      window: win,
+      URL,
+      atob,
+      btoa,
+      Uint8Array,
+      encodeURIComponent
+    });
+    assert.equal(typeof clickHandler, 'function');
+    await clickHandler();
+    return { href: win.location.href, statusText };
+  }
+
+  for (const unsafe of [
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    '/callback',
+    'callback',
+    'http://[invalid',
+    'https://evil.example/callback'
+  ]) {
+    const { href, statusText } = await runRenderedApprovalScript(unsafe);
+    assert.equal(href, 'https://relay.example/approve', unsafe);
+    assert.equal(statusText.className, 'status-indicator error', unsafe);
+    assert.match(statusText.innerText, /Unsafe approval callback URL blocked/, unsafe);
+  }
+
+  const allowed = await runRenderedApprovalScript('https://127.0.0.1:4567/callback');
+  assert.equal(allowed.href, 'https://127.0.0.1:4567/callback?token=tok_approved');
 });

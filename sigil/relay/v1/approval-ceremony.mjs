@@ -93,14 +93,30 @@ export function verifyWebAuthnAssertion({ clientDataJSON, authenticatorData, sig
   } catch { return false; }
 }
 
+const ALLOWED_CALLBACK_PROTOCOLS = new Set(['http:', 'https:']);
+const ALLOWED_LOCALHOST_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+export function validateApprovalCallbackUrl(callbackUrl) {
+  if (typeof callbackUrl !== 'string' || !callbackUrl) {
+    throw Object.assign(new Error('Approval callback URL must be an absolute localhost HTTP(S) URL'), { code: 'APPROVAL_REQUIRED' });
+  }
+  let callback;
+  try {
+    callback = new URL(callbackUrl);
+  } catch {
+    throw Object.assign(new Error('Approval callback URL must be an absolute localhost HTTP(S) URL'), { code: 'APPROVAL_REQUIRED' });
+  }
+  if (!ALLOWED_CALLBACK_PROTOCOLS.has(callback.protocol) || !ALLOWED_LOCALHOST_HOSTS.has(callback.hostname)) {
+    throw Object.assign(new Error('Approval callback URL must be an absolute localhost HTTP(S) URL'), { code: 'APPROVAL_REQUIRED' });
+  }
+  return callback;
+}
+
 export function createApprovalChallenge({ relayOrigin, actionHash, endpointId, callbackUrl, ttlMs = 5 * 60 * 1000 } = {}) {
   const origin = new URL(relayOrigin);
-  const callback = new URL(callbackUrl);
-  if (origin.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname)) {
+  validateApprovalCallbackUrl(callbackUrl);
+  if (origin.protocol !== 'https:' && !ALLOWED_LOCALHOST_HOSTS.has(origin.hostname)) {
     throw Object.assign(new Error('Approval origin must use HTTPS'), { code: 'APPROVAL_REQUIRED' });
-  }
-  if (callback.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(callback.hostname)) {
-    throw Object.assign(new Error('Approval callback must be localhost HTTP'), { code: 'APPROVAL_REQUIRED' });
   }
   const id = crypto.randomUUID();
   const token = crypto.randomBytes(32).toString('base64url');

@@ -16,7 +16,7 @@ import { bindChallengeEnvelope } from './approval-envelope.mjs';
 import { createFloorWardenReplyHandler } from './floor-warden-replies.mjs';
 import { createFloorWardenGate } from './floor-warden-gate.mjs';
 import { applyBrowserCors, isBrowserRoute } from './browser-cors.mjs';
-import { createApprovalChallenge, coseKeyToPublicKey, parseAttestationObject, verifyPackedAttestation, verifyWebAuthnApproval, verifyWebAuthnAssertion } from './approval-ceremony.mjs';
+import { createApprovalChallenge, coseKeyToPublicKey, parseAttestationObject, validateApprovalCallbackUrl, verifyPackedAttestation, verifyWebAuthnApproval, verifyWebAuthnAssertion } from './approval-ceremony.mjs';
 import { renderApprovalPage } from './approval-ui.mjs';
 import { computeActionHash } from './action-hash.mjs';
 import { normalizeIssuer } from './issuer-normalization.mjs';
@@ -801,6 +801,12 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       if (!actionHash || !body?.callback_url || !effectiveRelayOrigin || !principal?.endpoint_id) {
         response.writeHead(400, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'APPROVAL_REQUIRED', message: 'Approval challenge fields are required', details: {} }));
+      }
+      try {
+        validateApprovalCallbackUrl(body.callback_url);
+      } catch (error) {
+        response.writeHead(400, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
+        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'APPROVAL_REQUIRED', message: error.message, details: {} }));
       }
       if (approvalChallenges.size >= maxPendingApprovals) {
         response.writeHead(429, { 'content-type': 'application/json', 'x-sigil-request-id': requestId, 'retry-after': '60' });
