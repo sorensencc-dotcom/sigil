@@ -30,6 +30,7 @@ test('mcp memory bridge: handles direct HTTP POST JSON-RPC initialize and tools/
       })
     });
     assert.equal(initRes.status, 200);
+    assert.equal(initRes.headers.get('access-control-allow-origin'), null);
     const initData = await initRes.json();
     assert.equal(initData.id, 1);
     assert.equal(initData.result.serverInfo.name, 'kb-context-cache');
@@ -224,6 +225,56 @@ test('mcp memory bridge: cleanly falls back to built-in cache provider when exte
     assert.equal(toolsData.id, 101);
     const toolNames = toolsData.result.tools.map((t) => t.name);
     assert.ok(toolNames.includes('query_context_cache'));
+  } finally {
+    bridge.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('mcp memory bridge rejects a disallowed Origin before kb and never sends a wildcard', async () => {
+  const calls = [];
+  const bridge = createMcpMemoryBridge({
+    allowedOrigins: ['https://memory.example', '*'],
+    kbModule: {
+      daemonDatabase() { calls.push('db'); return {}; },
+      processRpcMessage() { calls.push('rpc'); return { jsonrpc: '2.0', id: 1, result: {} }; }
+    }
+  });
+  const server = http.createServer(async (req, res) => {
+    const handled = await bridge.handleRequest(req, res);
+    if (!handled) {
+      res.writeHead(404);
+      res.end('Not Found');
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const baseUrl = `http://127.0.0.1:${port}/mcp/memory`;
+  try {
+    const denied = await fetch(baseUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    });
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).code, 'ORIGIN_NOT_ALLOWED');
+    assert.equal(denied.headers.get('access-control-allow-origin'), null);
+    assert.equal(calls.length, 0);
+
+    const preflight = await fetch(baseUrl, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://memory.example', 'Access-Control-Request-Method': 'POST' }
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://memory.example');
+    assert.equal(preflight.headers.get('vary'), 'Origin');
+    assert.notEqual(preflight.headers.get('access-control-allow-origin'), '*');
+    assert.equal(calls.length, 0);
+
+    const bare = await fetch(baseUrl, { method: 'OPTIONS' });
+    assert.equal(bare.status, 403);
+    assert.equal((await bare.json()).code, 'ORIGIN_NOT_ALLOWED');
+    assert.equal(calls.length, 0);
   } finally {
     bridge.close();
     await new Promise((resolve) => server.close(resolve));

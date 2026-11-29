@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ensureConnector, isConnectorOnlyConfig } from './connector-health.mjs';
+import { ensureConnector, isConnectorOnlyConfig, probeMemoryEndpoint } from './connector-health.mjs';
 
 const connectorOnly = {
   version: 1,
@@ -54,6 +54,18 @@ test('ensureConnector starts only the given connector config when the port is do
   });
   assert.deepEqual(r, { status: 'started', ports: [4411] });
   assert.deepEqual(started, ['kb.json']);
+});
+
+test('probeMemoryEndpoint sends the connector bearer and treats a missing token as down', async () => {
+  const seen = [];
+  const fetchImpl = async (_url, opts) => {
+    seen.push(opts.headers.authorization);
+    const ok = opts.headers.authorization === 'Bearer probe-token';
+    return { ok, json: async () => (ok ? { result: { serverInfo: { name: 'kb' } } } : { code: 'UNAUTHENTICATED' }) };
+  };
+  assert.equal(await probeMemoryEndpoint(4411, { fetchImpl, token: 'probe-token' }), true);
+  assert.equal(await probeMemoryEndpoint(4411, { fetchImpl }), false);
+  assert.deepEqual(seen, ['Bearer probe-token', undefined]);
 });
 
 test('ensureConnector fails when the connector stays down after start', async () => {

@@ -1,5 +1,6 @@
 // Connector-only health probe: node sigil/cli/connector-health.mjs --service-config <path>
-// Probes each connector's /mcp/memory on 127.0.0.1. If one is down, runs
+// Probes each connector's /mcp/memory on 127.0.0.1 with the identity bearer.
+// If one is down, runs
 // `sigil service start --service-config <path>`, which starts only the
 // components in that file. Refuses any config that is not connector-only,
 // so it can never touch the room stack.
@@ -8,17 +9,20 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadServiceConfigFile, validateServiceConfig } from './service-config.mjs';
 import { cmdService } from './service-command.mjs';
+import { loadIdentity } from './identity.mjs';
 
 export function isConnectorOnlyConfig(config) {
   return Array.isArray(config?.connectors) && config.connectors.length > 0
     && config.relay === undefined && config.rooms_web === undefined && config.agents === undefined;
 }
 
-export async function probeMemoryEndpoint(port, { fetchImpl = globalThis.fetch, timeoutMs = 3000 } = {}) {
+export async function probeMemoryEndpoint(port, { fetchImpl = globalThis.fetch, timeoutMs = 3000, token } = {}) {
   try {
+    const headers = { 'content-type': 'application/json' };
+    if (typeof token === 'string' && token.length > 0) headers.authorization = `Bearer ${token}`;
     const res = await fetchImpl(`http://127.0.0.1:${port}/mcp/memory`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } }),
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -33,6 +37,7 @@ export async function ensureConnector({
   configPath,
   loadConfig = loadServiceConfigFile,
   probe = probeMemoryEndpoint,
+  readIdentity = loadIdentity,
   start = (p) => cmdService(['start', '--service-config', p]),
   retries = 10,
   delayMs = 500,
@@ -47,7 +52,17 @@ export async function ensureConnector({
   }
   const ports = config.connectors.map((c) => c.port);
   const down = async () => {
-    const states = await Promise.all(ports.map((p) => probe(p)));
+    const states = await Promise.all(config.connectors.map(async (connector) => {
+      if (probe !== probeMemoryEndpoint) return probe(connector.port);
+      let token;
+      try {
+        const value = readIdentity(connector.identity)?.connector_token;
+        token = typeof value === 'string' && value.length > 0 ? value : undefined;
+      } catch {
+        token = undefined;
+      }
+      return probeMemoryEndpoint(connector.port, { token });
+    }));
     return ports.filter((_, i) => !states[i]);
   };
 

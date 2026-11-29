@@ -4,7 +4,7 @@ import { validateConnectorRequest } from './connector-contract.mjs';
 import { verifyPluginManifest } from './plugin-manifest.mjs';
 import { capabilityForOperation } from './capability-policy.mjs';
 import { resolveContext } from './context-resolver.mjs';
-import { createMcpMemoryBridge } from './mcp-memory-bridge.mjs';
+import { applyMcpMemoryCors, createMcpMemoryBridge, isMcpMemoryPath, memoryPreflight } from './mcp-memory-bridge.mjs';
 
 const routes = new Map([
   ['POST /v1/tasks', 'sendTask'], ['GET /v1/inbox', 'checkInbox'], ['GET /v1/results', 'getResult'],
@@ -23,7 +23,7 @@ function reply(response, status, body) {
   response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(body));
 }
 
-export function createConnectorServer({ connector, token, manifest, publisherKeys, revokedPublisherKeys = new Set(), allowedCallers = [], maxInFlight = 32, maxRequestsPerWindow = 120, rateWindowMs = 60_000, contextRoot, contextGrants = [], resolveCaller, kbServerPath, kbModule, handoffTrustedKeys = [] } = {}) {
+export function createConnectorServer({ connector, token, manifest, publisherKeys, revokedPublisherKeys = new Set(), allowedCallers = [], maxInFlight = 32, maxRequestsPerWindow = 120, rateWindowMs = 60_000, contextRoot, contextGrants = [], resolveCaller, kbServerPath, kbModule, handoffTrustedKeys = [], allowedOrigins = [] } = {}) {
   if (!connector || !token) throw new Error('connector and token are required');
   if (!Number.isInteger(maxInFlight) || maxInFlight < 1 || !Number.isInteger(maxRequestsPerWindow) || maxRequestsPerWindow < 1 || !Number.isInteger(rateWindowMs) || rateWindowMs < 1) throw new Error('invalid connector abuse limits');
   const verifiedManifest = manifest ? verifyPluginManifest(manifest, { publisherKeys, revokedPublisherKeys }) : null;
@@ -32,13 +32,28 @@ export function createConnectorServer({ connector, token, manifest, publisherKey
   const expectedTokenDigest = crypto.createHash('sha256').update(String(token)).digest();
   let inFlight = 0;
   const callerWindows = new Map();
-  const mcpMemoryBridge = createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKeys });
-  const server = http.createServer(async (request, response) => {
-    if (await mcpMemoryBridge.handleRequest(request, response)) return;
+  const mcpMemoryBridge = createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKeys, allowedOrigins });
+  function bearerOk(request) {
     const authorization = request.headers.authorization;
     const suppliedToken = typeof authorization === 'string' && authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : '';
     const suppliedTokenDigest = crypto.createHash('sha256').update(suppliedToken).digest();
-    if (expectedTokenDigest.length !== suppliedTokenDigest.length || !crypto.timingSafeEqual(expectedTokenDigest, suppliedTokenDigest)) return reply(response, 401, { code: 'UNAUTHENTICATED', message: 'Authentication required' });
+    return expectedTokenDigest.length === suppliedTokenDigest.length && crypto.timingSafeEqual(expectedTokenDigest, suppliedTokenDigest);
+  }
+  const server = http.createServer(async (request, response) => {
+    if (isMcpMemoryPath(request.url)) {
+      if (request.method === 'OPTIONS') {
+        memoryPreflight(request, response, allowedOrigins);
+        return;
+      }
+      if (!bearerOk(request)) {
+        applyMcpMemoryCors(request, response, allowedOrigins);
+        return reply(response, 401, { code: 'UNAUTHENTICATED', message: 'Authentication required' });
+      }
+      if (applyMcpMemoryCors(request, response, allowedOrigins) === 'deny') return reply(response, 403, { code: 'ORIGIN_NOT_ALLOWED' });
+      if (await mcpMemoryBridge.handleRequest(request, response)) return;
+      return reply(response, 404, { code: 'CONTEXT_NOT_FOUND', message: 'Route not found' });
+    }
+    if (!bearerOk(request)) return reply(response, 401, { code: 'UNAUTHENTICATED', message: 'Authentication required' });
     const now = Date.now();
     const caller = resolveCaller ? await resolveCaller(request) : token;
     const window = callerWindows.get(caller) ?? { started: now, requests: 0 };

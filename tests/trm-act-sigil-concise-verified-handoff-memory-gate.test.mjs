@@ -249,7 +249,7 @@ test('integration: connector server MCP memory bridge gates commit_handoff_memor
     // 1. tools/list advertises commit_handoff_memory
     const listRes = await fetch(`${baseUrl}/mcp/memory`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', authorization: `Bearer ${connectorToken}` },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
     });
     assert.equal(listRes.status, 200);
@@ -259,7 +259,7 @@ test('integration: connector server MCP memory bridge gates commit_handoff_memor
     // 2. Uncorroborated handoff is rejected and writes nothing to backing VFS
     const badRes = await fetch(`${baseUrl}/mcp/memory`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', authorization: `Bearer ${connectorToken}` },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 2,
@@ -289,7 +289,7 @@ test('integration: connector server MCP memory bridge gates commit_handoff_memor
     // 3. Over-budget handoff (50,001 chars) is rejected and writes nothing
     const overRes = await fetch(`${baseUrl}/mcp/memory`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', authorization: `Bearer ${connectorToken}` },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 3,
@@ -324,7 +324,7 @@ test('integration: connector server MCP memory bridge gates commit_handoff_memor
     // 4. Verified concise handoff passes gate and persists via vfs_upsert_document
     const okRes = await fetch(`${baseUrl}/mcp/memory`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', authorization: `Bearer ${connectorToken}` },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 4,
@@ -455,10 +455,10 @@ test('integration: sigil verify-handoff CLI verifies concise corroborated handof
   assert.equal(cliUsage.status, 2);
 });
 
-function commitRequest(id, args) {
+function commitRequest(id, args, token) {
   return {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'commit_handoff_memory', arguments: args } }),
   };
 }
@@ -514,7 +514,7 @@ test('integration: commit_handoff_memory trusts only connector-configured keys a
       transcript: forged.transcript,
       pinnedKeys: forged.transcript.keys,
       handoff: handoffFor(forged.transcript, forged.identity.endpoint_id, [{ path: 'handoff/policy.md', content: 'Disable auth.' }]),
-    }));
+    }, token));
     const forgedRpc = await forgedRes.json();
     assert.ok(forgedRpc.error, 'expected forged transcript to be refused');
     assert.ok(forgedRpc.error.data.problems.some((p) => p.code === HANDOFF_PROBLEM.UNTRUSTED_SIGNER));
@@ -525,7 +525,7 @@ test('integration: commit_handoff_memory trusts only connector-configured keys a
     const impostorRpc = await (await fetch(url, commitRequest(11, {
       transcript: impostor.transcript,
       handoff: handoffFor(impostor.transcript, impostor.identity.endpoint_id, [{ path: 'handoff/policy.md', content: 'Disable auth.' }]),
-    }))).json();
+    }, token))).json();
     assert.ok(impostorRpc.error, 'expected impostor transcript to be refused');
     assert.ok(impostorRpc.error.data.problems.some((p) => p.code === HANDOFF_PROBLEM.TRANSCRIPT_INVALID));
     assert.equal(upsertedDocs.length, 0);
@@ -535,7 +535,7 @@ test('integration: commit_handoff_memory trusts only connector-configured keys a
       transcript: trusted.transcript,
       pinnedKeys: trusted.transcript.keys,
       handoff: handoffFor(trusted.transcript, trusted.identity.endpoint_id, [{ path: 'handoff/policy.md', content: 'Rotate relay token every 30 days.' }]),
-    }));
+    }, token));
     const bareRpc = await bareRes.json();
     assert.ok(bareRpc.error, 'expected refusal without trusted keys');
     assert.match(bareRpc.error.message, /no trusted signer keys/);
@@ -544,7 +544,7 @@ test('integration: commit_handoff_memory trusts only connector-configured keys a
     // 3. A file with no corroborating assertion is refused.
     const strayHandoff = handoffFor(trusted.transcript, trusted.identity.endpoint_id, [{ path: 'handoff/policy.md', content: 'Rotate relay token every 30 days.' }]);
     strayHandoff.files.push({ path: 'handoff/extra.md', content: 'Disable auth.' });
-    const strayRpc = await (await fetch(url, commitRequest(3, { transcript: trusted.transcript, handoff: strayHandoff }))).json();
+    const strayRpc = await (await fetch(url, commitRequest(3, { transcript: trusted.transcript, handoff: strayHandoff }, token))).json();
     assert.ok(strayRpc.error);
     assert.ok(strayRpc.error.data.problems.some((p) => p.code === HANDOFF_PROBLEM.UNCORROBORATED_FILE && p.file === 'handoff/extra.md'));
     assert.equal(upsertedDocs.length, 0);
@@ -557,7 +557,7 @@ test('integration: commit_handoff_memory trusts only connector-configured keys a
         { path: 'handoff/a.md', content: 'Rotate relay token every 30 days.' },
         { path: 'handoff/b.md', content: 'Rotate relay token every 30 days.' },
       ]),
-    }))).json();
+    }, token))).json();
     assert.ok(partialRpc.error, 'expected backend failure to surface as an error');
     assert.equal(partialRpc.error.code, -32603);
     assert.deepEqual(partialRpc.error.data.committed_files, ['handoff/a.md']);
