@@ -475,13 +475,14 @@ export class PostgresRepository {
 
   // onChange(client, challenge) runs inside the insert's transaction, before
   // commit; a throw rolls the insert back (rooms #269 signed hold events).
-  async createApprovalChallenge(challenge, { onChange = null } = {}) {
+  async createApprovalChallenge(challenge, { onChange = null, now = new Date() } = {}) {
+    const timestamp = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
     const insert = async (client) => {
       const result = await client.query(
         `INSERT INTO approval_challenges (challenge_id, endpoint_id, action_hash, webauthn_challenge, callback_url, token_hash, status, created_at, expires_at, conversation_id, message_id, capabilities, envelope)
          VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9, $10, $11, $12)
          RETURNING challenge_id, endpoint_id, action_hash, webauthn_challenge, callback_url, status, created_at, expires_at, conversation_id, message_id, capabilities`,
-        [challenge.id, challenge.endpointId, challenge.actionHash, challenge.webauthnChallenge, challenge.callbackUrl, crypto.createHash('sha256').update(challenge.token).digest('hex'), new Date().toISOString(), challenge.expiresAt,
+        [challenge.id, challenge.endpointId, challenge.actionHash, challenge.webauthnChallenge, challenge.callbackUrl, crypto.createHash('sha256').update(challenge.token).digest('hex'), timestamp, challenge.expiresAt,
           challenge.envelope ? challenge.conversationId : null, challenge.envelope ? challenge.messageId : null, challenge.envelope ? challenge.capabilities : null, challenge.envelope ? JSON.stringify(challenge.envelope) : null]
       );
       if (onChange) await onChange(client, approvalHookChallenge(result.rows[0]));

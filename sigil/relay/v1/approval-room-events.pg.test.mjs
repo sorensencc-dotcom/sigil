@@ -14,11 +14,11 @@ import { createApprovalRoomHook } from './approval-room-events.mjs';
 import { runApprovalExpiryPass } from './approval-expiry-sweep.mjs';
 
 const connectionString = process.env.SIGIL_TEST_DATABASE_URL;
-const NOW = new Date();
 
 test('postgres approval outcomes write signed room events atomically and the sweep writes expiry once', { skip: !connectionString }, async (t) => {
   assertDisposableTestDatabase(connectionString);
   await applyMigrations(connectionString, { reset: true });
+  const NOW = new Date();
   const pool = new pg.Pool({ connectionString });
   t.after(() => pool.end());
   const run = crypto.randomUUID().replaceAll('-', '_');
@@ -58,11 +58,11 @@ test('postgres approval outcomes write signed room events atomically and the swe
   const status = async (id) => (await pool.query('SELECT status FROM approval_challenges WHERE challenge_id = $1', [id])).rows[0]?.status;
 
   // A failed emit rolls the insert back.
-  await assert.rejects(repository.createApprovalChallenge(challenge(`chA_${run}`, new Date(NOW.getTime() + 60_000)), { onChange: async () => { throw new Error('emit failed'); } }), /emit failed/);
+  await assert.rejects(repository.createApprovalChallenge(challenge(`chA_${run}`, new Date(NOW.getTime() + 60_000)), { onChange: async () => { throw new Error('emit failed'); }, now: NOW }), /emit failed/);
   assert.equal(await status(`chA_${run}`), undefined);
 
   // Create and approve: one event each; a failed emit on finalize leaves it pending.
-  await repository.createApprovalChallenge(challenge(`chB_${run}`, new Date(NOW.getTime() + 60_000)), { onChange: hook('requested') });
+  await repository.createApprovalChallenge(challenge(`chB_${run}`, new Date(NOW.getTime() + 60_000)), { onChange: hook('requested'), now: NOW });
   await assert.rejects(repository.finalizeApprovalDecision({ challengeId: `chB_${run}`, humanId: human, credentialId: `cred_${run}`, endpointId: agent, now: NOW, onChange: async () => { throw new Error('emit failed'); } }), /emit failed/);
   assert.equal(await status(`chB_${run}`), 'pending');
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM approval_decisions WHERE nonce = $1', [`chB_${run}`])).rows[0].n, 0);
@@ -70,15 +70,17 @@ test('postgres approval outcomes write signed room events atomically and the swe
   assert.equal(await status(`chB_${run}`), 'consumed');
 
   // Cancel: one event; a repeat cancel writes nothing.
-  await repository.createApprovalChallenge(challenge(`chC_${run}`, new Date(NOW.getTime() + 60_000)), { onChange: hook('requested') });
+  await repository.createApprovalChallenge(challenge(`chC_${run}`, new Date(NOW.getTime() + 60_000)), { onChange: hook('requested'), now: NOW });
   await repository.cancelApprovalChallenge({ challengeId: `chC_${run}`, endpointId: agent, now: NOW, onChange: hook('cancelled') });
   assert.equal((await repository.cancelApprovalChallenge({ challengeId: `chC_${run}`, endpointId: agent, now: NOW, onChange: hook('cancelled') })).duplicate, true);
   assert.deepEqual(await kinds(), ['approval_requested', 'approval_granted', 'approval_requested', 'approval_cancelled']);
 
   // Expiry: two passes at once write one approval_expired; the unexpired hold stays pending.
-  await repository.createApprovalChallenge(challenge(`chD_${run}`, new Date(NOW.getTime() + 1000)), { onChange: hook('requested') });
-  await repository.createApprovalChallenge(challenge(`chE_${run}`, new Date(NOW.getTime() + 600_000)), { onChange: hook('requested') });
-  const later = new Date(NOW.getTime() + 5000);
+  await repository.createApprovalChallenge(challenge(`chD_${run}`, new Date(NOW.getTime() + 60_000)), { onChange: hook('requested'), now: NOW });
+  await repository.createApprovalChallenge(challenge(`chE_${run}`, new Date(NOW.getTime() + 600_000)), { onChange: hook('requested'), now: NOW });
+  const createdAt = (await pool.query('SELECT created_at FROM approval_challenges WHERE challenge_id = $1', [`chD_${run}`])).rows[0].created_at;
+  assert.ok(Math.abs(new Date(createdAt).getTime() - NOW.getTime()) <= 1);
+  const later = new Date(NOW.getTime() + 120_000);
   const results = await Promise.all([1, 2].map(() => runApprovalExpiryPass({ repository, systemIdentity: system, registered, stream, now: later })));
   assert.equal(results[0].expired + results[1].expired, 1);
   assert.equal(await status(`chD_${run}`), 'expired');
