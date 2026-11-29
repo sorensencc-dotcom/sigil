@@ -1,0 +1,24 @@
+sigil/relay/v1/http-server.mjs
+  s_5608f40eb58ffa::t_ec03c2c010baf3 27,582
+sigil/relay/v1/ag-ui-projection.mjs
+  s_5608f40eb58ffa::t_ec03c2c010baf3 5-8
+tests/trm-act-sigil-ag-ui-sse-event-adapter.test.mjs
+  s_5608f40eb58ffa::t_32e7d49fdec945 28
+  s_5608f40eb58ffa::t_9a29ab61780273 15,17-27,29-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd2be4d15238a6ca9010ba92aa9adbe4c99bc7de",
+  "prompts": {},
+  "sessions": {
+    "s_5608f40eb58ffa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a229ae-a8c7-7bf3-bd50-0c6291dcdd21",
+        "model": "gpt-5.6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
