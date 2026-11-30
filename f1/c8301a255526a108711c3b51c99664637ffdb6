@@ -1,0 +1,21 @@
+sigil/cli/secret-free-launch.test.mjs
+  s_051681a3c967b7::t_4234bb705b8732 79-84
+sigil/cli/secret-command.mjs
+  s_051681a3c967b7::t_4234bb705b8732 55-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f1c8301a255526a108711c3b51c99664637ffdb6",
+  "prompts": {},
+  "sessions": {
+    "s_051681a3c967b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39652f7d-2316-4753-884c-7159e0ae5a94",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
