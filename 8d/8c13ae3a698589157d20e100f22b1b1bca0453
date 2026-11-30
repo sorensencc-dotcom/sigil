@@ -1,0 +1,16 @@
+sigil/cli/secret-command.mjs
+  h_5c172e9b435f5a 3,17-18,23,34,55-63,67-71
+sigil/cli/secret-free-launch.test.mjs
+  h_5c172e9b435f5a 71-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8d8c13ae3a698589157d20e100f22b1b1bca0453",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
