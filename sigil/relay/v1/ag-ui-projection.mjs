@@ -2,6 +2,10 @@
 // including JSON escapes, in UTF-8 bytes before emitting any tool-call events.
 export const MAX_TOOL_CALL_ARGS_BYTES = 1024 * 1024;
 
+export function formatAgUiSseEvent(event) {
+  return `data: ${JSON.stringify(event)}\n\n`;
+}
+
 function projectEvents(fact, { threadId, runId, assigneeEndpointId, relayConfig }) {
   switch (fact.type) {
     case 'attach.accepted':

@@ -24,7 +24,7 @@ import { assertAccountLinkCeremony, assertAllowedIssuer, boundedCapabilityGrantE
 import { verifyRealIdToken, createJwksCache, createDiscoveryCache, CLOCK_SKEW_SECONDS } from './oidc-client.mjs';
 import { attemptDirectoryMatchOnOidcLogin } from './directory-trust.mjs';
 import { DEFAULT_INBOX_DEPTH_LIMIT, resolveDirectoryRateLimits, resolveRelayRequestFreshnessMs, resolveStreamSequence } from './relay-config.mjs';
-import { projectRelayFact } from './ag-ui-projection.mjs';
+import { formatAgUiSseEvent, projectRelayFact } from './ag-ui-projection.mjs';
 import { createApprovalRoomHook } from './approval-room-events.mjs';
 
 function normalizeIssuerOrRespond(rawIssuer, response, requestId) {
@@ -579,9 +579,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
           const latest = agUiInterruptedRuns.get(threadId);
           if (latest?.taskId === resolvedTaskId) latest.completed = true;
         };
-        const writeEvents = (events) => {
-          for (const event of events) response.write(`data: ${JSON.stringify(event)}\n\n`);
-        };
+        const writeEvents = (events) => { for (const event of events) response.write(formatAgUiSseEvent(event)); };
         const emitFact = (fact) => {
           const projected = projectRelayFact(fact, projectState);
           Object.assign(projectState, projected.state);
