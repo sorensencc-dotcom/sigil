@@ -185,7 +185,9 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       const challengeId = parsedUrl.searchParams.get('challenge');
       const challenge = challengeId ? (repository?.getApprovalChallenge ? await repository.getApprovalChallenge(challengeId) : approvalChallenges.get(challengeId)) : null;
       const html = renderApprovalPage({ challenge });
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-sigil-request-id': requestId });
+      // GET /approve sits before the auth gate: anyone with the challenge id can load it,
+      // so the page omits the held envelope (#338) and must not be cached.
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-sigil-request-id': requestId });
       return response.end(html);
     }
 

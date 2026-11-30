@@ -312,30 +312,39 @@ const activeChallenge = (extra = {}) => ({
   expiresAt: new Date(Date.now() + 3600000).toISOString(), webauthnChallenge: 'challenge_bytes', ...extra,
 });
 
-test('renderApprovalPage shows the verified envelope details and escapes untrusted body text', () => {
-  const html = renderApprovalPage({
-    challenge: activeChallenge({
-      conversationId: 'conv_gated', messageId: 'msg_1', capabilities: ['sigil.approval/request'],
-      envelope: { message_type: 'chat.message', conversation_id: 'conv_gated', recipient: { endpoint_id: 'ep_claude' }, body: { text: '<script>alert(1)</script> delete everything' } },
-    }),
-  });
-  assert.match(html, /chat\.message/);
-  assert.match(html, /sigil\.approval\/request/);
-  assert.match(html, /ep_claude/);
-  assert.match(html, /delete everything/);
-  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
-  assert.match(html, /&lt;script&gt;/);
+// #338: /approve is reachable by anyone holding the challenge id, so it must not
+// reveal the held envelope. The approver matches the action hash against their agent.
+const heldChallenge = () => activeChallenge({
+  conversationId: 'conv_gated_secret', messageId: 'msg_1', capabilities: ['sigil.approval/request'],
+  envelope: { message_type: 'chat.message', conversation_id: 'conv_gated_secret', recipient: { endpoint_id: 'ep_hidden_recipient' }, body: { text: 'held secret payload' } },
 });
 
-test('renderApprovalPage truncates a very long body and flags it', () => {
-  const html = renderApprovalPage({ challenge: activeChallenge({ capabilities: [], envelope: { message_type: 'chat.message', body: { text: 'x'.repeat(5000) } } }) });
-  assert.match(html, /truncated; \d+ characters/);
-  assert.ok(html.length < 20000);
+test('renderApprovalPage does not reveal the held envelope', () => {
+  const html = renderApprovalPage({ challenge: heldChallenge() });
+  assert.doesNotMatch(html, /held secret payload/);
+  assert.doesNotMatch(html, /conv_gated_secret/);
+  assert.doesNotMatch(html, /ep_hidden_recipient/);
+  assert.doesNotMatch(html, /chat\.message/);
+  assert.match(html, /(abcd){16}/);
+  assert.match(html, /same action hash/);
 });
 
-test('renderApprovalPage says so when the challenge carries no envelope', () => {
-  const html = renderApprovalPage({ challenge: activeChallenge() });
-  assert.match(html, /did not attach the action details/);
+test('GET /approve does not reveal the held envelope and is not cacheable', async () => {
+  const challenges = new Map([['chal_env_1', heldChallenge()], ['chal_used', { id: 'chal_used', used: true }]]);
+  const server = createRelayServer({ approvalChallenges: challenges });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+  try {
+    for (const id of ['chal_env_1', 'chal_used', 'missing']) {
+      const res = await fetch(`http://127.0.0.1:${port}/approve?challenge=${id}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('cache-control'), 'no-store', id);
+      const body = await res.text();
+      assert.doesNotMatch(body, /held secret payload|conv_gated_secret|ep_hidden_recipient/, id);
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('resolveSafeCallbackUrl allows only absolute localhost HTTP(S) URLs', () => {
@@ -384,7 +393,7 @@ test('rendered approval page script blocks navigation for unsafe callback URLs a
           })
         }
       },
-      fetch: async () => ({ ok: true, json: async () => ({ token: 'tok_approved' }) }),
+      fetch: async () => ({ ok: true, json: async () => ({ token: 'tok_ok' }) }),
       window: win,
       URL,
       atob,
@@ -412,5 +421,5 @@ test('rendered approval page script blocks navigation for unsafe callback URLs a
   }
 
   const allowed = await runRenderedApprovalScript('https://127.0.0.1:4567/callback');
-  assert.equal(allowed.href, 'https://127.0.0.1:4567/callback?token=tok_approved');
+  assert.equal(allowed.href, 'https://127.0.0.1:4567/callback?token=tok_ok');
 });
