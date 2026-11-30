@@ -1,0 +1,27 @@
+sigil/relay/v1/approval-ui.test.mjs
+  s_6dd6e956c74a70::t_2e08335c46aff9 396,424
+  s_6dd6e956c74a70::t_b2dbf4653d9d77 315-319,322-327,329,332-347
+  s_6dd6e956c74a70::t_c6fcc97b9035a7 328
+sigil/relay/v1/approval-ui.mjs
+  s_6dd6e956c74a70::t_0ffdbcc4139bf1 70-73
+sigil/relay/v1/http-server.mjs
+  s_6dd6e956c74a70::t_136e198e1597c9 188-190
+.trail/learnings/2026-11-30-the-approval-page-shows-only-the-chris.md
+  s_6dd6e956c74a70::t_f9ca4f96f10f1e 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e297e0cba7692fd61a61fc1a35482abfa8fa2e73",
+  "prompts": {},
+  "sessions": {
+    "s_6dd6e956c74a70": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dd8a06b6-13cc-4404-ad71-cbbb32d9a936",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
