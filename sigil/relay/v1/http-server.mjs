@@ -25,6 +25,9 @@ import { verifyRealIdToken, createJwksCache, createDiscoveryCache, CLOCK_SKEW_SE
 import { attemptDirectoryMatchOnOidcLogin } from './directory-trust.mjs';
 import { DEFAULT_INBOX_DEPTH_LIMIT, resolveDirectoryRateLimits, resolveRelayRequestFreshnessMs, resolveStreamSequence } from './relay-config.mjs';
 import { formatAgUiSseEvent, projectRelayFact } from './ag-ui-projection.mjs';
+
+// Public through the package's ./relay entry so consumers can frame AG-UI events the same way.
+export { formatAgUiSseEvent } from './ag-ui-projection.mjs';
 import { createApprovalRoomHook } from './approval-room-events.mjs';
 
 function normalizeIssuerOrRespond(rawIssuer, response, requestId) {
