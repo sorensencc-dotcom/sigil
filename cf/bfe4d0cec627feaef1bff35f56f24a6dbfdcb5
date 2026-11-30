@@ -1,0 +1,19 @@
+.trail/learnings/2026-11-30-keep-rooms-web-only-changes-inside-chris.md
+  s_051681a3c967b7::t_f0b71c2a8bb036 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cfbfe4d0cec627feaef1bff35f56f24a6dbfdcb5",
+  "prompts": {},
+  "sessions": {
+    "s_051681a3c967b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39652f7d-2316-4753-884c-7159e0ae5a94",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
