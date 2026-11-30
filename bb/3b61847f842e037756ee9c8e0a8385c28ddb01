@@ -1,0 +1,84 @@
+packages/sigil-rooms-web/.env.design
+  s_051681a3c967b7::t_4276c9aaeb4d0c 1
+packages/sigil-rooms-web/src/design/DesignPage.tsx
+  s_051681a3c967b7::t_fb35ee34473977 20-24,28-34,76-79,88-90,92
+  s_051681a3c967b7::t_4ed2994389fa2d 1-12,14-19,25-27,35-75,80-87,91,93-138
+  s_051681a3c967b7::t_bdd66660f785c0 13
+packages/sigil-rooms-web/src/auth/GateHeader.tsx
+  s_051681a3c967b7::t_ed6e15595940db 1,6-7,32-33,44
+packages/sigil-rooms-web/src/rooms/rowTrust.ts
+  s_051681a3c967b7::t_cabe13c22b86e9 1-45
+packages/sigil-rooms-web/src/design/samples.ts
+  s_051681a3c967b7::t_7fa10d503dafe0 1-106
+packages/sigil-rooms-web/e2e/design.e2e.ts
+  s_051681a3c967b7::t_f0a5daf2e70e94 1-134
+packages/sigil-rooms-web/src/pages/SettingsPage.tsx
+  s_051681a3c967b7::t_a7093f0cb0f61d 8,185-186
+packages/sigil-rooms-web/src/rooms/Timeline.tsx
+  s_051681a3c967b7::t_313df71022867e 2,13-14,164-177,179-181,435-436
+  s_051681a3c967b7::t_3f1d7f38ef47ae 15,178
+packages/sigil-rooms-web/src/rooms/ThreadPanel.tsx
+  s_051681a3c967b7::t_90ff893701f65a 12-13,65-69,109
+packages/sigil-rooms-web/src/pages/DisplaySettings.spec.tsx
+  s_051681a3c967b7::t_bdd66660f785c0 1-41
+packages/sigil-rooms-web/src/rooms/DensityToggle.tsx
+  s_051681a3c967b7::t_5e58a606badcd9 1,4,6
+packages/sigil-rooms-web/playwright.config.ts
+  s_051681a3c967b7::t_d40b05a8ccf9bb 9-14
+packages/sigil-rooms-web/src/rooms/RowTrustMark.tsx
+  s_051681a3c967b7::t_ff6f90aea73ff2 1-28
+packages/sigil-rooms-web/package.json
+  s_051681a3c967b7::t_7fed643440c34a 15-16
+  s_051681a3c967b7::t_ff16eaf94ed53b 24
+packages/sigil-rooms-web/src/main.tsx
+  s_051681a3c967b7::t_b539c06a9403b7 1,4,7-20
+packages/sigil-rooms-web/src/rooms/useFailedVerifications.ts
+  s_051681a3c967b7::t_dfa79b0bbc1e0d 26-56
+packages/sigil-rooms-web/src/rooms/DensityToggle.spec.tsx
+  s_051681a3c967b7::t_bdd66660f785c0 4,11,15,25-31
+  s_051681a3c967b7::t_8655e3b07816eb 32
+packages/sigil-rooms-web/src/design/design.css
+  s_051681a3c967b7::t_bdd66660f785c0 1-14
+packages/sigil-rooms-web/src/pages/DisplaySettings.tsx
+  s_051681a3c967b7::t_ad1904903c403d 1-41
+packages/sigil-rooms-web/src/prefs.ts
+  s_051681a3c967b7::t_659d562901f457 3-41,45-47,49-53,68-73
+  s_051681a3c967b7::t_31b8ccabf9368f 42-44,48,54-67
+  s_051681a3c967b7::t_53180b7b227cda 1-2
+packages/sigil-rooms-web/src/rooms/senderGroups.spec.ts
+  s_051681a3c967b7::t_3f138ed7b7741f 1-52
+packages/sigil-rooms-web/src/rooms/rowTrust.spec.ts
+  s_051681a3c967b7::t_cf0441385af1d7 1-53
+packages/sigil-rooms-web/README.md
+  s_051681a3c967b7::t_08d537b55a51fc 3,34-35
+packages/sigil-rooms-web/src/rooms/senderGroups.ts
+  s_051681a3c967b7::t_3f1d7f38ef47ae 1-2,40-51
+  s_051681a3c967b7::t_58f0ae3009d613 3-39,52
+packages/sigil-rooms-web/.gitignore
+  s_051681a3c967b7::t_1b02c7fa150c96 1
+packages/sigil-rooms-web/src/rooms/RowView.tsx
+  s_051681a3c967b7::t_efa4745be40ff7 7-8,48-49,66-69,108-109,124
+  s_051681a3c967b7::t_05ae30de9a956d 17
+packages/sigil-rooms-web/src/styles.css
+  s_051681a3c967b7::t_04af3be81a6fe1 25-27,31-33,46-48,59-60,73-75,120-123,165-166,194-201,229,239,247,251,258-273,301,374-375,379
+packages/sigil-rooms-web/public/favicon.svg
+  s_051681a3c967b7::t_ed6e15595940db 1
+packages/sigil-rooms-web/package-lock.json
+  s_051681a3c967b7::t_2baa6d7bd9d508 19,77-92,1270-1279
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb3b61847f842e037756ee9c8e0a8385c28ddb01",
+  "prompts": {},
+  "sessions": {
+    "s_051681a3c967b7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39652f7d-2316-4753-884c-7159e0ae5a94",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
