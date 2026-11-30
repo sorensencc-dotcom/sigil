@@ -76,6 +76,12 @@ test('cmdSecret manages secrets in the store without exposing them in commands',
     assert.equal(outStdin.exitCode, 0);
     assert.equal(readCredential('sigil/room-bot-wrap-key'), 'stdin-secret-value');
 
+    // Without --stdin, a missing value is an error and stdin is never read
+    await assert.rejects(
+      cmdSecret(['set', 'sigil/room-bot-wrap-key'], { readStdin: () => { throw new Error('stdin must not be read'); } }),
+      /Secret value required/,
+    );
+
     // Set via --value warns about argv exposure
     const origWarn = console.warn;
     const warnings = [];

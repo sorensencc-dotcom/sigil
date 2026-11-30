@@ -52,7 +52,8 @@ export async function cmdSecret(argv, { readStdin = () => fs.readFileSync(0, 'ut
       }
     } else if (parsed.values['generate-wrap-key']) {
       secret = crypto.randomBytes(32).toString('base64');
-    } else if (parsed.values.stdin || (!secret && !process.stdin.isTTY)) {
+    } else if (parsed.values.stdin) {
+      // Explicit only: an implicit read would block a non-TTY caller (scheduled task, agent) that passed no value.
       try {
         secret = readStdin();
         if (typeof secret === 'string') {
