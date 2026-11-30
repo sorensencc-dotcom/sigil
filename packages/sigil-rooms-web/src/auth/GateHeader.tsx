@@ -1,11 +1,10 @@
-/** A struck line over an amber line: the Rewrite Labs mark. */
+/** The Sigil seal: a ring around a diamond on a tile. Plain shapes, so it reads at 16px. */
 export function Mark({ size = 28 }: { size?: number }) {
   return (
     <svg className="mark" width={size} height={size} viewBox="0 0 28 28" aria-hidden="true">
       <rect className="mark__tile" x="0.5" y="0.5" width="27" height="27" rx="6" />
-      <rect className="mark__old" x="6" y="8" width="16" height="4" rx="1" />
-      <path className="mark__strike" d="M4.5 11 L23.5 9" />
-      <rect className="mark__new" x="6" y="16" width="16" height="4" rx="1" />
+      <circle className="mark__ring" cx="14" cy="14" r="8.5" />
+      <path className="mark__seal" d="M14 9.5 L18.5 14 L14 18.5 L9.5 14 Z" />
     </svg>
   );
 }
@@ -30,7 +29,8 @@ export function ThemeToggle({ theme, onThemeChange }: { theme: string; onThemeCh
   );
 }
 
-/** Branded title row shared by every sign-in screen, with the theme toggle when the caller supplies one. */
+/** Branded title row shared by every sign-in screen, with the theme toggle when the caller supplies one.
+ * The Rewrite Labs endorsement shows here, in settings and in docs, never in room chrome. */
 export function GateHeader({ theme, onThemeChange }: { theme?: string; onThemeChange?: (next: string) => void }) {
   return (
     <div className="gate-header">
@@ -41,6 +41,7 @@ export function GateHeader({ theme, onThemeChange }: { theme?: string; onThemeCh
         </span>
       </h1>
       {onThemeChange && theme ? <ThemeToggle theme={theme} onThemeChange={onThemeChange} /> : null}
+      <p className="endorsement">by Rewrite Labs</p>
     </div>
   );
 }
