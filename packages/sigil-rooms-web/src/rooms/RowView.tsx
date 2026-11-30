@@ -4,6 +4,8 @@ import { formatMentionText } from './resolveMentions';
 import { SenderChip, senderKind, senderName } from './SenderChip';
 import { previewText } from './threads';
 import type { LoginFor, NameFor, OwnerNameFor } from './useContacts';
+import type { RowTrustException } from './rowTrust';
+import { RowTrustMark } from './RowTrustMark';
 
 function RowMenu({ roomId, messageId, text }: { roomId?: string; messageId: string; text: string }) {
   const copy = (value: string) => navigator.clipboard.writeText(value);
@@ -12,7 +14,7 @@ function RowMenu({ roomId, messageId, text }: { roomId?: string; messageId: stri
   link.hash = `message-${messageId}`;
   return (
     <details className="row-menu">
-      <summary aria-label="Message actions">More</summary>
+      <summary aria-label="More message actions">More</summary>
       <div className="row-menu-items">
         <button type="button" className="ghost" onClick={() => void copy(text)}>Copy text</button>
         <button type="button" className="ghost" onClick={() => void copy(link.href)}>Copy link</button>
@@ -43,6 +45,8 @@ export function RowView({
   roomId,
   highlighted = false,
   focused = false,
+  trust = null,
+  continued = false,
 }: {
   row: Row;
   roomId?: string;
@@ -59,6 +63,10 @@ export function RowView({
   onContinue?: (threadRootId: string) => void;
   highlighted?: boolean;
   focused?: boolean;
+  // Set only for an exception state; an ordinary attested row carries no mark.
+  trust?: RowTrustException | null;
+  // Same sender, actor type, key and trust as the row above: the sender header is visually hidden.
+  continued?: boolean;
 }) {
   if (row.pending) {
     return (
@@ -97,6 +105,8 @@ export function RowView({
   data-room-seq={row.item!.room_seq}
   data-search-match={highlighted || undefined}
   aria-current={focused ? 'true' : undefined}
+  data-row-trust={trust ?? undefined}
+  data-continued={continued || undefined}
 >
       <div className="meta">
         <SenderChip
@@ -111,6 +121,7 @@ export function RowView({
         />
         <Stamp at={envelope.created_at} />
       </div>
+      {trust ? <RowTrustMark state={trust} /> : null}
       <span className="text">{formatMentionText(envelope.body.text, nameFor, members)}</span>
       <RowMenu roomId={roomId} messageId={envelope.message_id} text={envelope.body.text ?? ''} />
       {latestReplies.length > 0 && onReply ? (

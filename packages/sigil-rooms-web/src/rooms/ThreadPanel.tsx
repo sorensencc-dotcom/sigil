@@ -9,7 +9,8 @@ import { classifyRow, groupAgentStretches } from './agentStretches';
 import { FoldedRows } from './CollapsedExchange';
 import { SenderChip, senderName } from './SenderChip';
 import { rowsById, threadReplies, threadRootOf } from './threads';
-import { useFailedVerifications } from './useFailedVerifications';
+import { useFailedVerifications, useRowVerifications } from './useFailedVerifications';
+import { rowTrust } from './rowTrust';
 import { useHistory } from './useHistory';
 import type { LoginFor, NameFor, OwnerNameFor } from './useContacts';
 
@@ -61,6 +62,11 @@ export function ThreadPanel({
   );
   const sender = useSelfEndpoint();
   const failedSignatures = useFailedVerifications();
+  const verifications = useRowVerifications();
+  const trustOf = (item: HistoryItem) => {
+    const check = verifications.get(item.message_id);
+    return rowTrust(item, { verify: check?.verify, checking: check?.checking });
+  };
   const parts = useMemo(() => groupAgentStretches(rows, (row) => classifyRow(row, members), {
     isFailed: (id) => failedSignatures.has(id),
     isForcedOpen: (id) => id === inspectingId,
@@ -100,7 +106,7 @@ export function ThreadPanel({
           parts={parts}
           nameOf={(row) => row.item ? senderName(row.item.envelope.sender.endpoint_id, row.item.display_name, members, nameFor, loginFor) : ''}
           renderEntry={(row) => (
-            <RowView key={row.key} row={row} roomId={roomId} sender={sender} nameFor={nameFor} loginFor={loginFor} ownerNameFor={ownerNameFor} members={members} inspectingId={inspectingId} onInspect={onInspect} />
+            <RowView key={row.key} row={row} roomId={roomId} sender={sender} nameFor={nameFor} loginFor={loginFor} ownerNameFor={ownerNameFor} members={members} inspectingId={inspectingId} onInspect={onInspect} trust={row.item ? trustOf(row.item) : null} />
           )}
         />
       </ul>

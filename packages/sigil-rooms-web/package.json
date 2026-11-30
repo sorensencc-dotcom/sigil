@@ -12,7 +12,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:e2e": "npm run build && playwright test"
+    "test:e2e": "npm run build && playwright test",
+    "test:design": "playwright test --project=design"
   },
   "dependencies": {
     "@tanstack/react-query": "5.104.1",
@@ -20,6 +21,7 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.64.0",
     "@testing-library/jest-dom": "6.6.3",
     "@testing-library/react": "16.3.3",

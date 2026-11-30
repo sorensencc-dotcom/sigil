@@ -5,6 +5,7 @@ import type { Contact } from '../api/types';
 import type { ApiClient } from '../api/client';
 import { ErrorBanner } from '../errors/ErrorBanner';
 import { contactsKey, useContacts } from '../rooms/useContacts';
+import { DisplaySettings } from './DisplaySettings';
 
 interface EndpointOption {
   endpointId: string;
@@ -181,6 +182,8 @@ export function SettingsPage({ onBackToRooms }: { onBackToRooms: () => void }) {
           </div>
         ) : null}
       </section>
+      <DisplaySettings />
+      <footer className="endorsement">Sigil rooms · by Rewrite Labs</footer>
     </section>
   );
 }

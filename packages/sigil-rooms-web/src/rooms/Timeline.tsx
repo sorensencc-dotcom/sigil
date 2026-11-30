@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import type { RoomApproval } from '../api/client';
 import type { HistoryItem, Member, Mention, RoomSearchItem } from '../api/types';
@@ -10,7 +10,9 @@ import { RowView } from './RowView';
 import { classifyRow, groupAgentStretches } from './agentStretches';
 import { FoldedRows } from './CollapsedExchange';
 import { senderName } from './SenderChip';
-import { useFailedVerifications } from './useFailedVerifications';
+import { useFailedVerifications, useRowVerifications } from './useFailedVerifications';
+import { rowTrust } from './rowTrust';
+import { continuations, groupKey, type GroupKey } from './senderGroups';
 import { ackWatermark, isTopLevel, lastActivitySeq, latestReplies, replyCounts, rowsById, threadRootOf } from './threads';
 import { historyKey } from './historyQuery';
 import { useHistory } from './useHistory';
@@ -159,6 +161,24 @@ export function Timeline({
       },
     },
   ), [entries, members, failedSignatures, focus, inspectingId, focusedSeq, byId, pendingHolds, holds]);
+  const verifications = useRowVerifications();
+  const heldMessageIds = useMemo(() => new Set(pendingHolds.map((state) => state.heldMessageId)), [pendingHolds]);
+  const trustOf = useCallback((item: HistoryItem) => {
+    const check = verifications.get(item.message_id);
+    return rowTrust(item, { verify: check?.verify, checking: check?.checking, held: heldMessageIds.has(item.message_id) });
+  }, [verifications, heldMessageIds]);
+  // Grouping runs over the parts as shown: a folded or flagged agent stretch breaks the run.
+  const continued = useMemo(() => {
+    const sequence: (GroupKey | null)[] = [];
+    for (const part of parts) {
+      if (part.kind === 'stretch') { sequence.push(null); continue; }
+      const { entry } = part;
+      const item = entry.kind === 'row' && !entry.row.pending ? entry.row.item : null;
+      if (!item || item.envelope.message_type !== 'room.message') { sequence.push(null); continue; }
+      sequence.push(groupKey(item, members, trustOf(item)));
+    }
+    return continuations(sequence);
+  }, [parts, members, trustOf]);
   const entryName = (entry: TimelineEntry) => {
     const item = entry.kind === 'row' ? entry.row.item : null;
     return item ? senderName(item.envelope.sender.endpoint_id, item.display_name, members, nameFor, loginFor) : '';
@@ -412,6 +432,8 @@ export function Timeline({
             onContinue={(threadRootId) => { if (!resume.isPending) resume.mutate(threadRootId); }}
             onReply={entry.row.item && entry.row.item.envelope.message_type === 'room.message' ? () => onOpenThread(threadRootOf(entry.row.item!, byId)) : undefined}
             focused={!!focus && entry.row.item?.message_id === focus.message_id}
+            trust={entry.row.item ? trustOf(entry.row.item) : null}
+            continued={!!entry.row.item && continued.has(entry.row.item.message_id)}
           />
         )} />
         {holds.unplaced.map((approval, index) => (

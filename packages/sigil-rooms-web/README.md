@@ -1,6 +1,6 @@
 # @sorensencc/sigil-rooms-web
 
-Browser client for Sigil rooms. It runs on your own machine against your own relay.
+Browser client for Sigil rooms, by Rewrite Labs. It runs on your own machine against your own relay.
 
 ## Run it
 
@@ -31,6 +31,7 @@ Threads open from a message's Reply button. Replies stay out of the main timelin
 
 ## Develop
 
-- `npm test` runs the Vitest suite. `npm run test:e2e` runs Playwright against a real relay.
+- `npm test` runs the Vitest suite. `npm run test:e2e` builds the client and runs both Playwright projects: `relay` against a real relay, and `design` against the design guide.
+- The design guide at `/design` mounts the real room cards against fixed samples, with the tokens, type scale, density, and text size. It exists only in builds made with `VITE_ENABLE_DESIGN_ROUTE=true` (for example `vite build --mode design`, which reads `.env.design`). Production builds leave it out, and the `design` Playwright project checks that. `npm run test:design` runs that project alone, including axe-core WCAG AA checks in both themes at each density and text size.
 - Test files are `*.spec.ts(x)`. Do not name them `*.test.ts`: Node 24's `node --test` in the sigil root would pick them up.
 - Spec: `docs/superpowers/specs/2026-10-07-sigil-rooms-phase-4b1-web-client-design.md`.
