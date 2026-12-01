@@ -1,5 +1,6 @@
 import { parseArgs } from 'node:util';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { readCredential, writeCredential, deleteCredential } from './credential-store.mjs';
 
 function printSecretUsage() {
@@ -13,12 +14,13 @@ Subcommands:
 Options:
   --from-env <name>      Read secret value from named environment variable
   --generate-wrap-key    Generate a fresh 32-byte base64 wrap key and store it
-  --value <val>          Literal secret value (prefer --from-env or stdin to avoid argv exposure)
+  --stdin                Read secret value from stdin (recommended to avoid argv exposure)
+  --value <val>          Literal secret value (warns: exposes secret in process argv / ps table)
   --show                 Print the raw secret value (default: masked)
   --help                 Show this help message`);
 }
 
-export async function cmdSecret(argv) {
+export async function cmdSecret(argv, { readStdin = () => fs.readFileSync(0, 'utf8') } = {}) {
   const [subcommand, target, ...rest] = argv;
 
   if (!subcommand || subcommand === '--help' || subcommand === '-h' || !target) {
@@ -29,6 +31,7 @@ export async function cmdSecret(argv) {
   const options = {
     'from-env': { type: 'string' },
     'generate-wrap-key': { type: 'boolean', default: false },
+    stdin: { type: 'boolean', default: false },
     value: { type: 'string' },
     show: { type: 'boolean', default: false },
     help: { type: 'boolean', default: false },
@@ -49,10 +52,24 @@ export async function cmdSecret(argv) {
       }
     } else if (parsed.values['generate-wrap-key']) {
       secret = crypto.randomBytes(32).toString('base64');
+    } else if (parsed.values.stdin) {
+      // Explicit only: an implicit read would block a non-TTY caller (scheduled task, agent) that passed no value.
+      try {
+        secret = readStdin();
+        if (typeof secret === 'string') {
+          secret = secret.replace(/\r?\n$/, '');
+        }
+      } catch (err) {
+        throw new Error(`Failed to read secret from stdin: ${err?.message || err}`);
+      }
     }
 
     if (!secret) {
-      throw new Error('Secret value required: specify --from-env, --generate-wrap-key, or --value');
+      throw new Error('Secret value required: specify --from-env, --generate-wrap-key, --stdin, or --value');
+    }
+
+    if (parsed.values.value) {
+      console.warn('sigil: warning: passing secret via --value exposes it in process arguments; prefer --stdin or --from-env');
     }
 
     writeCredential(target, secret);

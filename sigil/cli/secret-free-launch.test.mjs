@@ -68,6 +68,31 @@ test('cmdSecret manages secrets in the store without exposing them in commands',
     assert.equal(outDel.exitCode, 0);
     assert.ok(outDel.logs.some((l) => l.includes('Deleted secret')));
     assert.equal(store.has('sigil/room-bot-wrap-key'), false);
+
+    // Set via stdin
+    const outStdin = await captureOutput(() =>
+      cmdSecret(['set', 'sigil/room-bot-wrap-key', '--stdin'], { readStdin: () => 'stdin-secret-value\n' })
+    );
+    assert.equal(outStdin.exitCode, 0);
+    assert.equal(readCredential('sigil/room-bot-wrap-key'), 'stdin-secret-value');
+
+    // Without --stdin, a missing value is an error and stdin is never read
+    await assert.rejects(
+      cmdSecret(['set', 'sigil/room-bot-wrap-key'], { readStdin: () => { throw new Error('stdin must not be read'); } }),
+      /Secret value required/,
+    );
+
+    // Set via --value warns about argv exposure
+    const origWarn = console.warn;
+    const warnings = [];
+    console.warn = (...args) => warnings.push(args.join(' '));
+    try {
+      await cmdSecret(['set', 'sigil/room-bot-wrap-key', '--value', 'argv-secret']);
+      assert.ok(warnings.some((w) => w.includes('--value exposes it in process arguments')));
+      assert.equal(readCredential('sigil/room-bot-wrap-key'), 'argv-secret');
+    } finally {
+      console.warn = origWarn;
+    }
   } finally {
     setMemoryCredentialStore(null);
   }
