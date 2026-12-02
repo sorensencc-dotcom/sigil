@@ -1430,6 +1430,23 @@ export class PostgresRepository {
       return rows.map((row) => ({ delivery_id: row.delivery_id, message_id: row.message_id, sender_endpoint_id: row.sender_endpoint_id, state: 'acknowledged' }));
     });
   }
+  // The caller's read cursor: the highest room_seq among its acknowledged deliveries in
+  // the room, or 0 when none. It under-reports (never over-reports) when the top rows are
+  // the caller's own messages or deliveries skipped for inbox depth, so a row it covers is
+  // always one the caller read.
+  async getRoomReadCursor({ conversationId, endpointId }) {
+    const { rows } = await this.pool.query(
+      `SELECT COALESCE(MAX(e.room_seq), 0) AS up_to_room_seq
+         FROM deliveries d
+         JOIN envelopes e ON e.message_id = d.message_id
+        WHERE d.recipient_endpoint_id = $1
+          AND e.conversation_id = $2
+          AND e.room_seq IS NOT NULL
+          AND d.acknowledged_at IS NOT NULL`,
+      [endpointId, conversationId]
+    );
+    return BigInt(rows[0]?.up_to_room_seq ?? 0);
+  }
   async acknowledgeDelivery({ deliveryId, endpointId, now = new Date() } = {}) {
     const timestamp = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
     return this.withTransaction(async (client) => {

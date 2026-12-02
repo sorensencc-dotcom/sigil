@@ -85,6 +85,13 @@ export interface AckResult {
   acknowledged: number;
 }
 
+// The relay's read cursor for the caller in one room: the highest room_seq it acknowledged,
+// as a decimal string ('0' before any ack).
+export interface ReadCursor {
+  code: string;
+  up_to_room_seq: string;
+}
+
 export interface TicketResult {
   code: string;
   ticket: string;

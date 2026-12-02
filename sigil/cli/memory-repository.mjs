@@ -887,6 +887,16 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       }
       return moved;
     },
+    async getRoomReadCursor({ conversationId, endpointId }) {
+      let cursor = 0n;
+      for (const delivery of deliveries.values()) {
+        if (delivery.recipient_endpoint_id !== endpointId || !delivery.acknowledged_at) continue;
+        const row = envelopes.get(delivery.message_id);
+        if (!row || row.envelope.conversation_id !== conversationId || row.roomSeq == null) continue;
+        if (BigInt(row.roomSeq) > cursor) cursor = BigInt(row.roomSeq);
+      }
+      return cursor;
+    },
     async getDelivery(deliveryId, endpointId) {
       const current = deliveries.get(deliveryId);
       return current && current.recipient_endpoint_id === endpointId ? current : null;

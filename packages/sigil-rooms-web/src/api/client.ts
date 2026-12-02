@@ -1,5 +1,5 @@
 import type { RelayKey } from '../verify/verifyRow';
-import type { AckResult, AgentRoomInvite, Contact, CreatedAgentRoomInvite, CreatedRoomInvite, GrantableRole, JoinRequest, JoinRequestQueue, OwnJoinRequest, RoomInvite, Session, HistoryPage, Invocation, InvokableBy, Member, MentionPage, ResponseMode, Room, RoomSearchPage, SendResult, StopResult, TicketResult } from './types';
+import type { AckResult, ReadCursor,AgentRoomInvite, Contact, CreatedAgentRoomInvite, CreatedRoomInvite, GrantableRole, JoinRequest, JoinRequestQueue, OwnJoinRequest, RoomInvite, Session, HistoryPage, Invocation, InvokableBy, Member, MentionPage, ResponseMode, Room, RoomSearchPage, SendResult, StopResult, TicketResult } from './types';
 
 export class ApiError extends Error {
   readonly code: string;
@@ -65,6 +65,7 @@ export interface ApiClient {
   setInvokableBy(roomId: string, endpointId: string, mode: InvokableBy): Promise<Member>;
   stopRoom(roomId: string): Promise<StopResult>;
   ack(roomId: string, upToRoomSeq: string): Promise<AckResult>;
+  readCursor(roomId: string): Promise<ReadCursor>;
   listMentions(cursor?: string): Promise<MentionPage>;
   roomKeys(roomId: string, endpointId: string): Promise<RelayKey[]>;
   wsTicket(): Promise<TicketResult>;
@@ -219,6 +220,9 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
     },
     ack(roomId, upToRoomSeq) {
       return request<AckResult>('POST', `/v1/rooms/${encodeURIComponent(roomId)}/ack`, { up_to_room_seq: upToRoomSeq });
+    },
+    readCursor(roomId) {
+      return request<ReadCursor>('GET', `/v1/rooms/${encodeURIComponent(roomId)}/ack`);
     },
     async listMentions(cursor) {
       const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';

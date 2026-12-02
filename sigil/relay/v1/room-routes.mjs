@@ -394,6 +394,13 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
     return false;
   }
 
+  if (request.method === 'GET' && resource === 'ack' && !segment) {
+    if (typeof repository.getRoomReadCursor !== 'function') return fail(response, requestId, 503, 'DATABASE_UNAVAILABLE', 'Read cursors are unavailable');
+    const cursor = await repository.getRoomReadCursor({ conversationId: roomId, endpointId: principal.endpoint_id });
+    response.setHeader('cache-control', 'no-store');
+    return send(response, requestId, 200, { code: 'OK', up_to_room_seq: cursor.toString() });
+  }
+
   if (request.method === 'POST' && resource === 'ack' && !segment) {
     const body = await readJson(request, readBody);
     let upTo;

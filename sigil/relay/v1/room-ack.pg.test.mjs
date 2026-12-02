@@ -64,4 +64,8 @@ test('postgres acknowledgeRoomDeliveries moves only the caller\'s rows up to the
 
   assert.deepEqual(await repository.acknowledgeRoomDeliveries({ conversationId: rooms[0], endpointId: ep.claude, upToRoomSeq: 2n, now }), []);
   assert.equal((await pool.query(`SELECT 1 FROM audit_events WHERE event_type = 'delivery.acknowledged' AND endpoint_id = $1`, [ep.claude])).rowCount, 2, 'a repeat call writes no audit rows');
+
+  assert.equal(await repository.getRoomReadCursor({ conversationId: rooms[0], endpointId: ep.claude }), 2n, 'cursor is the highest acked room_seq');
+  assert.equal(await repository.getRoomReadCursor({ conversationId: rooms[1], endpointId: ep.claude }), 0n, 'a different room: no ack, cursor 0');
+  assert.equal(await repository.getRoomReadCursor({ conversationId: rooms[0], endpointId: ep.codex }), 0n, "another endpoint's cursor is its own");
 });

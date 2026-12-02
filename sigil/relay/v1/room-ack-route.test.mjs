@@ -122,3 +122,28 @@ test('a repository failure answers non-200 and sends no frame', async () => {
     assert.equal(frames.length, 0);
   }, { wrap });
 });
+
+test('GET ack returns 0 before any ack, then the highest acked sequence, per caller', async () => {
+  await withRoom(async (port) => {
+    const before = await call(port, 'GET', '/v1/rooms/room_1/ack', 'Bearer claude');
+    assert.equal(before.status, 200);
+    assert.deepEqual([before.body.code, before.body.up_to_room_seq], ['OK', '0']);
+    await call(port, 'POST', '/v1/rooms/room_1/ack', 'Bearer claude', { up_to_room_seq: 3 });
+    const after = await call(port, 'GET', '/v1/rooms/room_1/ack', 'Bearer claude');
+    assert.equal(after.body.up_to_room_seq, '3');
+    // ep_web sent every row, so it has no deliveries and its cursor stays 0.
+    const other = await call(port, 'GET', '/v1/rooms/room_1/ack', 'Bearer web');
+    assert.equal(other.body.up_to_room_seq, '0');
+  });
+});
+
+test('GET ack does not move on a lower POST and answers 404 to a non-member', async () => {
+  await withRoom(async (port) => {
+    await call(port, 'POST', '/v1/rooms/room_1/ack', 'Bearer claude', { up_to_room_seq: 4 });
+    await call(port, 'POST', '/v1/rooms/room_1/ack', 'Bearer claude', { up_to_room_seq: 2 });
+    assert.equal((await call(port, 'GET', '/v1/rooms/room_1/ack', 'Bearer claude')).body.up_to_room_seq, '4');
+    const stranger = await call(port, 'GET', '/v1/rooms/room_1/ack', 'Bearer stranger');
+    assert.equal(stranger.status, 404);
+    assert.equal(stranger.body.code, 'ROOM_NOT_FOUND');
+  });
+});
