@@ -303,6 +303,16 @@ test('buildServicePlan gives every component a task that runs the service runner
   assert.deepEqual(plan.components.find((c) => c.name === 'rooms-web').depends_on_ports, [8791]);
 });
 
+test('buildServicePlan passes approval origins and rp id to relay up (#255)', () => {
+  const plan = buildServicePlan({ relay: { port: 8791, approval_origins: ['https://relay.example.com', 'https://rooms.example.com'], rp_id: 'example.com' } }, { platform: 'win32', nodePath: 'node.exe', basePath: os.tmpdir() });
+  const relay = plan.components.find((c) => c.name === 'relay');
+  const args = relay.command.join(' ');
+  assert.match(args, /--approval-origin https:\/\/relay\.example\.com --approval-origin https:\/\/rooms\.example\.com/);
+  assert.match(args, /--rp-id example\.com/);
+  const bare = buildServicePlan({ relay: { port: 8791 } }, { platform: 'win32', nodePath: 'node.exe', basePath: os.tmpdir() });
+  assert.doesNotMatch(bare.components.find((c) => c.name === 'relay').command.join(' '), /--approval-origin|--rp-id/);
+});
+
 test('buildServicePlan defaults the supervisor to an interactive, limited task', () => {
   const plan = buildServicePlan({ relay: { port: 8791 } }, { platform: 'win32', basePath: os.tmpdir() });
   assert.deepEqual(plan.supervisor, { logon_type: 'interactive', run_level: 'limited', start_at_startup: false, start_when_available: false });
