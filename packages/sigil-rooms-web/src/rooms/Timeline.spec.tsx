@@ -70,7 +70,8 @@ describe('Timeline', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Load older messages' }));
     expect(await screen.findByText('t1')).toBeInTheDocument();
     expect(historyBefore.mock.calls.map((c) => c[1])).toEqual(['latest', '101']);
-  });
+    // Renders 200 rows with user-event clicks: ~4s on an idle machine, over the 5s default under the pre-push load.
+  }, 20_000);
 
   it('searches the room and opens a bounded context around a result', async () => {
     const historyBefore = vi.fn(async (_room: string, before: string) => before === 'latest'
