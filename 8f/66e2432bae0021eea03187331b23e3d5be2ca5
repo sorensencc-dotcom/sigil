@@ -1,0 +1,25 @@
+sigil/cli/service-config.mjs
+  s_59c39fe8ce2af4::t_d8b2e8885c862d 332-335
+sigil/cli/service-config.test.mjs
+  s_59c39fe8ce2af4::t_a34de0c2ef5569 306-315
+sigil/cli/sigil.mjs
+  s_59c39fe8ce2af4::t_f35e163939e277 80
+docs/service-config.md
+  s_59c39fe8ce2af4::t_0bd28437dce7b5 82-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f66e2432bae0021eea03187331b23e3d5be2ca5",
+  "prompts": {},
+  "sessions": {
+    "s_59c39fe8ce2af4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c35035a5-f78e-4705-8ed3-4a809eac9eb2",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
