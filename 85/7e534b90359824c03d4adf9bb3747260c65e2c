@@ -1,0 +1,19 @@
+packages/sigil-rooms-web/src/rooms/Timeline.spec.tsx
+  s_dbc79b7f134679::t_dea74f721ce018 73-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "857e534b90359824c03d4adf9bb3747260c65e2c",
+  "prompts": {},
+  "sessions": {
+    "s_dbc79b7f134679": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2d931e24-2ebe-44f0-8360-578ac27d39bd",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
