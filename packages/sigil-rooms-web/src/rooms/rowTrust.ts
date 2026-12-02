@@ -30,6 +30,9 @@ function signedForRelay(item: HistoryItem): 'signed' | 'unsigned' | 'unverified'
   const signature = item.envelope.signature;
   if (!signature || (!signature.value && !signature.algorithm && !signature.key_id)) return 'unsigned';
   if (signature.algorithm !== 'Ed25519' || !signature.value || !signature.key_id) return 'unverified';
+  // Without the signed bytes no one can check the signature, so the row cannot qualify as
+  // ordinary (#349 review). verifyRow says the same once someone opens the inspector.
+  if (item.canonical_bytes === null) return 'unverified';
   return 'signed';
 }
 

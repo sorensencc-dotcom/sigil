@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { HistoryItem, Member } from '../api/types';
@@ -19,7 +19,34 @@ function panel(items: HistoryItem[], extra: Partial<Parameters<typeof ThreadPane
   return { onSend };
 }
 
+function holdRequested(seq: number, held: string): HistoryItem {
+  const id = `e${seq}`;
+  return {
+    room_seq: String(seq), message_id: id, canonical_bytes: 'b',
+    envelope: { message_id: id, message_type: 'room.event', sender: { endpoint_id: 'ep_relay_system', owner_id: 'relay_system' }, body: { kind: 'approval_requested', endpoint_ids: ['ep_a'], held_message_id: held, reason: 'payments.send' }, created_at: 't' },
+  };
+}
+
 describe('ThreadPanel', () => {
+  it('marks a reply held by a pending approval as held, as the timeline does', async () => {
+    const items = [msg(1, 'm1', 'root text'), msg(2, 'm2', 'held reply', 'm1'), holdRequested(3, 'm2')];
+    const history = vi.fn(async () => ({ code: 'OK', items, next_after_seq: '3' }));
+    const listApprovals = vi.fn(async () => [{ approver_name: 'Chris', approval_url: null, message_id: 'm2', sender_endpoint_id: 'ep_a', expires_at: new Date(Date.now() + 300_000).toISOString() }]);
+    renderWithClient(<ThreadPanel roomId="room_1" rootId="m1" pending={[]} onSend={() => {}} onClose={() => {}} disabledReason={null} />, { history, listApprovals });
+    const reply = (await screen.findByText('held reply')).closest('li')!;
+    expect(await within(reply).findByText('Held for approval')).toBeInTheDocument();
+  });
+
+  it('leaves a reply unmarked as held once its hold has an outcome', async () => {
+    const outcome: HistoryItem = { ...holdRequested(4, 'm2'), message_id: 'e4' };
+    outcome.envelope = { ...outcome.envelope, message_id: 'e4', body: { ...outcome.envelope.body, kind: 'approval_granted' } };
+    const items = [msg(1, 'm1', 'root text'), msg(2, 'm2', 'held reply', 'm1'), holdRequested(3, 'm2'), outcome];
+    const history = vi.fn(async () => ({ code: 'OK', items, next_after_seq: '4' }));
+    renderWithClient(<ThreadPanel roomId="room_1" rootId="m1" pending={[]} onSend={() => {}} onClose={() => {}} disabledReason={null} />, { history, listApprovals: async () => [] });
+    expect(await screen.findByText('held reply')).toBeInTheDocument();
+    expect(screen.queryByText('Held for approval')).toBeNull();
+  });
+
   it('shows the root and its replies, a depth-2 reply included', async () => {
     panel([msg(1, 'm1', 'root text'), msg(2, 'm2', 'first reply', 'm1'), msg(3, 'm3', 'nested reply', 'm2'), msg(4, 'm4', 'other thread')]);
     expect(await screen.findByText('root text')).toBeInTheDocument();
