@@ -19,7 +19,7 @@ function msg(seq: number, sender: string, text: string, root?: string): HistoryI
   const id = `m${seq}`;
   return {
     room_seq: String(seq), message_id: id, canonical_bytes: 'b',
-    envelope: { message_id: id, message_type: 'room.message', sender: { endpoint_id: sender, owner_id: 'u' }, body: { text, ...(root ? { thread_root_id: root } : {}) }, created_at: AT },
+    envelope: { message_id: id, message_type: 'room.message', sender: { endpoint_id: sender, owner_id: 'u' }, body: { text, ...(root ? { thread_root_id: root } : {}) }, created_at: AT, signature: { algorithm: 'Ed25519', key_id: `key_${sender}`, value: 'c2ln' } },
   };
 }
 
@@ -112,13 +112,18 @@ describe('CollapsedExchange in the Timeline', () => {
     expect(screen.getByText('bot two answer')).toBeInTheDocument();
   });
 
-  it('keeps the stretch folded for verification states other than failed', async () => {
+  it('unfolds with a note when a row inside it cannot be verified (#349 review: a fold never hides a trust mark)', async () => {
     const { queryClient } = renderTimeline(stretch());
     expect(await screen.findByText('3 agent messages')).toBeInTheDocument();
     act(() => { queryClient.setQueryData(['verify', 'm3', 'b'], { state: 'unverifiable', reason: 'no key' }); });
-    act(() => { queryClient.setQueryData(['verify', 'm2', 'b'], { state: 'unsupported' }); });
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.getByText('3 agent messages')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('note')).toHaveTextContent('a message carries a trust mark'));
+    expect(screen.getByText('bot two answer')).toBeInTheDocument();
+    expect(screen.queryByText('3 agent messages')).toBeNull();
+  });
+
+  it('keeps the stretch folded while a check is only in flight', async () => {
+    renderTimeline(stretch());
+    expect(await screen.findByText('3 agent messages')).toBeInTheDocument();
     expect(screen.queryByRole('note')).toBeNull();
   });
 });
