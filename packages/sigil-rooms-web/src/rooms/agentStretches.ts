@@ -7,7 +7,7 @@ import { senderKind } from './SenderChip';
 
 export const FOLD_THRESHOLD = 3;
 
-export type StretchFlag = 'cap' | 'halted' | 'failed' | 'focus' | 'held' | 'trust';
+export type StretchFlag = 'cap' | 'halted' | 'failed' | 'focus' | 'held';
 
 export type Classified =
   | { role: 'agent'; id: string }
@@ -24,9 +24,6 @@ export interface GroupOptions {
   isFailed?: (messageId: string) => boolean;
   // True when something else on screen points at this row (mention focus, search hit, open envelope).
   isForcedOpen?: (messageId: string) => boolean;
-  // True when this row carries a trust mark other than failed or held (unsigned, not verifiable,
-  // pinned key). #266: a folded exchange never hides signature state.
-  hasTrustMark?: (messageId: string) => boolean;
   // True when a pending hold belongs to this run (#269). Gets every row id in the run, the
   // trailing event rows included, because the hold's card is an event row and often trails.
   isHeld?: (runIds: readonly string[]) => boolean;
@@ -49,7 +46,7 @@ export function classifyRow(row: Row, members: Member[]): Classified {
 }
 
 export function groupAgentStretches<T>(entries: readonly T[], classify: (entry: T) => Classified, options: GroupOptions = {}): StretchPart<T>[] {
-  const { threshold = FOLD_THRESHOLD, isFailed = () => false, isForcedOpen = () => false, isHeld = () => false, hasTrustMark = () => false } = options;
+  const { threshold = FOLD_THRESHOLD, isFailed = () => false, isForcedOpen = () => false, isHeld = () => false } = options;
   const parts: StretchPart<T>[] = [];
   let run: { entry: T; info: Exclude<Classified, { role: 'break' }> }[] = [];
 
@@ -67,7 +64,6 @@ export function groupAgentStretches<T>(entries: readonly T[], classify: (entry: 
       for (const { info } of body) {
         if (isFailed(info.id)) flags.add('failed');
         if (isForcedOpen(info.id)) flags.add('focus');
-        if (hasTrustMark(info.id)) flags.add('trust');
       }
       if (isHeld(run.map(({ info }) => info.id))) flags.add('held');
       const firstId = body[0]!.info.id;

@@ -21,7 +21,7 @@ const holdMembers: Member[] = [
 ];
 function said(seq: number, sender: string, text: string, createdAt = '2026-11-28T12:00:00.000Z'): HistoryItem {
   const id = `m${seq}`;
-  return { room_seq: String(seq), message_id: id, canonical_bytes: 'b', envelope: { message_id: id, message_type: 'room.message', sender: { endpoint_id: sender, owner_id: 'usr_chris' }, body: { text }, created_at: createdAt, signature: { algorithm: 'Ed25519', key_id: `key_${sender}`, value: 'c2ln' } } };
+  return { room_seq: String(seq), message_id: id, canonical_bytes: 'b', envelope: { message_id: id, message_type: 'room.message', sender: { endpoint_id: sender, owner_id: 'usr_chris' }, body: { text }, created_at: createdAt } };
 }
 function holdEvent(seq: number, kind: string, held = 'msg_held', createdAt = '2026-11-28T12:00:00.000Z'): HistoryItem {
   const id = `e${seq}`;
@@ -447,16 +447,6 @@ describe('Timeline threads', () => {
       });
       expect(await screen.findByText('Claude needs approval')).toBeInTheDocument();
       expect(screen.getByRole('note')).toHaveTextContent('an approval is pending');
-    });
-
-    it('keeps an agent exchange open when one of its rows carries a trust mark (#266: a fold never hides signature state)', async () => {
-      const items = [said(1, 'ep_claude', 'one'), { ...said(2, 'ep_codex', 'two'), canonical_bytes: null }, said(3, 'ep_claude', 'three')];
-      const history = vi.fn(async () => ({ code: 'OK', items, next_after_seq: '3' }));
-      renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} members={holdMembers} />, { history, listApprovals: async () => [] });
-      expect(await screen.findByRole('note')).toHaveTextContent('a message carries a trust mark');
-      expect(screen.getByText('two')).toBeInTheDocument();
-      expect(screen.getByText('Not verifiable')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /Show 3 messages/ })).toBeNull();
     });
 
     it('folds the exchange once the hold has ended', async () => {
