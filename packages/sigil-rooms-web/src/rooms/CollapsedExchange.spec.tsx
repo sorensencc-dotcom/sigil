@@ -19,7 +19,7 @@ function msg(seq: number, sender: string, text: string, root?: string): HistoryI
   const id = `m${seq}`;
   return {
     room_seq: String(seq), message_id: id, canonical_bytes: 'b',
-    envelope: { message_id: id, message_type: 'room.message', sender: { endpoint_id: sender, owner_id: 'u' }, body: { text, ...(root ? { thread_root_id: root } : {}) }, created_at: AT },
+    envelope: { message_id: id, message_type: 'room.message', sender: { endpoint_id: sender, owner_id: 'u' }, body: { text, ...(root ? { thread_root_id: root } : {}) }, created_at: AT, signature: { algorithm: 'Ed25519', key_id: `key_${sender}`, value: 'c2ln' } },
   };
 }
 
