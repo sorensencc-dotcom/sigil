@@ -1,0 +1,47 @@
+sigil/relay/v1/room-routes.mjs
+  s_dbc79b7f134679::t_7e06585de2be80 397-403
+packages/sigil-rooms-web/src/rooms/Timeline.spec.tsx
+  s_dbc79b7f134679::t_a290f25fcee4b7 195-225
+  s_dbc79b7f134679::t_6b563f86f5ab93 136
+  s_dbc79b7f134679::t_a34c7b4a9b9226 266
+sigil/relay/v1/postgres-repository.mjs
+  s_dbc79b7f134679::t_007b8912352d95 1433-1449
+packages/sigil-rooms-web/src/api/types.ts
+  s_dbc79b7f134679::t_2d6eb966fb4fca 88-94
+sigil/relay/v1/room-ack-route.test.mjs
+  s_dbc79b7f134679::t_03342074ddd821 125-149
+sigil/cli/memory-repository.mjs
+  s_dbc79b7f134679::t_09dd88b30a0923 890-899
+sigil/relay/v1/room-ack.pg.test.mjs
+  s_dbc79b7f134679::t_365ebb8b5a423e 67-70
+packages/sigil-rooms-web/src/rooms/Timeline.tsx
+  s_dbc79b7f134679::t_4c9fe3ba3011d2 37
+  s_dbc79b7f134679::t_88dfe45d2a0ede 273
+  s_dbc79b7f134679::t_5b1f9de1bde18f 317
+  s_dbc79b7f134679::t_0a1f35b6a8a7a5 114-153
+  s_dbc79b7f134679::t_4e74862d36697f 283
+  s_dbc79b7f134679::t_7526b710371773 329
+  s_dbc79b7f134679::t_18434759c0b32c 451
+packages/sigil-rooms-web/src/api/client.ts
+  s_dbc79b7f134679::t_7848188d5eb6fd 2
+  s_dbc79b7f134679::t_7b4dc1339ed4f5 68
+  s_dbc79b7f134679::t_f93d6f0a65d3a0 224-226
+.trail/learnings/2026-12-02-the-room-read-cursor-is-derived-chris.md
+  s_dbc79b7f134679::t_82714a1e80eac3 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f21478925b4bb3fec359cc87334df5dfe6cddd0c",
+  "prompts": {},
+  "sessions": {
+    "s_dbc79b7f134679": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2d931e24-2ebe-44f0-8360-578ac27d39bd",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
