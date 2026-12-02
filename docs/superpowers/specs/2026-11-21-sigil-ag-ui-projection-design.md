@@ -109,7 +109,7 @@ Without step 1, an AG-UI client could show the human one set of arguments while 
 ## 8. Interrupt, resume, and cancel
 
 1. When the relay creates a challenge for an envelope in the attached task, it emits the interrupt (section 7) and ends the stream. The interrupt carries `metadata.sigil.approval_url`, built from relay config and never from worker or client input.
-2. The human approves through the existing `/approve` WebAuthn ceremony. The AG-UI client may show the link but cannot complete the approval.
+2. The human approves through the existing `/approve` WebAuthn ceremony. The AG-UI client may show the link. Amended 2026-12-01 (Tier 1, Chris): a rooms-web client may also complete the ceremony in place, under the conditions in [the in-room approval design](2026-12-01-sigil-rooms-in-room-approve-design.md). Until that design ships, clients show the link only.
 3. To resume, the client sends a new `POST /v1/ag-ui/runs` with the same `threadId`, a new `runId`, and `resume: [{interruptId: <challenge_id>, status: "resolved" | "cancelled", payload?}]`. The [1.0 schema](https://github.com/ag-ui-protocol/ag-ui/blob/fdbca490dc90fd8fbce2b342df79383bd70559af/docs/spec/1.0/schema.json#L1015-L1018) defines the status literals. The [interrupt and resume pattern](https://docs.ag-ui.com/spec/1.0/basic/patterns/interrupt-resume) explains that `resolved` answers an interrupt and `cancelled` abandons it. The relay ignores `payload` for both statuses and reads challenge and decision state. Only the existing WebAuthn decision authorizes the envelope. Resume never consumes an approval; only the risk gate does, when the worker's envelope arrives.
 
 | State at resume | Relay response |
