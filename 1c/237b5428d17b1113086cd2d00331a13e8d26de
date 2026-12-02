@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-02-approval-checks-read-origin-and-user-chris.md
+  s_59c39fe8ce2af4::t_c9846715023f72 1-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1c237b5428d17b1113086cd2d00331a13e8d26de",
+  "prompts": {},
+  "sessions": {
+    "s_59c39fe8ce2af4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c35035a5-f78e-4705-8ed3-4a809eac9eb2",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
