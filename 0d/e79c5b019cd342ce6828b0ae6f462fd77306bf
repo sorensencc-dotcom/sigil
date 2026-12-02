@@ -1,0 +1,52 @@
+sigil/cli/sigil.mjs
+  s_59c39fe8ce2af4::t_097b7b7c327930 80
+  s_59c39fe8ce2af4::t_bff33534f8d273 254
+  s_59c39fe8ce2af4::t_bae8b79dbb79df 425
+  s_59c39fe8ce2af4::t_80e2cb4cd766ad 159-174
+  s_59c39fe8ce2af4::t_8a7f4b40f2e4d9 665
+sigil/relay/v1/approval-origins.test.mjs
+  s_59c39fe8ce2af4::t_ce021e717f4f9e 1-156
+sigil/relay/v1/approval-ui.mjs
+  s_59c39fe8ce2af4::t_199b86e1f8b1db 17-19
+  s_59c39fe8ce2af4::t_0a730275341959 158-159
+  s_59c39fe8ce2af4::t_970c60e243a13f 108
+  s_59c39fe8ce2af4::t_7a0101cd58c311 52
+sigil/relay/v1/http-server.test.mjs
+  s_59c39fe8ce2af4::t_969712a63fa317 610-615
+sigil/cli/relay-up-browser.test.mjs
+  s_59c39fe8ce2af4::t_b9b8b6ac2c5f0d 82,84
+  s_59c39fe8ce2af4::t_f534192bb1288f 152-192
+  s_59c39fe8ce2af4::t_399358e2e09055 44-45
+sigil/relay/v1/http-server.mjs
+  s_59c39fe8ce2af4::t_fc27aca56ddf6d 187
+  s_59c39fe8ce2af4::t_da1c37f9943ea6 115
+  s_59c39fe8ce2af4::t_4594df2ee1c8f7 256,261-263,265
+  s_59c39fe8ce2af4::t_defa5430d27817 242-246
+  s_59c39fe8ce2af4::t_0ca1d5e13f759f 200-207,209-212
+  s_59c39fe8ce2af4::t_2fa223b359ae35 275,278-281
+sigil/relay/v1/approval-ui.test.mjs
+  s_59c39fe8ce2af4::t_bba71508bf0613 139
+  s_59c39fe8ce2af4::t_e3d5cfe2c54ae4 17-22
+  s_59c39fe8ce2af4::t_efed67b82104c4 300
+  s_59c39fe8ce2af4::t_7283783dc85870 8-16
+sigil/relay/v1/approval-ceremony.mjs
+  s_59c39fe8ce2af4::t_525550a2c2b6fa 82-87,93
+  s_59c39fe8ce2af4::t_62ad887f28d181 150
+  s_59c39fe8ce2af4::t_4baccb1f945600 142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0de79c5b019cd342ce6828b0ae6f462fd77306bf",
+  "prompts": {},
+  "sessions": {
+    "s_59c39fe8ce2af4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c35035a5-f78e-4705-8ed3-4a809eac9eb2",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
