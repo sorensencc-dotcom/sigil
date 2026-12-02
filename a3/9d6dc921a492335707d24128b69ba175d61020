@@ -1,0 +1,19 @@
+docs/superpowers/specs/2026-12-02-sigil-rooms-attachments-design.md
+  s_63b6809392a230::t_cfd8c077b57b37 1-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a39d6dc921a492335707d24128b69ba175d61020",
+  "prompts": {},
+  "sessions": {
+    "s_63b6809392a230": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abbd1ed8-98dc-416a-ae88-8e1d217b8f05",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
