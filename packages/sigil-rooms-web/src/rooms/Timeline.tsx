@@ -11,7 +11,7 @@ import { classifyRow, groupAgentStretches } from './agentStretches';
 import { FoldedRows } from './CollapsedExchange';
 import { senderName } from './SenderChip';
 import { useFailedVerifications, useRowVerifications } from './useFailedVerifications';
-import { rowTrust } from './rowTrust';
+import { hasFoldBlockingMark, rowTrust } from './rowTrust';
 import { continuations, groupKey, type GroupKey } from './senderGroups';
 import { ackWatermark, isTopLevel, lastActivitySeq, latestReplies, replyCounts, rowsById, threadRootOf } from './threads';
 import { historyKey } from './historyQuery';
@@ -176,12 +176,19 @@ export function Timeline({
     return result;
   }, [rows, activity, latestByRoot, savedWatermark]);
   const failedSignatures = useFailedVerifications();
+  const verifications = useRowVerifications();
+  const heldMessageIds = useMemo(() => new Set(pendingHolds.map((state) => state.heldMessageId)), [pendingHolds]);
+  const trustOf = useCallback((item: HistoryItem) => {
+    const check = verifications.get(item.message_id);
+    return rowTrust(item, { verify: check?.verify, checking: check?.checking, held: heldMessageIds.has(item.message_id) });
+  }, [verifications, heldMessageIds]);
   // Day and New dividers end a stretch, so neither can land inside a folded card.
   const parts = useMemo(() => groupAgentStretches(
     entries,
     (entry) => entry.kind === 'row' ? classifyRow(entry.row, members) : { role: 'break' },
     {
       isFailed: (id) => failedSignatures.has(id),
+      hasTrustMark: (id) => hasFoldBlockingMark(byId.get(id), trustOf),
       isForcedOpen: (id) => id === focus?.message_id || id === inspectingId || (focusedSeq !== null && String(byId.get(id)?.room_seq) === focusedSeq),
       // A folded exchange never hides a hold: the run holds the hold's card, or the held agent
       // posted in the run and the run reaches the hold's start.
@@ -200,13 +207,7 @@ export function Timeline({
         });
       },
     },
-  ), [entries, members, failedSignatures, focus, inspectingId, focusedSeq, byId, pendingHolds, holds]);
-  const verifications = useRowVerifications();
-  const heldMessageIds = useMemo(() => new Set(pendingHolds.map((state) => state.heldMessageId)), [pendingHolds]);
-  const trustOf = useCallback((item: HistoryItem) => {
-    const check = verifications.get(item.message_id);
-    return rowTrust(item, { verify: check?.verify, checking: check?.checking, held: heldMessageIds.has(item.message_id) });
-  }, [verifications, heldMessageIds]);
+  ), [entries, members, failedSignatures, trustOf, focus, inspectingId, focusedSeq, byId, pendingHolds, holds]);
   // Grouping runs over the parts as shown: a folded or flagged agent stretch breaks the run.
   const continued = useMemo(() => {
     const sequence: (GroupKey | null)[] = [];

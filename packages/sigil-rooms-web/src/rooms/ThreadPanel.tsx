@@ -11,7 +11,7 @@ import { FoldedRows } from './CollapsedExchange';
 import { SenderChip, senderName } from './SenderChip';
 import { rowsById, threadReplies, threadRootOf } from './threads';
 import { useFailedVerifications, useRowVerifications } from './useFailedVerifications';
-import { rowTrust } from './rowTrust';
+import { hasFoldBlockingMark, rowTrust } from './rowTrust';
 import { indexHolds, isPendingHold } from './holds';
 import { useNow } from './ApprovalCard';
 import { useHistory } from './useHistory';
@@ -84,7 +84,8 @@ export function ThreadPanel({
     isFailed: (id) => failedSignatures.has(id),
     isForcedOpen: (id) => id === inspectingId,
     isHeld: (ids) => ids.some((id) => heldMessageIds.has(id)),
-  }), [rows, members, failedSignatures, inspectingId, heldMessageIds]);
+    hasTrustMark: (id) => hasFoldBlockingMark(byId.get(id), trustOf),
+  }), [rows, members, failedSignatures, inspectingId, heldMessageIds, trustOf, byId]);
   return (
     <aside className="thread" aria-label="Thread">
       <header className="thread-head">

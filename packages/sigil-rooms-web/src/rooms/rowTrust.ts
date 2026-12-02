@@ -46,3 +46,11 @@ export function rowTrust(item: HistoryItem, { verify, checking = false, held = f
   if (verify?.state === 'unsupported' || verify?.state === 'unverifiable') return 'unverified';
   return null;
 }
+
+// True when a row's mark must keep its agent exchange unfolded. Failed and held rows already
+// flag their stretch on their own; a check in flight is passing, so it does not unfold one.
+export function hasFoldBlockingMark(item: HistoryItem | undefined, trustOf: (item: HistoryItem) => RowTrustException | null): boolean {
+  if (!item) return false;
+  const trust = trustOf(item);
+  return trust === 'unsigned' || trust === 'unverified' || trust === 'pinned';
+}
