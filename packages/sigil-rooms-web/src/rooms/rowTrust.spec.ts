@@ -28,6 +28,11 @@ describe('rowTrust', () => {
     expect(rowTrust(item({ algorithm: 'RSA', key_id: 'k1', value: 'sig' }))).toBe('unverified');
   });
 
+  it('marks a complete signature without signed bytes as not verifiable before any check runs', () => {
+    expect(rowTrust({ ...item(SIGNED), canonical_bytes: null })).toBe('unverified');
+    expect(rowTrust({ ...item(), canonical_bytes: null })).toBe('unsigned');
+  });
+
   it('marks a row whose browser check could not run as not verifiable', () => {
     expect(rowTrust(item(SIGNED), { verify: { state: 'unsupported' } })).toBe('unverified');
     expect(rowTrust(item(SIGNED), { verify: { state: 'unverifiable', reason: 'no key' } })).toBe('unverified');

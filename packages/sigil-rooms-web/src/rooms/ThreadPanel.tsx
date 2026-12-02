@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type { HistoryItem, Member } from '../api/types';
-import { useSelfEndpoint } from '../auth/AuthContext';
+import { useAuth, useSelfEndpoint } from '../auth/AuthContext';
 import { Composer } from './Composer';
 import { mergeRows, type PendingMessage } from './mergeRows';
 import { formatMentionText } from './resolveMentions';
@@ -10,7 +11,9 @@ import { FoldedRows } from './CollapsedExchange';
 import { SenderChip, senderName } from './SenderChip';
 import { rowsById, threadReplies, threadRootOf } from './threads';
 import { useFailedVerifications, useRowVerifications } from './useFailedVerifications';
-import { rowTrust } from './rowTrust';
+import { hasFoldBlockingMark, rowTrust } from './rowTrust';
+import { indexHolds, isPendingHold } from './holds';
+import { useNow } from './ApprovalCard';
 import { useHistory } from './useHistory';
 import type { LoginFor, NameFor, OwnerNameFor } from './useContacts';
 
@@ -63,14 +66,26 @@ export function ThreadPanel({
   const sender = useSelfEndpoint();
   const failedSignatures = useFailedVerifications();
   const verifications = useRowVerifications();
-  const trustOf = (item: HistoryItem) => {
+  // The same approvals query the timeline polls, so a held reply carries its "Held for approval"
+  // mark here too (#349 review). The timeline drives the refresh; the panel only reads.
+  const { client } = useAuth();
+  const { data: approvals = [] } = useQuery({ queryKey: ['room', roomId, 'approvals'], queryFn: () => client.listApprovals(roomId), staleTime: 5_000 });
+  const pendingHolds = useMemo(() => [...indexHolds(items, approvals).byEvent.values()].filter((state) => !state.outcome), [items, approvals]);
+  const now = useNow(pendingHolds.length > 0);
+  const heldMessageIds = useMemo(
+    () => new Set(pendingHolds.filter((state) => isPendingHold(state, now)).map((state) => state.heldMessageId)),
+    [pendingHolds, now],
+  );
+  const trustOf = useCallback((item: HistoryItem) => {
     const check = verifications.get(item.message_id);
-    return rowTrust(item, { verify: check?.verify, checking: check?.checking });
-  };
+    return rowTrust(item, { verify: check?.verify, checking: check?.checking, held: heldMessageIds.has(item.message_id) });
+  }, [verifications, heldMessageIds]);
   const parts = useMemo(() => groupAgentStretches(rows, (row) => classifyRow(row, members), {
     isFailed: (id) => failedSignatures.has(id),
     isForcedOpen: (id) => id === inspectingId,
-  }), [rows, members, failedSignatures, inspectingId]);
+    isHeld: (ids) => ids.some((id) => heldMessageIds.has(id)),
+    hasTrustMark: (id) => hasFoldBlockingMark(byId.get(id), trustOf),
+  }), [rows, members, failedSignatures, inspectingId, heldMessageIds, trustOf, byId]);
   return (
     <aside className="thread" aria-label="Thread">
       <header className="thread-head">

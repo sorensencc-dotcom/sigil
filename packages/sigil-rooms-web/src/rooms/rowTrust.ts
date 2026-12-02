@@ -30,6 +30,9 @@ function signedForRelay(item: HistoryItem): 'signed' | 'unsigned' | 'unverified'
   const signature = item.envelope.signature;
   if (!signature || (!signature.value && !signature.algorithm && !signature.key_id)) return 'unsigned';
   if (signature.algorithm !== 'Ed25519' || !signature.value || !signature.key_id) return 'unverified';
+  // Without the signed bytes no one can check the signature, so the row cannot qualify as
+  // ordinary (#349 review). verifyRow says the same once someone opens the inspector.
+  if (item.canonical_bytes === null) return 'unverified';
   return 'signed';
 }
 
@@ -42,4 +45,12 @@ export function rowTrust(item: HistoryItem, { verify, checking = false, held = f
   if (signed !== 'signed') return signed;
   if (verify?.state === 'unsupported' || verify?.state === 'unverifiable') return 'unverified';
   return null;
+}
+
+// True when a row's mark must keep its agent exchange unfolded. Failed and held rows already
+// flag their stretch on their own; a check in flight is passing, so it does not unfold one.
+export function hasFoldBlockingMark(item: HistoryItem | undefined, trustOf: (item: HistoryItem) => RowTrustException | null): boolean {
+  if (!item) return false;
+  const trust = trustOf(item);
+  return trust === 'unsigned' || trust === 'unverified' || trust === 'pinned';
 }
