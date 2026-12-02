@@ -1,0 +1,21 @@
+docs/superpowers/specs/2026-11-21-sigil-ag-ui-projection-design.md
+  s_63b6809392a230::t_aa614a90663474 112
+docs/superpowers/specs/2026-12-01-sigil-rooms-in-room-approve-design.md
+  s_63b6809392a230::t_e634d209322271 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0171c3c282fb0470a816167e4461aa27433ea881",
+  "prompts": {},
+  "sessions": {
+    "s_63b6809392a230": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abbd1ed8-98dc-416a-ae88-8e1d217b8f05",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
