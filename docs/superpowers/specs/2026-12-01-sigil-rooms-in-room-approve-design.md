@@ -29,7 +29,11 @@ Also noted, out of scope here: `POST /v1/webauthn/credentials` stores a credenti
 
 Add `SIGIL_APPROVAL_ORIGINS`, a list of exact origins (scheme, host, port). The verifier accepts an assertion when `clientData.origin` is in the list and the rpId hash matches the configured `SIGIL_RP_ID`. The default stays the single loopback origin, so existing deployments do not change. No wildcard, no suffix match.
 
-Both checks (finding 4) use the list, and both read origin, rpId and the user-verified flag from the signed `clientDataJSON` and `authenticatorData` only. The route stops taking `origin`, `rp_id`, `rpId` and `userVerified` from the request body. `createRelayServer` already accepts an `rpId` option; `sigil/cli/sigil.mjs` passes `SIGIL_RP_ID` into it.
+Both checks (finding 4) use the list. Both read the origin from the signed `clientDataJSON` and the user-verified flag from the signed `authenticatorData`. The rpId is a policy value, the configured `SIGIL_RP_ID`: the verifier hashes it and compares that with the signed rpId hash in `authenticatorData`, because an assertion carries only the hash. The route stops taking `origin`, `rp_id`, `rpId` and `userVerified` from the request body.
+
+`createRelayServer` already accepts an `rpId` option, but `sigil/cli/sigil.mjs` passes none today, so the route falls back to the relay hostname. This change reads `SIGIL_RP_ID` in the CLI and passes it as `rpId`.
+
+Every page that runs the ceremony passes the configured rpId to `navigator.credentials.get` as `publicKey.rpId`. The `/approve` page omits it today (`approval-ui.mjs:150`), so the browser uses the page host, which fails whenever the configured rpId is a registrable parent of that host.
 
 ### 1b. CORS on the assertion route
 
@@ -51,7 +55,7 @@ The approver's card calls `navigator.credentials.get` with the challenge, then p
 
 ### 5. Fallback
 
-The "Approve on the relay page" link stays for browsers without WebAuthn and for the cutover window.
+The "Approve on the relay page" link stays for browsers without WebAuthn and for the cutover window. It works with passkeys enrolled under the new rpId only when `/approve` is served from an origin that rpId covers. A relay page left on its loopback origin cannot use them, so it is a fallback for loopback passkeys only, if those work at all (finding 6).
 
 ## Out of scope
 
@@ -69,6 +73,7 @@ The "Approve on the relay page" link stays for browsers without WebAuthn and for
 Relay:
 - an assertion with an allowed origin and the configured rpId verifies; any other origin or rpId is rejected;
 - the default config still accepts only the loopback origin;
+- with `SIGIL_RP_ID` set to a registrable parent of the page host, an assertion made with that `publicKey.rpId` verifies, and the CLI passes the value through;
 - an `origin`, `rp_id` or `userVerified` in the request body changes nothing: the policy check reads the signed data only;
 - a preflight from an allowed origin gets CORS headers on the assertion route; any other origin gets none;
 - the challenge route returns `webauthn_challenge` to the approver and `404` to other members and to non-members.
