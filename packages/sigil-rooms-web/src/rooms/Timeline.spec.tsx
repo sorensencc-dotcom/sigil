@@ -133,7 +133,7 @@ describe('Timeline', () => {
     try {
       renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} />, { history });
 
-      expect(await screen.findByText('New messages · this browser')).toBeInTheDocument();
+      expect(await screen.findByText('New messages')).toBeInTheDocument();
       const scroller = screen.getByRole('region', { name: 'Messages' });
       Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 600 });
       await waitFor(() => expect(scroller.scrollTop).toBe(200));
@@ -192,6 +192,37 @@ describe('Timeline', () => {
     await waitFor(() => expect(localStorage.getItem('sigil.room:room_1:watermark')).toBe('300'));
   });
 
+  it('opens the New divider after the relay read cursor when this browser has no watermark', async () => {
+    const history = vi.fn(async () => ({ code: 'OK', items: [msg(1, 'm1', 'read elsewhere'), msg(2, 'm2', 'unread')], next_after_seq: '2' }));
+    const readCursor = vi.fn(async () => ({ code: 'OK', up_to_room_seq: '1' }));
+    renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} />, { history, readCursor });
+
+    expect(await screen.findByText('New messages')).toBeInTheDocument();
+    const items = Array.from(screen.getByRole('region', { name: 'Messages' }).querySelectorAll(':scope > ul > li')).map((li) => li.textContent ?? '');
+    const dividerAt = items.findIndex((text) => text.includes('New messages'));
+    expect(items.findIndex((text) => text.includes('read elsewhere'))).toBeLessThan(dividerAt);
+    expect(dividerAt).toBeLessThan(items.findIndex((text) => text.includes('unread')));
+    expect(readCursor).toHaveBeenCalledWith('room_1');
+  });
+
+  it('takes the higher of the local watermark and the relay cursor', async () => {
+    localStorage.setItem('sigil.room:room_1:watermark', '2');
+    const history = vi.fn(async () => ({ code: 'OK', items: [msg(1, 'm1', 'one'), msg(2, 'm2', 'two'), msg(3, 'm3', 'three')], next_after_seq: '3' }));
+    renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} />, { history, readCursor: async () => ({ code: 'OK', up_to_room_seq: '1' }) });
+
+    await screen.findByText('three');
+    const items = Array.from(screen.getByRole('region', { name: 'Messages' }).querySelectorAll(':scope > ul > li')).map((li) => li.textContent ?? '');
+    expect(items.findIndex((text) => text.includes('two'))).toBeLessThan(items.findIndex((text) => text.includes('New messages')));
+  });
+
+  it('falls back to the local watermark when the relay cursor fails', async () => {
+    localStorage.setItem('sigil.room:room_1:watermark', '1');
+    const history = vi.fn(async () => ({ code: 'OK', items: [msg(1, 'm1', 'one'), msg(2, 'm2', 'two')], next_after_seq: '2' }));
+    renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} />, { history, readCursor: async () => { throw new Error('relay down'); } });
+
+    expect(await screen.findByText('New messages')).toBeInTheDocument();
+  });
+
   it('does not acknowledge or persist while hidden, then resumes when visible', async () => {
     const original = Object.getOwnPropertyDescriptor(document, 'visibilityState');
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
@@ -232,7 +263,7 @@ describe('Timeline', () => {
     } });
     try {
       renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} />, { historyBefore, history });
-      expect(await screen.findByText('New messages · this browser')).toBeInTheDocument();
+      expect(await screen.findByText('New messages')).toBeInTheDocument();
       const scroller = screen.getByRole('region', { name: 'Messages' });
       await waitFor(() => expect(scroller.scrollTop).toBe(200));
       expect(historyBefore.mock.calls.map((call) => call[1])).toEqual(['latest', '101']);

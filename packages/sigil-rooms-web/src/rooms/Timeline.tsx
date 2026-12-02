@@ -34,6 +34,7 @@ function readWatermark(roomId: string): bigint | null {
   }
 }
 const SEARCH_RESULT_WINDOW_MAX = 100;
+const CURSOR_WAIT_MS = 3000;
 
 export function Timeline({
   roomId,
@@ -110,7 +111,46 @@ export function Timeline({
     ? senderName(state.senderEndpointId, state.approval?.sender_name, members, nameFor, loginFor)
     : state.approval?.sender_name || 'An agent';
   const watermark = useMemo(() => ackWatermark(items, seenThreadRoots, byId), [items, seenThreadRoots, byId]);
-  const savedWatermark = useMemo(() => readWatermark(roomId), [roomId]);
+  // The divider boundary is the higher of this browser's watermark and the relay's read cursor,
+  // so a row read on another device is not New here. The relay cursor under-reports (it skips
+  // the viewer's own rows), which is why the local watermark stays and a failed fetch falls back to it.
+  const [remoteCursor, setRemoteCursor] = useState<{ roomId: string; seq: bigint | null } | null>(null);
+  useEffect(() => {
+    let settled = false;
+    const settle = (seq: bigint | null) => {
+      if (settled) return;
+      settled = true;
+      setRemoteCursor({ roomId, seq });
+    };
+    // A slow relay must not hold the timeline back.
+    const timer = setTimeout(() => settle(null), CURSOR_WAIT_MS);
+    try {
+      client.readCursor(roomId).then(
+        (result) => {
+          try {
+            const seq = BigInt(result.up_to_room_seq);
+            settle(seq > 0n ? seq : null);
+          } catch {
+            settle(null);
+          }
+        },
+        () => settle(null),
+      );
+    } catch {
+      settle(null);
+    }
+    return () => {
+      settled = true;
+      clearTimeout(timer);
+    };
+  }, [client, roomId]);
+  const cursorReady = remoteCursor?.roomId === roomId;
+  const savedWatermark = useMemo(() => {
+    const local = readWatermark(roomId);
+    const remote = remoteCursor?.roomId === roomId ? remoteCursor.seq : null;
+    if (local === null) return remote;
+    return remote !== null && remote > local ? remote : local;
+  }, [roomId, remoteCursor]);
   const entries = useMemo(() => {
     const result: TimelineEntry[] = [];
     let previousDay: string | null = null;
@@ -230,7 +270,7 @@ export function Timeline({
   }, [focus, byId, onOpenThread]);
 
   useEffect(() => {
-    if (isLoading || items.length === 0 || initialHistoryRoom === roomId || initialHistoryLoadRoom.current === roomId) return;
+    if (!cursorReady || isLoading || items.length === 0 || initialHistoryRoom === roomId || initialHistoryLoadRoom.current === roomId) return;
     if (savedWatermark !== null && BigInt(items[0]!.room_seq) > savedWatermark) {
       initialHistoryLoadRoom.current = roomId;
       void goToSequence(savedWatermark.toString()).then(
@@ -240,7 +280,7 @@ export function Timeline({
     } else {
       setInitialHistoryRoom(roomId);
     }
-  }, [goToSequence, initialHistoryRoom, isLoading, items, roomId, savedWatermark]);
+  }, [cursorReady, goToSequence, initialHistoryRoom, isLoading, items, roomId, savedWatermark]);
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -274,7 +314,7 @@ export function Timeline({
     const oldestSeq = items[0] ? BigInt(items[0].room_seq) : null;
     const coversSavedBoundary = savedWatermark === null ? !hasOlder : oldestSeq !== null && oldestSeq <= savedWatermark + 1n;
     const reportVisibleWatermark = () => {
-      if (document.visibilityState !== 'visible' || watermark === '0' || !coversSavedBoundary) return;
+      if (document.visibilityState !== 'visible' || watermark === '0' || !cursorReady || !coversSavedBoundary) return;
       const computed = BigInt(watermark);
       const saved = readWatermark(roomId);
       const next = saved !== null && saved > computed ? saved : computed;
@@ -286,7 +326,7 @@ export function Timeline({
     reportVisibleWatermark();
     document.addEventListener('visibilitychange', reportVisibleWatermark);
     return () => document.removeEventListener('visibilitychange', reportVisibleWatermark);
-  }, [hasOlder, items, onVisibleSeq, roomId, savedWatermark, watermark]);
+  }, [cursorReady, hasOlder, items, onVisibleSeq, roomId, savedWatermark, watermark]);
 
   useEffect(() => {
     if (error instanceof ApiError && error.code === 'ROOM_NOT_FOUND') onGone();
@@ -408,7 +448,7 @@ export function Timeline({
         <FoldedRows parts={parts} nameOf={entryName} renderEntry={(entry) => entry.kind === 'day' ? (
           <li className="timeline-day" key={entry.key}><time>{entry.label}</time></li>
         ) : entry.kind === 'new' ? (
-          <li className="timeline-divider" key="new" ref={newDivider}><span>New messages · this browser</span></li>
+          <li className="timeline-divider" key="new" ref={newDivider}><span>New messages</span></li>
         ) : entry.row.item && isHoldEvent(entry.row.item) ? (
           holds.folded.has(entry.row.item.message_id) ? null : (() => {
             const state = holds.byEvent.get(entry.row.item.message_id) ?? holds.orphanOutcomes.get(entry.row.item.message_id);
