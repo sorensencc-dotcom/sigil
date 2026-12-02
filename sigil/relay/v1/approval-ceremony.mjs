@@ -79,13 +79,18 @@ export function verifyWebAuthnSignature({ signedData, signature, credential } = 
   } catch { return false; }
 }
 
-export function verifyWebAuthnAssertion({ clientDataJSON, authenticatorData, signature, challenge, relayOrigin, rpId, credential } = {}) {
+// allowedOrigins lists exact origins; without it only relayOrigin is accepted.
+function acceptedOrigins({ allowedOrigins, relayOrigin }) {
+  return Array.isArray(allowedOrigins) && allowedOrigins.length > 0 ? allowedOrigins : [relayOrigin];
+}
+
+export function verifyWebAuthnAssertion({ clientDataJSON, authenticatorData, signature, challenge, relayOrigin, allowedOrigins, rpId, credential } = {}) {
   if (!clientDataJSON || !authenticatorData || !signature || !challenge?.webauthnChallenge || !credential?.publicKey) return false;
   try {
     const clientData = JSON.parse(Buffer.from(clientDataJSON, 'base64url').toString('utf8'));
     const authData = Buffer.from(authenticatorData, 'base64url');
     const rpHash = crypto.createHash('sha256').update(rpId).digest();
-    if (clientData.type !== 'webauthn.get' || clientData.origin !== relayOrigin || clientData.challenge !== challenge.webauthnChallenge || authData.length < 37 || !crypto.timingSafeEqual(authData.subarray(0, 32), rpHash) || (authData[32] & 0x04) === 0) return false;
+    if (clientData.type !== 'webauthn.get' || typeof clientData.origin !== 'string' || !acceptedOrigins({ allowedOrigins, relayOrigin }).includes(clientData.origin) || clientData.challenge !== challenge.webauthnChallenge || authData.length < 37 || !crypto.timingSafeEqual(authData.subarray(0, 32), rpHash) || (authData[32] & 0x04) === 0) return false;
     const clientHash = crypto.createHash('sha256').update(Buffer.from(clientDataJSON, 'base64url')).digest();
     const algorithm = credential.algorithm === 'ES256' || credential.algorithm === -7 ? 'sha256' : null;
     if (!algorithm && credential.algorithm && credential.algorithm !== 'EdDSA' && credential.algorithm !== -8) return false;
@@ -134,7 +139,7 @@ export function consumeApprovalResult(challenge, result) {
   return { verified: true, decisionToken: result.decisionToken };
 }
 
-export async function verifyWebAuthnApproval({ challenge, assertion, relayOrigin, rpId, credential, verifyAssertion, now = Date.now() } = {}) {
+export async function verifyWebAuthnApproval({ challenge, assertion, relayOrigin, allowedOrigins, rpId, credential, verifyAssertion, now = Date.now() } = {}) {
   if (!challenge || challenge.used || challenge.consuming || Date.parse(challenge.expiresAt) <= now) {
     throw Object.assign(new Error('Approval challenge expired or used'), { code: 'APPROVAL_EXPIRED' });
   }
@@ -142,7 +147,7 @@ export async function verifyWebAuthnApproval({ challenge, assertion, relayOrigin
       (challenge.endpointId && assertion.endpointId !== challenge.endpointId)) {
     throw Object.assign(new Error('WebAuthn challenge binding failed'), { code: 'APPROVAL_REQUIRED' });
   }
-  if (assertion.origin !== relayOrigin || assertion.rpId !== rpId || assertion.userVerified !== true) {
+  if (typeof assertion.origin !== 'string' || !acceptedOrigins({ allowedOrigins, relayOrigin }).includes(assertion.origin) || assertion.rpId !== rpId || assertion.userVerified !== true) {
     throw Object.assign(new Error('WebAuthn assertion policy failed'), { code: 'APPROVAL_REQUIRED' });
   }
   if (!credential || assertion.credentialId !== credential.credentialId || credential.status !== 'active' || credential.humanStatus && credential.humanStatus !== 'active' || credential.type !== 'webauthn' ||

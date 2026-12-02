@@ -14,7 +14,9 @@ export function resolveSafeCallbackUrl(rawCallbackUrl, token) {
   return parsed.toString();
 }
 
-export function renderApprovalPage({ challenge, error = null } = {}) {
+// rpId: the relay's configured WebAuthn rpId. Without one the browser uses the
+// page's host, which fails when the configured rpId is a parent domain (#255).
+export function renderApprovalPage({ challenge, error = null, rpId } = {}) {
   const isInvalid = !challenge || challenge.used || (challenge.expiresAt && Date.parse(challenge.expiresAt) <= Date.now());
   const statusMessage = error ? `<div class="alert error">${escapeHtml(error)}</div>` : '';
 
@@ -47,6 +49,7 @@ export function renderApprovalPage({ challenge, error = null } = {}) {
   const callbackUrlJson = safeJsonForScript(challenge.callbackUrl ?? '');
   const challengeIdJson = safeJsonForScript(challenge.id);
   const webauthnChallengeJson = safeJsonForScript(challenge.webauthnChallenge ?? '');
+  const rpIdJson = safeJsonForScript(rpId ?? null);
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -102,6 +105,7 @@ export function renderApprovalPage({ challenge, error = null } = {}) {
     const challengeId = ${challengeIdJson};
     const callbackUrl = ${callbackUrlJson};
     const rawWebauthnChallenge = ${webauthnChallengeJson};
+    const configuredRpId = ${rpIdJson};
 
     function bufferFromBase64Url(base64url) {
       const base64 = base64url.replace(/-/g, '+').replace(/_/g, '/');
@@ -151,7 +155,8 @@ export function renderApprovalPage({ challenge, error = null } = {}) {
           publicKey: {
             challenge: bufferFromBase64Url(rawWebauthnChallenge),
             userVerification: 'required',
-            timeout: 60000
+            timeout: 60000,
+            ...(configuredRpId ? { rpId: configuredRpId } : {})
           }
         });
 

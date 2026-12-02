@@ -112,7 +112,7 @@ export function createOnPersisted(stream, { repository = null, logger = null } =
   };
 }
 
-export function createRelayServer({ registry, idempotency = new Map(), lookupIdempotency, persist, repository, authenticate, tokenHashes, now: configuredNow = () => new Date(), stream, relayOrigin, rpId, approvalChallenges = new Map(), maxPendingApprovals = 100, oidcIssuerAllowList = new Set(), lookupHumanCredential, verifyAssertion, enableMockOidc = false, oidcFetchImpl = fetch, relayDomain, federationMode, federationIdentity, fetchImpl, relayRequestFreshnessMs, stream_seq, resendMetrics, logger, agentmailIngress, agentmailControl, roomSystemIdentity, buildAcceptOptions: injectedBuildAcceptOptions, allowedOrigins = [], ticketStore = null, humanSigner = null, floorWardenReplies = null, registryRefreshAvailable } = {}) {
+export function createRelayServer({ registry, idempotency = new Map(), lookupIdempotency, persist, repository, authenticate, tokenHashes, now: configuredNow = () => new Date(), stream, relayOrigin, rpId, approvalChallenges = new Map(), maxPendingApprovals = 100, oidcIssuerAllowList = new Set(), lookupHumanCredential, verifyAssertion, enableMockOidc = false, oidcFetchImpl = fetch, relayDomain, federationMode, federationIdentity, fetchImpl, relayRequestFreshnessMs, stream_seq, resendMetrics, logger, agentmailIngress, agentmailControl, roomSystemIdentity, buildAcceptOptions: injectedBuildAcceptOptions, allowedOrigins = [], approvalOrigins, ticketStore = null, humanSigner = null, floorWardenReplies = null, registryRefreshAvailable } = {}) {
   const agUiRunIds = new Map();
   const agUiInterruptedRuns = new Map();
   // B3: one clamped relay-request freshness window for this server. It bounds
@@ -184,7 +184,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
     if (request.method === 'GET' && (parsedUrl.pathname === '/approve' || parsedUrl.pathname === '/v1/approvals/ceremony')) {
       const challengeId = parsedUrl.searchParams.get('challenge');
       const challenge = challengeId ? (repository?.getApprovalChallenge ? await repository.getApprovalChallenge(challengeId) : approvalChallenges.get(challengeId)) : null;
-      const html = renderApprovalPage({ challenge });
+      const html = renderApprovalPage({ challenge, rpId });
       // GET /approve sits before the auth gate: anyone with the challenge id can load it,
       // so the page omits the held envelope (#338) and must not be cached.
       response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-sigil-request-id': requestId });
@@ -197,7 +197,19 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       return null;
     };
 
+    // Origins whose pages may run the approval ceremony (#255). Without a
+    // configured list, only the relay's own origin, resolved per request.
+    const resolveApprovalOrigins = () => {
+      if (approvalOrigins?.length) return approvalOrigins;
+      const own = resolveRelayOrigin();
+      return own ? [own] : [];
+    };
+
     const assertionMatch = request.url.match(/^\/v1\/approval-challenges\/([^/]+)\/assertion$/);
+    // The assertion route sits before the auth gate and the general browser
+    // CORS hook, so it answers CORS itself, for the approval origins only.
+    if (assertionMatch && (request.method === 'POST' || request.method === 'OPTIONS') &&
+        applyBrowserCors(request, response, resolveApprovalOrigins()) === 'preflight') return;
     if (request.method === 'POST' && assertionMatch) {
       const challengeId = assertionMatch[1];
       const challenge = repository?.getApprovalChallenge ? await repository.getApprovalChallenge(challengeId) : approvalChallenges.get(challengeId);
@@ -227,10 +239,11 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       const effectiveRpId = rpId ?? new URL(effectiveRelayOrigin).hostname;
 
       try {
-        // The /approve page posts only credential_id, client_data_json,
-        // authenticator_data and signature. Fill the policy fields it omits from
-        // the WebAuthn data itself; verifyWebAuthnAssertion then checks the same
-        // challenge, origin, rpId hash and user-verified flag against the signature.
+        // Policy fields come from the signed WebAuthn data and the relay's own
+        // config, never from the request body (#255 finding 4). The body supplies
+        // only the credential id, the signed data, the signature and the
+        // challenge bindings, which verifyWebAuthnApproval checks against the
+        // stored challenge.
         const clientDataJSON = assertion?.clientDataJSON ?? assertion?.client_data_json;
         const authenticatorData = assertion?.authenticatorData ?? assertion?.authenticator_data;
         let clientData = null;
@@ -238,17 +251,18 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         const authBytes = authenticatorData ? Buffer.from(authenticatorData, 'base64url') : null;
         const boundToChallenge = Boolean(challenge.webauthnChallenge) && clientData?.challenge === challenge.webauthnChallenge;
         const normalized = {
-          ...assertion,
           clientDataJSON,
           authenticatorData,
+          signature: assertion?.signature,
           credentialId: assertion?.credentialId ?? assertion?.credential_id,
           endpointId: assertion?.endpointId ?? assertion?.endpoint_id ?? challenge.endpointId,
           challenge: assertion?.challenge ?? (boundToChallenge ? challenge.id : undefined),
           actionHash: assertion?.actionHash ?? assertion?.action_hash ?? (boundToChallenge ? challenge.actionHash : undefined),
-          origin: assertion?.origin ?? clientData?.origin,
-          rpId: assertion?.rpId ?? assertion?.rp_id ?? effectiveRpId,
-          userVerified: assertion?.userVerified ?? (authBytes && authBytes.length >= 33 ? (authBytes[32] & 0x04) !== 0 : undefined)
+          origin: typeof clientData?.origin === 'string' ? clientData.origin : undefined,
+          rpId: effectiveRpId,
+          userVerified: authBytes && authBytes.length >= 33 ? (authBytes[32] & 0x04) !== 0 : undefined
         };
+        const effectiveApprovalOrigins = resolveApprovalOrigins();
         const credential = await resolveHumanCredential?.(normalized.credentialId, challenge.endpointId);
         if (!credential || credential.endpointId !== challenge.endpointId) {
           throw Object.assign(new Error('WebAuthn authorization failed'), { code: 'APPROVAL_REQUIRED' });
@@ -258,9 +272,13 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
           challenge,
           assertion: normalized,
           relayOrigin: effectiveRelayOrigin,
+          allowedOrigins: effectiveApprovalOrigins,
           rpId: effectiveRpId,
           credential,
-          verifyAssertion: verifyAssertion ?? (({ assertion: candidate, credential: registered }) => verifyWebAuthnAssertion({ ...candidate, challenge, relayOrigin: effectiveRelayOrigin, rpId: effectiveRpId, credential: registered })),
+          verifyAssertion: verifyAssertion ?? (({ assertion: candidate, credential: registered }) => verifyWebAuthnAssertion({
+            clientDataJSON: candidate.clientDataJSON, authenticatorData: candidate.authenticatorData, signature: candidate.signature,
+            challenge, relayOrigin: effectiveRelayOrigin, allowedOrigins: effectiveApprovalOrigins, rpId: effectiveRpId, credential: registered
+          })),
           now: nowMs
         });
         if (repository?.finalizeApprovalDecision) await repository.finalizeApprovalDecision({ challengeId: challenge.id, humanId: result.actorId, credentialId: result.credentialId, endpointId: challenge.endpointId, now, onChange: approvalHook('granted', now) });
