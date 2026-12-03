@@ -205,5 +205,5 @@ test('relay API lists the approver-only approval challenge route', () => {
   const route = api.routes.find((item) => item.method === 'GET' && item.path === '/v1/rooms/{room_id}/approvals/{message_id}/challenge');
   assert.ok(route, 'challenge route listed');
   assert.deepEqual(route.response_fields, ['code', 'challenge_id', 'webauthn_challenge', 'rp_id', 'expires_at']);
-  for (const code of ['UNAUTHENTICATED', 'ROOM_NOT_FOUND', 'APPROVAL_NOT_FOUND', 'METHOD_NOT_ALLOWED', 'DATABASE_UNAVAILABLE']) assert.ok(route.errors.includes(code), code);
+  for (const code of ['UNAUTHENTICATED', 'ROOM_NOT_FOUND', 'APPROVAL_NOT_FOUND', 'APPROVAL_AMBIGUOUS', 'METHOD_NOT_ALLOWED', 'DATABASE_UNAVAILABLE']) assert.ok(route.errors.includes(code), code);
 });

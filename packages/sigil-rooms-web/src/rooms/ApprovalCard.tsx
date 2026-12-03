@@ -32,14 +32,15 @@ function capabilityText(state: Pick<HoldState, 'reason'>, approval: RoomApproval
 // The approver's passkey button (#255). The challenge is read when the card mounts, so the click
 // goes straight to navigator.credentials.get. The card never marks itself approved: it refetches,
 // and the signed approval_granted event in history ends the hold.
-function InRoomApprove({ roomId, messageId }: { roomId: string; messageId: string }) {
+// The card asks for the challenge of its own hold (challengeId), since a message can be held twice.
+function InRoomApprove({ roomId, messageId, challengeId }: { roomId: string; messageId: string; challengeId: string }) {
   const { client } = useAuth();
   const queryClient = useQueryClient();
   const [phase, setPhase] = useState<'idle' | 'signing' | 'sent'>('idle');
   const [error, setError] = useState<string | null>(null);
   const challenge = useQuery({
-    queryKey: ['room', roomId, 'approvals', messageId, 'challenge'],
-    queryFn: () => client.approvalChallenge!(roomId, messageId),
+    queryKey: ['room', roomId, 'approvals', messageId, 'challenge', challengeId],
+    queryFn: () => client.approvalChallenge!(roomId, messageId, challengeId),
     staleTime: Infinity,
     gcTime: 0,
     refetchOnWindowFocus: false,
@@ -104,7 +105,7 @@ export function ApprovalCard({ state, senderName, now, roomSeq, roomId }: { stat
       {Number.isNaN(expires) ? null : (
         <time dateTime={approval!.expires_at!} aria-label={`Expires in ${formatCountdown(expires - now)}`}>Expires in {formatCountdown(expires - now)}</time>
       )}
-      {canApproveHere ? <InRoomApprove roomId={roomId!} messageId={state.heldMessageId} /> : null}
+      {canApproveHere ? <InRoomApprove roomId={roomId!} messageId={state.heldMessageId} challengeId={approval!.challenge_id!} /> : null}
       {approval?.approval_url ? (
         <a href={approval.approval_url} target="_blank" rel="noreferrer">Approve on the relay page (opens in a new tab)</a>
       ) : null}

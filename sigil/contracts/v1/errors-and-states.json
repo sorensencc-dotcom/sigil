@@ -55,6 +55,7 @@
     "REQUESTER_INACTIVE",
     "INVITE_NOT_FOUND",
     "APPROVAL_NOT_FOUND",
+    "APPROVAL_AMBIGUOUS",
     "METHOD_NOT_ALLOWED"
   ],
   "delivery_states": [

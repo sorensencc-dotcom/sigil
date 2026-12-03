@@ -143,12 +143,50 @@ test('GET /v1/rooms/:id/approvals/:message_id/challenge hands the WebAuthn chall
   }, { relayOrigin: 'http://relay.test', rpId: 'rooms.example.com' });
 });
 
-test('approval challenge route returns rp_id null when no rpId is configured', async () => {
+test('approval challenge route returns the relay hostname as rp_id when no rpId is configured', async () => {
+  // The assertion route verifies against the relay's hostname then, so the card must sign for it too.
   await withServer(async (port, repository) => {
     const { roomId } = await heldApprovalRoom(port, repository);
     const own = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_held/challenge`, 'Bearer chris-web');
     assert.equal(own.status, 200);
-    assert.equal(own.body.rp_id, null);
+    assert.equal(own.body.rp_id, 'relay.test');
+  }, { relayOrigin: 'http://relay.test:8787' });
+});
+
+test('approval challenge route signs the hold the card names when a message is held twice', async () => {
+  await withServer(async (port, repository) => {
+    const { roomId, expiresAt } = await heldApprovalRoom(port, repository);
+    await repository.createApprovalChallenge({
+      id: 'ch_second', endpointId: 'ep_claude', actionHash: 'hash_2', webauthnChallenge: 'wa_challenge_second',
+      expiresAt, conversationId: roomId, messageId: 'msg_held', capabilities: ['shell.exec'],
+      envelope: { message_id: 'msg_held', body: { text: 'other held body' } },
+    });
+    // Without a challenge_id the route cannot tell which hold the card shows, so it refuses.
+    const bare = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_held/challenge`, 'Bearer chris-web');
+    assert.equal(bare.status, 409);
+    assert.equal(bare.body.code, 'APPROVAL_AMBIGUOUS');
+    assert.doesNotMatch(JSON.stringify(bare.body), /wa_challenge/);
+    for (const [id, webauthn] of [['ch_card', 'wa_challenge_card'], ['ch_second', 'wa_challenge_second']]) {
+      const named = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_held/challenge?challenge_id=${id}`, 'Bearer chris-web');
+      assert.equal(named.status, 200, id);
+      assert.equal(named.body.challenge_id, id);
+      assert.equal(named.body.webauthn_challenge, webauthn);
+    }
+    // A challenge_id that is not a pending hold of this message for this approver is a 404.
+    const wrong = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_held/challenge?challenge_id=ch_nope`, 'Bearer chris-web');
+    assert.equal(wrong.status, 404);
+    assert.equal(wrong.body.code, 'APPROVAL_NOT_FOUND');
+  }, { relayOrigin: 'http://relay.test' });
+});
+
+test('approval challenge route hides a hold once its sender leaves the room (memory store matches Postgres)', async () => {
+  await withServer(async (port, repository) => {
+    const { roomId } = await heldApprovalRoom(port, repository);
+    const removed = await call(port, 'POST', `/v1/rooms/${roomId}/members/ep_claude/remove`, 'Bearer chris-web');
+    assert.ok(removed.status < 300, `remove answered ${removed.status}`);
+    const own = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_held/challenge`, 'Bearer chris-web');
+    assert.equal(own.status, 404);
+    assert.equal(own.body.code, 'APPROVAL_NOT_FOUND');
   }, { relayOrigin: 'http://relay.test' });
 });
 
