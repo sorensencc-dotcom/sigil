@@ -29,6 +29,7 @@ const statusByCode = Object.freeze({
   CAPABILITY_DENIED: 403,
   APPROVAL_REQUIRED: 403,
   TASK_ASSIGNEE_MISMATCH: 403,
+  ATTACHMENT_NOT_FOUND: 400,
   MESSAGE_EXPIRED: 422,
   DUPLICATE_MESSAGE: 409,
   DUPLICATE_TASK_ID: 409,
@@ -417,7 +418,10 @@ async function acceptWithRepository(envelope, options) {
         if (!link) throw reject('DIRECTORY_LINK_REQUIRED', 'No active directory link between sender and recipient', { sender_endpoint_id: envelope.sender.endpoint_id, recipient_endpoint_id: envelope.recipient.endpoint_id });
       }
     }
-    const result = validateEnvelope(envelope, { ...options, registered: senderOnly, idempotency: new Map(), capabilityGrants, ...(room ? { broadcastAuthorizer: () => true } : {}) });
+    // Attachments (#276) are accepted only for a room on a repository that can
+    // claim the uploads below. Set after the spread so no caller can force it.
+    const allowRoomAttachments = Boolean(room) && typeof repository.claimRoomAttachments === 'function';
+    const result = validateEnvelope(envelope, { ...options, registered: senderOnly, idempotency: new Map(), capabilityGrants, ...(room ? { broadcastAuthorizer: () => true } : {}), allowRoomAttachments });
     assertRoomTypeHasRoom(envelope, room);
     const roomPlan = room
       ? await authorizeRoomEnvelope(envelope, room, repository, client, { inboxDepthLimit: options.inboxDepthLimit ?? DEFAULT_INBOX_DEPTH_LIMIT, registered: options.registered, now })
@@ -429,6 +433,15 @@ async function acceptWithRepository(envelope, options) {
     // Serialize report_only rate counts with the room row lock before assertAgentMayPost.
     // assignRoomSequence takes the same lock later; holding it here closes the Task 1 gap.
     if (roomPlan) await repository.lockRoom(client, envelope.conversation_id);
+    // Each referenced upload must be the sender's own pending upload in this
+    // room with the signed type, size, and digest. The claim is one conditional
+    // update, and it rolls back with the transaction if the accept fails later.
+    const attachments = envelope.message_type === 'room.message' ? envelope.body?.attachments : undefined;
+    if (attachments?.length) {
+      if (!roomPlan || !allowRoomAttachments) throw reject('INVALID_ENVELOPE', 'Attachments are not accepted here', { field: 'attachments', reason: 'not accepted' });
+      const claimed = await repository.claimRoomAttachments({ roomId: envelope.conversation_id, senderEndpointId: envelope.sender.endpoint_id, messageId: envelope.message_id, attachments, now }, client);
+      if (claimed !== attachments.length) throw reject('ATTACHMENT_NOT_FOUND', 'An attachment is missing, already sent, or does not match its upload', { field: 'attachments' });
+    }
     const completing = roomPlan ? await assertAgentMayPost(envelope, roomPlan.senderMember, repository, client, { expectedTriggerMessageId: options.expectedTriggerMessageId ?? null, now }) : null;
     // High-risk capability + approval gate already ran once for this
     // transaction via enforceCapabilityRiskGate above (line 247) -- it uses

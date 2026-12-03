@@ -12,6 +12,9 @@ import { acceptEnvelopeAsync } from './accept-envelope.mjs';
 import { validateRoomMessageBody } from '../../contracts/v1/room-message-schema.mjs';
 import { createInvite, listRoomInvites, revokeRoomInvite } from './oauth/invites.mjs';
 import { listRoomJoinRequests, listOwnJoinRequests, decideJoinRequestTx, withdrawJoinRequestTx } from './join-requests.mjs';
+import { readAttachmentUpload, newAttachmentId, isAttachmentId, ROOM_ATTACHMENT_ROOM_BYTES_MAX } from './room-attachments.mjs';
+
+const ATTACHMENT_METHODS = ['withTransaction', 'lockRoom', 'sumRoomAttachmentBytes', 'createRoomAttachment', 'claimRoomAttachments'];
 
 const MANAGER_ROLES = new Set(['owner', 'room_manager']);
 const GRANTABLE_ROLES = new Set(['room_manager', 'member']);
@@ -282,6 +285,61 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
     return send(response, requestId, 200, { code: 'OK', items: await repository.listRoomsForEndpoint(principal.endpoint_id) });
   }
 
+  // Room attachments (#276). Upload is a raw body; the relay sniffs the type and
+  // computes the digest. Only a signed room.message from the uploader can claim
+  // it (accept-envelope.mjs), and only claimed files are served.
+  const uploadMatch = path.match(/^\/v1\/rooms\/([^/]+)\/attachments$/);
+  if (uploadMatch) {
+    if (request.method !== 'POST') return fail(response, requestId, 405, 'METHOD_NOT_ALLOWED', 'Use POST /attachments');
+    const [, attachRoomId] = uploadMatch;
+    if (ATTACHMENT_METHODS.some((method) => typeof repository?.[method] !== 'function')) return fail(response, requestId, 503, 'DATABASE_UNAVAILABLE', 'Attachments are unavailable');
+    if ((await isAgentCaller(repository, registry, principal)) || !principal?.human_id) return fail(response, requestId, 403, 'HUMAN_CONTEXT_REQUIRED', 'An authenticated human context is required');
+    if (!(await membership(repository, attachRoomId, principal))) return fail(response, requestId, 404, 'ROOM_NOT_FOUND', 'Room not found');
+    let file;
+    try {
+      file = await readAttachmentUpload(request);
+    } catch (error) {
+      const status = { ATTACHMENT_TOO_LARGE: 413, ATTACHMENT_EMPTY: 400, ATTACHMENT_TYPE_UNSUPPORTED: 415 }[error.code];
+      if (!status) throw error;
+      // Stop reading an oversized body: close the connection after the answer.
+      if (error.code === 'ATTACHMENT_TOO_LARGE') response.setHeader('connection', 'close');
+      return fail(response, requestId, status, error.code, error.message);
+    }
+    const attachmentId = newAttachmentId();
+    // The read above happens before the room lock, so a slow upload never
+    // holds up other sends in the room.
+    const full = await repository.withTransaction(async (client) => {
+      await repository.lockRoom(client, attachRoomId);
+      if ((await repository.sumRoomAttachmentBytes(attachRoomId, client)) + file.bytes > ROOM_ATTACHMENT_ROOM_BYTES_MAX) return true;
+      await repository.createRoomAttachment({ attachmentId, roomId: attachRoomId, uploaderEndpointId: principal.endpoint_id, uploaderHumanId: principal.human_id, mediaType: file.mediaType, bytes: file.bytes, sha256: file.sha256, content: file.content, now }, client);
+      return false;
+    });
+    if (full) return fail(response, requestId, 413, 'ROOM_ATTACHMENTS_FULL', `This room has reached its ${ROOM_ATTACHMENT_ROOM_BYTES_MAX / (1024 * 1024)} MB attachment limit`);
+    return send(response, requestId, 201, { code: 'OK', attachment_id: attachmentId, media_type: file.mediaType, bytes: file.bytes, sha256: file.sha256 });
+  }
+  const attachmentMatch = path.match(/^\/v1\/rooms\/([^/]+)\/attachments\/([^/]+)$/);
+  if (attachmentMatch) {
+    if (request.method !== 'GET') return fail(response, requestId, 405, 'METHOD_NOT_ALLOWED', 'Use GET /attachments/{attachment_id}');
+    const [, attachRoomId, attachmentId] = attachmentMatch;
+    if (typeof repository?.lookupAttachedRoomAttachment !== 'function') return fail(response, requestId, 503, 'DATABASE_UNAVAILABLE', 'Attachments are unavailable');
+    // Membership is checked on every read, so a removed member loses access at once.
+    const row = isAttachmentId(attachmentId) && (await membership(repository, attachRoomId, principal))
+      ? await repository.lookupAttachedRoomAttachment(attachRoomId, attachmentId)
+      : null;
+    if (!row) return fail(response, requestId, 404, 'ATTACHMENT_NOT_FOUND', 'Attachment not found');
+    const content = Buffer.from(row.content);
+    response.writeHead(200, {
+      'content-type': row.media_type,
+      'content-length': content.length,
+      'content-disposition': 'attachment',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+      'x-sigil-request-id': requestId,
+    });
+    response.end(content);
+    return true;
+  }
+
   // Approver-only read of a held envelope's WebAuthn challenge, so the room card can run the
   // ceremony in place (#255). Everyone but the approving human gets 404, as on the list route (#338).
   const challengeMatch = path.match(/^\/v1\/rooms\/([^/]+)\/approvals\/([^/]+)\/challenge$/);
@@ -446,7 +504,9 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
       // Only the client's text, thread, and mentions survive: idempotency_key is
       // transport, and a client `sender` is dropped because the relay chooses it.
       const { idempotency_key: _key, sender: _ignoredSender, ...messageBody } = clientBody;
-      try { validateRoomMessageBody(messageBody); } catch (error) { return { reply: [400, 'INVALID_ENVELOPE', error.message] }; }
+      // Attachments need a repository that can claim them (#276); accept-envelope checks each one.
+      const allowAttachments = typeof repository.claimRoomAttachments === 'function';
+      try { validateRoomMessageBody(messageBody, { allowAttachments }); } catch (error) { return { reply: [400, 'INVALID_ENVELOPE', error.message] }; }
       return { messageBody };
     } });
   }
