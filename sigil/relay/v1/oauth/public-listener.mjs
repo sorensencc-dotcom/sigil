@@ -17,7 +17,7 @@ export function matchPublicRoute(method, rawUrl) {
   if (segments.some((s, i) => s === '..' || s === '.' || (s === '' && i !== segments.length - 1))) return null;
   const [a, b, c, d, e] = segments;
   if (a !== 'v1') return null;
-  if (b === 'auth' && c === 'oauth' && d && e === 'start' && segments.length === 5) return method === 'POST' ? 'oauth_public' : null;
+  if (b === 'auth' && c === 'oauth' && d && e === 'start' && segments.length === 5) return method === 'POST' ? 'oauth_public' : method === 'GET' ? 'oauth_start_get' : null;
   if (b === 'auth' && c === 'oauth' && d && e === 'callback' && segments.length === 5) return method === 'GET' ? 'oauth_public' : null;
   if (b === 'auth' && c === 'me' && segments.length === 3) return method === 'GET' ? 'oauth_session' : null;
   if (b === 'auth' && c === 'logout' && segments.length === 3) return method === 'POST' ? 'oauth_session' : null;
@@ -33,6 +33,13 @@ export function createPublicListener({ publicOrigin, authenticateCookie, handleO
     try {
       const route = matchPublicRoute(request.method, request.url);
       if (!route) return notFound(response);
+      // Start is a form POST. A login gateway in front of the relay (Cloudflare
+      // Access) replays it as a GET after its own sign-in, which lost the POST.
+      // Send the browser back to the sign-in page so one more click works.
+      if (route === 'oauth_start_get') {
+        response.writeHead(303, { location: '/', 'cache-control': 'no-store' });
+        return response.end();
+      }
       const parsedUrl = new URL(request.url, `http://${request.headers.host || '127.0.0.1'}`);
       if (route === 'oauth_public') {
         if (await handleOAuthPublicRoute({ request, response, parsedUrl })) return;
