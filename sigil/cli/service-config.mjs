@@ -329,6 +329,10 @@ export function buildServicePlan(config, {
         relayArgs.push('--browser-origin', origin);
       }
     }
+    if (Array.isArray(relay.approval_origins)) {
+      for (const origin of relay.approval_origins) relayArgs.push('--approval-origin', origin);
+    }
+    if (relay.rp_id) relayArgs.push('--rp-id', relay.rp_id);
 
     const relayPorts = [relayPort, streamPort];
     if (ingressPort !== undefined) relayPorts.push(ingressPort);

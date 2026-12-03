@@ -79,6 +79,8 @@ Store configuration at `.sigil/service.json` by default. Override the path by pa
    - `secrets` (object, optional): Environment variable references for key wrapping and reply tokens.
    - `public_origin` (string, optional): Canonical public URL.
    - `browser_origins` (array of strings, optional): Allowed browser CORS origins.
+   - `approval_origins` (array of strings, optional): Exact origins whose pages may complete a WebAuthn approval. Unset, only the relay's own origin. When you set it, list the relay's own origin too if its `/approve` page should keep working.
+   - `rp_id` (string, optional): WebAuthn rpId that approvals are signed for. Unset, the relay's hostname.
 3. **`connectors`** (array of objects, optional):
    - `name` (string, required): Lowercase letters, numbers, and hyphens; unique within the config.
    - `provider` (string, required): Built-in adapter name. `kb-sync` is currently supported.

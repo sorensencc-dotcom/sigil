@@ -41,8 +41,8 @@ async function rmCwd(cwd) {
 
 // Starts `relay up --port 0 --stream-port 0` and resolves with the bound ports
 // plus a live view of everything the process wrote.
-function startRelay(cwd, extraArgs = []) {
-  const child = spawn(process.execPath, [sigilCli, 'relay', 'up', '--port', '0', '--stream-port', '0', ...extraArgs], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+function startRelay(cwd, extraArgs = [], env = {}) {
+  const child = spawn(process.execPath, [sigilCli, 'relay', 'up', '--port', '0', '--stream-port', '0', ...extraArgs], { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } });
   const out = { text: '' };
   child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
   child.stdout.on('data', (c) => { out.text += c; });
@@ -79,9 +79,9 @@ function call(port, method, urlPath, { token, origin, body } = {}) {
 
 const humanIdentityPath = (cwd) => path.join(cwd, '.sigil', 'alice.identity.json');
 
-async function withRelay(extraArgs, fn) {
+async function withRelay(extraArgs, fn, env) {
   const cwd = tmpCwdWithRegistry();
-  const relay = startRelay(cwd, extraArgs);
+  const relay = startRelay(cwd, extraArgs, env);
   try {
     const ports = await relay.ready;
     await fn({ cwd, ...ports, out: relay.out, token: loadIdentity(humanIdentityPath(cwd)).relay_token });
@@ -147,6 +147,47 @@ test('--browser-origin given twice allows both origins', async () => {
     const denied = await call(port, 'OPTIONS', '/v1/rooms/ws-ticket', { origin: 'https://evil.example' });
     assert.equal(denied.headers['access-control-allow-origin'], undefined);
   });
+});
+
+// #255: approval origins answer CORS on the assertion route; browser origins do not.
+const ASSERTION_PATH = '/v1/approval-challenges/abc/assertion';
+const APPROVAL_ORIGIN = 'https://rooms.example.com';
+
+test('--approval-origin makes a preflight on the assertion route succeed for that origin only', async () => {
+  await withRelay(['--approval-origin', APPROVAL_ORIGIN, '--browser-origin', ORIGIN], async ({ port }) => {
+    const allowed = await call(port, 'OPTIONS', ASSERTION_PATH, { origin: APPROVAL_ORIGIN });
+    assert.equal(allowed.headers['access-control-allow-origin'], APPROVAL_ORIGIN);
+    const browserOnly = await call(port, 'OPTIONS', ASSERTION_PATH, { origin: ORIGIN });
+    assert.equal(browserOnly.headers['access-control-allow-origin'], undefined);
+  });
+});
+
+test('SIGIL_APPROVAL_ORIGINS sets the approval origins when no flag is given', async () => {
+  await withRelay([], async ({ port }) => {
+    const res = await call(port, 'OPTIONS', ASSERTION_PATH, { origin: APPROVAL_ORIGIN });
+    assert.equal(res.headers['access-control-allow-origin'], APPROVAL_ORIGIN);
+  }, { SIGIL_APPROVAL_ORIGINS: `https://other.example.com, ${APPROVAL_ORIGIN}` });
+});
+
+test('--rp-id reaches the /approve page as the WebAuthn rpId', async () => {
+  await withRelay(['--rp-id', 'example.com'], async ({ port, token }) => {
+    const created = await call(port, 'POST', '/v1/approval-challenges', { token, body: { action_hash: 'sha256:abc', callback_url: 'http://127.0.0.1:4567/callback' } });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const page = await fetch(`http://127.0.0.1:${port}/approve?challenge=${created.body.challenge_id}`);
+    assert.match(await page.text(), /const configuredRpId = "example\.com";/);
+  });
+});
+
+test('an approval origin that is not an exact origin exits non-zero before listening', () => {
+  const cwd = tmpCwdWithRegistry();
+  try {
+    const result = spawnSync(process.execPath, [sigilCli, 'relay', 'up', '--port', '0', '--approval-origin', 'https://rooms.example.com/app'], { cwd, encoding: 'utf8', timeout: 20_000 });
+    assert.equal(result.status, 1, `${result.stderr}${result.stdout}`);
+    assert.match(result.stderr, /approval origin must be an exact origin/);
+    assert.doesNotMatch(result.stdout, /listening/);
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test('--room-human-identity with a key that differs from the registry exits non-zero before listening', () => {

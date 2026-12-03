@@ -5,6 +5,21 @@ import vm from 'node:vm';
 import { renderApprovalPage, resolveSafeCallbackUrl } from './approval-ui.mjs';
 import { createRelayServer } from './http-server.mjs';
 
+// The relay reads origin and the user-verified flag only from the WebAuthn
+// data (#255). These tests stub the signature check, so the data is unsigned.
+function webauthnFields(origin, webauthnChallenge) {
+  return {
+    client_data_json: Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: webauthnChallenge, origin })).toString('base64url'),
+    authenticator_data: Buffer.concat([Buffer.alloc(32), Buffer.from([0x05, 0, 0, 0, 1])]).toString('base64url'),
+  };
+}
+
+test('renderApprovalPage passes the configured rpId to the WebAuthn request, and only when set', () => {
+  const challenge = { id: 'c1', webauthnChallenge: 'abc', expiresAt: new Date(Date.now() + 60_000).toISOString() };
+  assert.match(renderApprovalPage({ challenge, rpId: 'example.com' }), /const configuredRpId = "example\.com";/);
+  assert.match(renderApprovalPage({ challenge }), /const configuredRpId = "";/);
+});
+
 test('renderApprovalPage renders expired message when challenge is expired or used', () => {
   const expiredHtml = renderApprovalPage({ challenge: { id: 'c1', used: true } });
   assert.match(expiredHtml, /Approval Request Unavailable/);
@@ -121,11 +136,7 @@ test('POST /v1/approval-challenges/:id/assertion succeeds without bearer token w
         challenge: 'chal_auth_test',
         actionHash: 'sha256:targethash',
         endpointId: 'ep_codex',
-        origin: 'https://relay.sigil.test',
-        rpId: 'relay.sigil.test',
-        userVerified: true,
-        authenticator_data: 'dGVzdA',
-        client_data_json: 'dGVzdA',
+        ...webauthnFields('https://relay.sigil.test', 'testwebauthnchallenge'),
         signature: 'dGVzdA'
       })
     });
@@ -286,11 +297,7 @@ test('dynamic relayOrigin with ephemeral port 0 validates WebAuthn assertion suc
         challenge: created.challenge_id,
         actionHash: 'sha256:dynamic',
         endpointId: 'ep_codex',
-        origin: dynamicOrigin,
-        rpId: '127.0.0.1',
-        userVerified: true,
-        authenticator_data: 'dGVzdA',
-        client_data_json: 'dGVzdA',
+        ...webauthnFields(dynamicOrigin, challenges.get(created.challenge_id).webauthnChallenge),
         signature: 'dGVzdA'
       })
     });

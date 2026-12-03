@@ -607,7 +607,12 @@ test('approval assertion route verifies credential server-side and is single-use
   await new Promise((resolve) => server.listen(0, resolve)); const { port } = server.address();
   const created = await request(port, { method: 'POST', path: '/v1/approval-challenges', body: { action_hash: 'sha256:abc', callback_url: 'http://127.0.0.1:4567/callback' } });
   const challenge = challenges.get(created.body.challenge_id);
-  const assertion = { credential_id: 'cred_1', challenge: challenge.id, actionHash: 'sha256:abc', origin: 'https://relay.example', rpId: 'relay.example', userVerified: true, endpointId: 'ep_codex' };
+  // Origin and the user-verified flag come from the WebAuthn data, not the body (#255).
+  const assertion = {
+    credential_id: 'cred_1', challenge: challenge.id, actionHash: 'sha256:abc', endpointId: 'ep_codex',
+    clientDataJSON: Buffer.from(JSON.stringify({ type: 'webauthn.get', challenge: challenge.webauthnChallenge, origin: 'https://relay.example' })).toString('base64url'),
+    authenticatorData: Buffer.concat([Buffer.alloc(32), Buffer.from([0x05, 0, 0, 0, 1])]).toString('base64url'),
+  };
   const verified = await request(port, { method: 'POST', path: `/v1/approval-challenges/${challenge.id}/assertion`, body: assertion });
   const replay = await request(port, { method: 'POST', path: `/v1/approval-challenges/${challenge.id}/assertion`, body: assertion });
   await new Promise((resolve) => server.close(resolve));
