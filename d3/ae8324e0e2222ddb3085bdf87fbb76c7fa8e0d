@@ -1,0 +1,22 @@
+sigil/relay/v1/room-attachments-routes.test.mjs
+  s_d63f156c1547f0::t_35598c2641ba41 217-220,235-241
+  s_d63f156c1547f0::t_c4a8b48ab8d43c 221-234
+sigil/relay/v1/room-routes.mjs
+  s_d63f156c1547f0::t_90ebb222e28faf 149-150,154-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d3ae8324e0e2222ddb3085bdf87fbb76c7fa8e0d",
+  "prompts": {},
+  "sessions": {
+    "s_d63f156c1547f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0efc7709-a4e1-4130-8875-404b3027b073",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
