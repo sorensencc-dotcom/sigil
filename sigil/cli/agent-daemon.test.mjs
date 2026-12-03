@@ -639,3 +639,51 @@ test('agent daemon stop kills in-flight workers and closes their stdio', async (
   daemon.stop();
   await assert.rejects(pending, (err) => err.code === 'WORKER_FAILED');
 });
+
+// Issue #322: each dispatched task runs with its own short-lived worker credential.
+
+test('agent daemon hands each worker its own credential, allowlisted scopes and the task budget', async () => {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sigil-worker-cred-'));
+  const workerScript = path.join(tempDir, 'worker.mjs');
+  try {
+    await fs.writeFile(workerScript, 'process.stdout.write(JSON.stringify({ token: process.env.SIGIL_WORKER_TOKEN ?? null, expires: process.env.SIGIL_WORKER_TOKEN_EXPIRES_AT ?? null, scopes: process.env.SIGIL_WORKER_SCOPES ?? null, budget: process.env.SIGIL_TASK_BUDGET ?? null }));\n');
+    const daemon = createAgentDaemon({
+      identity: createIdentity({ ownerId: 'usr_soren', endpointId: 'ep_claude', kind: 'agent' }),
+      relayUrl: 'http://127.0.0.1:8791',
+      workerCommand: process.execPath,
+      workerArgs: [workerScript],
+      workerScopes: ['sigil.task/process', 'sigil.billing/update', 'sigil.secrets/export'],
+      taskBudgets: { gateway: { calls: 3, cost_usd: 0.5 } }
+    });
+    const before = Date.now();
+    const first = await daemon.executeWorker({});
+    const second = await daemon.executeWorker({});
+    assert.match(first.token, /^[0-9a-f]{64}$/);
+    assert.notEqual(first.token, second.token);
+    const lifetime = Date.parse(first.expires) - before;
+    assert.ok(lifetime > 0 && lifetime <= 24 * 60 * 60 * 1000 + 1000);
+    assert.equal(first.scopes, 'sigil.task/process');
+    assert.deepEqual(JSON.parse(first.budget), { gateway: { calls: 3, cost_usd: 0.5 } });
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('agent daemon stops a worker when its credential expires', async () => {
+  const daemon = createAgentDaemon({
+    identity: createIdentity({ ownerId: 'usr_soren', endpointId: 'ep_claude', kind: 'agent' }),
+    relayUrl: 'http://127.0.0.1:8791',
+    workerCommand: process.execPath,
+    workerArgs: ['-e', 'setInterval(() => {}, 1000)'],
+    workerCredentialTtlMs: 200
+  });
+  await assert.rejects(daemon.executeWorker({}), (err) => err.code === 'WORKER_CREDENTIAL_EXPIRED');
+});
+
+test('agent daemon refuses an invalid task budget at startup', () => {
+  assert.throws(() => createAgentDaemon({
+    identity: createIdentity({ ownerId: 'usr_soren', endpointId: 'ep_claude', kind: 'agent' }),
+    relayUrl: 'http://127.0.0.1:8791',
+    taskBudgets: { gateway: { calls: 1.5 } }
+  }), TypeError);
+});
