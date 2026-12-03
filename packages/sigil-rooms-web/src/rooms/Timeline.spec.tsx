@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { RoomApproval } from '../api/client';
 import type { HistoryItem, Member } from '../api/types';
@@ -439,6 +439,117 @@ describe('Timeline threads', () => {
         history, listApprovals: async () => [pendingHold({ challenge_id: 'ch_1', approval_url: 'http://relay.test/approve?challenge=ch_1' })],
       });
       expect(await screen.findByRole('link', { name: /Approve on the relay page/ })).toHaveAttribute('href', 'http://relay.test/approve?challenge=ch_1');
+    });
+
+    describe('in-room approve (#255)', () => {
+      const realCredentials = Object.getOwnPropertyDescriptor(navigator, 'credentials');
+      function bytes(text: string): ArrayBuffer {
+        return new TextEncoder().encode(text).buffer as ArrayBuffer;
+      }
+      function stubWebAuthn(get: (options: CredentialRequestOptions) => Promise<unknown>) {
+        Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get } });
+        (window as { PublicKeyCredential?: unknown }).PublicKeyCredential = function PublicKeyCredential() {};
+      }
+      function dropWebAuthn() {
+        if (realCredentials) Object.defineProperty(navigator, 'credentials', realCredentials);
+        else delete (navigator as { credentials?: unknown }).credentials;
+        delete (window as { PublicKeyCredential?: unknown }).PublicKeyCredential;
+      }
+      afterEach(dropWebAuthn);
+      const approverHold = () => pendingHold({ challenge_id: 'ch_1', approval_url: 'http://relay.test/approve?challenge=ch_1' });
+      const challengeRead = (rpId: string | null = 'rooms.example.test') => vi.fn(async () => ({
+        challenge_id: 'ch_1', webauthn_challenge: 'AQID', rp_id: rpId, expires_at: new Date(Date.now() + 300_000).toISOString(),
+      }));
+      const passkey = () => vi.fn(async (_options: CredentialRequestOptions) => ({
+        id: 'cred_1',
+        response: { clientDataJSON: bytes('cd'), authenticatorData: bytes('ad'), signature: bytes('sg') },
+      }));
+
+      it('runs the ceremony in the card, posts the signed assertion, and waits for the signed event to show Approved', async () => {
+        const get = passkey();
+        stubWebAuthn(get);
+        let granted = false;
+        const history = vi.fn(async () => ({
+          code: 'OK',
+          items: granted ? [holdEvent(1, 'approval_requested'), holdEvent(2, 'approval_granted')] : [holdEvent(1, 'approval_requested')],
+          next_after_seq: granted ? '2' : '1',
+        }));
+        const approvalChallenge = challengeRead();
+        const submitApprovalAssertion = vi.fn(async () => { granted = true; });
+        renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} members={holdMembers} />, {
+          history, listApprovals: async () => (granted ? [] : [approverHold()]), approvalChallenge, submitApprovalAssertion,
+        });
+        const button = await screen.findByRole('button', { name: 'Approve with passkey' });
+        await waitFor(() => expect(approvalChallenge).toHaveBeenCalledWith('room_1', 'msg_held'));
+        await waitFor(() => expect(button).toBeEnabled());
+        expect(screen.getByRole('link', { name: /Approve on the relay page/ })).toBeInTheDocument();
+        await userEvent.click(button);
+        await waitFor(() => expect(submitApprovalAssertion).toHaveBeenCalledTimes(1));
+        const options = get.mock.calls[0]![0].publicKey!;
+        expect([...new Uint8Array(options.challenge as ArrayBuffer)]).toEqual([1, 2, 3]);
+        expect(options.rpId).toBe('rooms.example.test');
+        expect(options.userVerification).toBe('required');
+        expect(submitApprovalAssertion).toHaveBeenCalledWith('ch_1', {
+          credential_id: 'cred_1', client_data_json: 'Y2Q', authenticator_data: 'YWQ', signature: 'c2c',
+        });
+        expect(await screen.findByText(/held message: Approved/)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Approve with passkey' })).toBeNull();
+      });
+
+      it('leaves rpId to the browser when the relay has none configured', async () => {
+        const get = passkey();
+        stubWebAuthn(get);
+        const history = vi.fn(async () => ({ code: 'OK', items: [holdEvent(1, 'approval_requested')], next_after_seq: '1' }));
+        renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} members={holdMembers} />, {
+          history, listApprovals: async () => [approverHold()], approvalChallenge: challengeRead(null), submitApprovalAssertion: vi.fn(async () => {}),
+        });
+        const button = await screen.findByRole('button', { name: 'Approve with passkey' });
+        await waitFor(() => expect(button).toBeEnabled());
+        await userEvent.click(button);
+        await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+        expect('rpId' in get.mock.calls[0]![0].publicKey!).toBe(false);
+      });
+
+      it('shows the relay error, re-enables the button, and keeps the link when the assertion is refused', async () => {
+        stubWebAuthn(passkey());
+        const history = vi.fn(async () => ({ code: 'OK', items: [holdEvent(1, 'approval_requested')], next_after_seq: '1' }));
+        const submitApprovalAssertion = vi.fn(async () => { throw new ApiError('APPROVAL_REQUIRED', 409, 'WebAuthn assertion policy failed'); });
+        renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} members={holdMembers} />, {
+          history, listApprovals: async () => [approverHold()], approvalChallenge: challengeRead(), submitApprovalAssertion,
+        });
+        const button = await screen.findByRole('button', { name: 'Approve with passkey' });
+        await waitFor(() => expect(button).toBeEnabled());
+        await userEvent.click(button);
+        expect(await screen.findByRole('alert')).toHaveTextContent('WebAuthn assertion policy failed');
+        expect(button).toBeEnabled();
+        expect(screen.getByText('Claude needs approval')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: /Approve on the relay page/ })).toBeInTheDocument();
+      });
+
+      it('gives a non-approver no approve control and reads no challenge', async () => {
+        stubWebAuthn(passkey());
+        const approvalChallenge = challengeRead();
+        const history = vi.fn(async () => ({ code: 'OK', items: [holdEvent(1, 'approval_requested')], next_after_seq: '1' }));
+        renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} members={holdMembers} />, {
+          history, listApprovals: async () => [pendingHold()], approvalChallenge,
+        });
+        expect(await screen.findByText('Claude needs approval')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Approve with passkey' })).toBeNull();
+        expect(screen.queryByRole('link', { name: /Approve on the relay page/ })).toBeNull();
+        expect(approvalChallenge).not.toHaveBeenCalled();
+      });
+
+      it('falls back to the relay link in a browser without WebAuthn', async () => {
+        dropWebAuthn();
+        const approvalChallenge = challengeRead();
+        const history = vi.fn(async () => ({ code: 'OK', items: [holdEvent(1, 'approval_requested')], next_after_seq: '1' }));
+        renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} members={holdMembers} />, {
+          history, listApprovals: async () => [approverHold()], approvalChallenge,
+        });
+        expect(await screen.findByRole('link', { name: /Approve on the relay page/ })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Approve with passkey' })).toBeNull();
+        expect(approvalChallenge).not.toHaveBeenCalled();
+      });
     });
 
     it('flips the card to Expired at expires_at without a refetch', async () => {

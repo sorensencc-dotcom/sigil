@@ -453,7 +453,7 @@ export function Timeline({
         ) : entry.row.item && isHoldEvent(entry.row.item) ? (
           holds.folded.has(entry.row.item.message_id) ? null : (() => {
             const state = holds.byEvent.get(entry.row.item.message_id) ?? holds.orphanOutcomes.get(entry.row.item.message_id);
-            return state ? <ApprovalCard key={entry.row.key} state={state} senderName={holdName(state)} now={now} roomSeq={String(entry.row.item.room_seq)} /> : null;
+            return state ? <ApprovalCard key={entry.row.key} state={state} senderName={holdName(state)} now={now} roomSeq={String(entry.row.item.room_seq)} roomId={roomId} /> : null;
           })()
         ) : (
           <RowView
@@ -483,6 +483,7 @@ export function Timeline({
             approval={approval}
             senderName={holdName({ senderEndpointId: approval.sender_endpoint_id ?? '', approval })}
             now={now}
+            roomId={roomId}
           />
         ))}
       </ul>
