@@ -45,7 +45,7 @@ test('error responses have stable machine-readable shape', () => {
 test('every rooms route declares DATABASE_UNAVAILABLE and every room error code is a contract error', () => {
   const states = JSON.parse(fs.readFileSync(new URL('./errors-and-states.json', import.meta.url)));
   const rooms = api.routes.filter((route) => route.path === '/v1/rooms' || route.path.startsWith('/v1/rooms/'));
-  assert.equal(rooms.length, 24);
+  assert.equal(rooms.length, 25);
   for (const route of rooms) {
     // ws-ticket is served before the repository check and never touches the database.
     if (route.path === '/v1/rooms/ws-ticket') continue;
@@ -199,4 +199,11 @@ test('relay API lists the room approvals route with the approver-only fields', (
   assert.ok(route.errors.includes('DATABASE_UNAVAILABLE'));
   assert.deepEqual(route.item_fields, ['message_id', 'sender_endpoint_id', 'sender_name', 'capabilities', 'created_at', 'expires_at', 'approver_name', 'challenge_id', 'approval_url']);
   assert.ok(route.errors.includes('ROOM_NOT_FOUND'));
+});
+
+test('relay API lists the approver-only approval challenge route', () => {
+  const route = api.routes.find((item) => item.method === 'GET' && item.path === '/v1/rooms/{room_id}/approvals/{message_id}/challenge');
+  assert.ok(route, 'challenge route listed');
+  assert.deepEqual(route.response_fields, ['code', 'challenge_id', 'webauthn_challenge', 'rp_id', 'expires_at']);
+  for (const code of ['UNAUTHENTICATED', 'ROOM_NOT_FOUND', 'APPROVAL_NOT_FOUND', 'METHOD_NOT_ALLOWED', 'DATABASE_UNAVAILABLE']) assert.ok(route.errors.includes(code), code);
 });
