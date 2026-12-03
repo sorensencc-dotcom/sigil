@@ -9,6 +9,12 @@ import { ConnectorDatabase } from '../connectors/v1/connector-db-adapter.mjs';
 import { agentEnv } from '../bridges/v1/cli-runner.mjs';
 import { identityKeys } from './identity.mjs';
 import { logHop } from '../relay/v1/hop-log.mjs';
+import {
+  createEphemeralWorkerCredential,
+  createTaskBudgetGuard,
+  DEFAULT_EPHEMERAL_WORKER_SCOPES,
+  WORKER_CREDENTIAL_MAX_TTL_MS
+} from './worker-security.mjs';
 
 const defaultSchemaPath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -39,9 +45,20 @@ export function createAgentDaemon({
   missedHeartbeatsLimit = 3,
   onRoomMessage = null,
   onStart = null,
-  onStop = null
+  onStop = null,
+  // Issue #322. Each dispatched task gets its own worker credential, at most
+  // 24 hours long; the worker is stopped when it expires. taskBudgets, when
+  // set, is handed to the worker as SIGIL_TASK_BUDGET (per-task caps for
+  // gateway and MCP operations); unset, the worker keeps any SIGIL_TASK_BUDGET
+  // already in the daemon's environment.
+  workerScopes = DEFAULT_EPHEMERAL_WORKER_SCOPES,
+  workerCredentialTtlMs = WORKER_CREDENTIAL_MAX_TTL_MS,
+  taskBudgets = null
 } = {}) {
   if (!identity || !relayUrl) throw new Error('identity and relayUrl are required');
+  // Build the guard once so a bad budget stops the daemon at startup, not mid-task.
+  if (taskBudgets != null) createTaskBudgetGuard(taskBudgets);
+  const taskBudgetEnv = taskBudgets != null ? JSON.stringify(taskBudgets) : null;
 
   const connectorDb = db ?? (dbPath ? new ConnectorDatabase(dbPath, schemaPath ?? defaultSchemaPath) : null);
 
@@ -104,17 +121,35 @@ export function createAgentDaemon({
     destroyChildStdio(child);
   }
 
+  function workerEnv(credential) {
+    const env = agentEnv(process.env, { extraPrefixes: ['ANTHROPIC_', 'CLAUDE_', 'CODEX_', 'OPENAI_', 'SIGIL_', 'OLLAMA_'] });
+    env.SIGIL_WORKER_TOKEN = credential.token;
+    env.SIGIL_WORKER_TOKEN_EXPIRES_AT = credential.expires_at;
+    env.SIGIL_WORKER_SCOPES = credential.scopes.join(',');
+    if (taskBudgetEnv !== null) env.SIGIL_TASK_BUDGET = taskBudgetEnv;
+    return env;
+  }
+
   async function executeWorker(taskPayload) {
     return new Promise((resolve, reject) => {
       let stdout = '';
       let stderr = '';
+      const credential = createEphemeralWorkerCredential({ scopes: workerScopes, ttlMs: workerCredentialTtlMs });
       const child = spawn(workerCommand, workerArgs, {
-        env: agentEnv(process.env, { extraPrefixes: ['ANTHROPIC_', 'CLAUDE_', 'CODEX_', 'OPENAI_', 'SIGIL_', 'OLLAMA_'] }),
+        env: workerEnv(credential),
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true
       });
       workers.add(child);
+      // The credential's lifetime is the worker's lifetime.
+      let expired = false;
+      const expiryTimer = setTimeout(() => {
+        expired = true;
+        killWorker(child);
+      }, Math.max(0, Date.parse(credential.expires_at) - Date.now()));
+      expiryTimer.unref?.();
       const release = () => {
+        clearTimeout(expiryTimer);
         workers.delete(child);
         destroyChildStdio(child);
       };
@@ -126,6 +161,11 @@ export function createAgentDaemon({
       child.on('error', (err) => { release(); reject(err); });
       child.on('close', (code) => {
         release();
+        if (expired) {
+          const err = new Error(`Worker stopped: its credential expired at ${credential.expires_at}`);
+          err.code = 'WORKER_CREDENTIAL_EXPIRED';
+          return reject(err);
+        }
         if (code !== 0) {
           const err = new Error(`Worker exited with code ${code}: ${stderr.trim() || stdout.trim() || 'unknown error'}`);
           err.code = 'WORKER_FAILED';

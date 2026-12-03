@@ -578,3 +578,81 @@ test('CLI rejects invalid task JSON', async () => {
   assert.equal(stdout, '');
   assert.match(stderr, /openai-worker error:/);
 });
+
+// Issue #322: per-task gateway budget from SIGIL_TASK_BUDGET.
+
+test('task budget: a pinned-model call past the gateway call cap fails closed, not local fallback', async () => {
+  const calls = [];
+  const clientFn = async (model) => {
+    calls.push(model);
+    return { choices: [{ message: { content: 'pinned' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } };
+  };
+  const result = await runWorkerTask(
+    { task_id: 'task_cap0', instruction: 'Hello' },
+    { SIGIL_MODEL: LUNA, OPENAI_API_KEY: 'sk-test', SIGIL_TASK_BUDGET: JSON.stringify({ gateway: { calls: 0 } }) },
+    { clientFn },
+  );
+  assert.deepEqual(calls, []);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.error_code, 'TASK_BUDGET_EXCEEDED');
+  assert.equal(result.processing, 'chat_completions_api');
+  assert.equal(result.model, LUNA);
+});
+
+test('task budget: a call that takes the task over its token cap fails the task', async () => {
+  const clientFn = async () => ({
+    choices: [{ message: { content: 'long answer' } }],
+    usage: { prompt_tokens: 80, completion_tokens: 40 },
+  });
+  const result = await runWorkerTask(
+    { task_id: 'task_tokens', instruction: 'Hello' },
+    { SIGIL_MODEL: LUNA, OPENAI_API_KEY: 'sk-test', SIGIL_TASK_BUDGET: JSON.stringify({ gateway: { tokens: 100 } }) },
+    { clientFn },
+  );
+  assert.equal(result.status, 'failed');
+  assert.equal(result.error_code, 'TASK_BUDGET_EXCEEDED');
+});
+
+test('task budget: a call within every cap completes as before', async () => {
+  const clientFn = async () => ({
+    choices: [{ message: { content: 'ok' } }],
+    usage: { prompt_tokens: 8, completion_tokens: 4 },
+  });
+  const result = await runWorkerTask(
+    { task_id: 'task_within', instruction: 'Hello' },
+    { SIGIL_MODEL: LUNA, OPENAI_API_KEY: 'sk-test', SIGIL_TASK_BUDGET: JSON.stringify({ gateway: { calls: 1, tokens: 100, cost_usd: 1 } }) },
+    { clientFn },
+  );
+  assert.equal(result.status, 'completed');
+  assert.equal(result.summary, 'ok');
+});
+
+test('task budget: the auto router fails closed on a dollar cap and does not fail over', async () => {
+  const calls = [];
+  const clientFn = async (model) => {
+    calls.push(model);
+    return { choices: [{ message: { content: 'det is 0' } }], usage: { prompt_tokens: 100000, completion_tokens: 100000 } };
+  };
+  const result = await runWorkerTask(
+    { task_id: 'task_auto_cap', model: 'auto', instruction: 'Compute matrix determinant' },
+    { OPENAI_API_KEY: 'sk-test', SIGIL_TASK_BUDGET: JSON.stringify({ gateway: { calls: 5, cost_usd: 0.0001 } }) },
+    { clientFn },
+  );
+  assert.deepEqual(calls, [SOL]);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.error_code, 'TASK_BUDGET_EXCEEDED');
+  assert.equal(result.auto_routed, true);
+});
+
+test('task budget: an unreadable SIGIL_TASK_BUDGET fails closed before any call', async () => {
+  const calls = [];
+  const clientFn = async (model) => { calls.push(model); return { choices: [{ message: { content: 'x' } }] }; };
+  const result = await runWorkerTask(
+    { task_id: 'task_bad_budget', instruction: 'Hello' },
+    { SIGIL_MODEL: LUNA, OPENAI_API_KEY: 'sk-test', SIGIL_TASK_BUDGET: 'nope' },
+    { clientFn },
+  );
+  assert.deepEqual(calls, []);
+  assert.equal(result.status, 'failed');
+  assert.equal(result.error_code, 'TASK_BUDGET_EXCEEDED');
+});

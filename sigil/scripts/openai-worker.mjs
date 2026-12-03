@@ -24,6 +24,12 @@
 //   SIGIL_ROUTER_COOLDOWN_SEC, SIGIL_ROUTER_DEFAULT_MODEL,
 //   SIGIL_ROUTER_EXPECTED_COMPLETION_TOKENS,
 //   SIGIL_ROUTER_MATRIX, SIGIL_ROUTER_COSTS.
+//
+// Per-task budget (issue #322): when SIGIL_TASK_BUDGET is set, every gateway
+// call this task makes goes through its gateway caps (calls, tokens,
+// cost_usd). A call past a cap is refused, and a call that took the task over
+// a cap fails the task. Either way the result is status "failed" with
+// error_code TASK_BUDGET_EXCEEDED. Unset, calls are not capped per task.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +37,11 @@ import {
   AutoRouter,
   createDefaultRouteConfig,
   createLockedRouteConfig,
+  estimatePromptTokens,
+  estimateRequestCostUsd,
+  resolveExpectedCompletionTokens,
 } from '../relay/v1/model-router.mjs';
+import { taskBudgetFromEnv } from '../cli/worker-security.mjs';
 
 export function createChatClientFn({ apiKey, baseUrl, fetchImpl } = {}) {
   if (!apiKey) throw new Error('chat client requires an API key');
@@ -264,6 +274,59 @@ function autoSuccess(task, response, meta) {
   };
 }
 
+function tokenCount(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.ceil(n) : 0;
+}
+
+function promptTextOf(messages) {
+  return (Array.isArray(messages) ? messages : [])
+    .map((message) => (typeof message?.content === 'string' ? message.content : JSON.stringify(message?.content ?? '')))
+    .join('\n');
+}
+
+// Wrap a gateway client so each call is admitted against, then charged to,
+// the task's gateway budget. Without provider usage, the call is charged the
+// router's pre-dispatch estimate so a token or dollar cap still counts it.
+export function budgetedClientFn(clientFn, guard, config = {}) {
+  return async function budgetedClient(model, payload = {}) {
+    guard.admit('gateway');
+    const charge = (usage) => {
+      let prompt;
+      let completion;
+      if (usage && typeof usage === 'object') {
+        prompt = tokenCount(usage.prompt_tokens ?? usage.input_tokens);
+        completion = tokenCount(usage.completion_tokens ?? usage.output_tokens);
+      } else {
+        prompt = tokenCount(estimatePromptTokens(promptTextOf(payload?.messages)));
+        completion = tokenCount(resolveExpectedCompletionTokens(config));
+      }
+      guard.settle('gateway', {
+        tokens: prompt + completion,
+        cost_usd: estimateRequestCostUsd(model, prompt, completion, config?.provider_costs),
+      });
+    };
+    let response;
+    try {
+      response = await clientFn(model, payload);
+    } catch (err) {
+      if (err?.usage) charge(err.usage);
+      throw err;
+    }
+    charge(response?.usage ?? response?.error?.usage);
+    return response;
+  };
+}
+
+function budgetFailure(task, model, err, autoRouted) {
+  const failure = autoFailure(task, err);
+  failure.model = model;
+  failure.processing = autoRouted ? 'auto_router' : 'chat_completions_api';
+  failure.auto_routed = autoRouted;
+  failure.meta = { ...failure.meta, auto_routed: autoRouted, model_used: model };
+  return failure;
+}
+
 async function runSingleModel(task, model, clientFn, messages) {
   if (!clientFn) return localResult(task, model, null);
   try {
@@ -280,6 +343,7 @@ async function runSingleModel(task, model, clientFn, messages) {
     }
     return localResult(task, model, payload?.error?.message ?? 'API error HTTP 200');
   } catch (err) {
+    if (err?.code === 'TASK_BUDGET_EXCEEDED') return budgetFailure(task, model, err, false);
     return localResult(task, model, err?.message || String(err));
   }
 }
@@ -290,7 +354,7 @@ export async function runWorkerTask(task, env = process.env, deps = {}) {
   const dependencies = deps && typeof deps === 'object' ? deps : {};
   const settings = resolveWorkerSettings(task, sourceEnv);
   const messages = buildWorkerMessages(task);
-  const clientFn = dependencies.clientFn
+  const rawClientFn = dependencies.clientFn
     ?? (settings.apiKey
       ? createChatClientFn({
         apiKey: settings.apiKey,
@@ -298,6 +362,19 @@ export async function runWorkerTask(task, env = process.env, deps = {}) {
         fetchImpl: dependencies.fetchImpl,
       })
       : null);
+
+  let guard;
+  try {
+    guard = taskBudgetFromEnv(sourceEnv);
+  } catch (err) {
+    return budgetFailure(task, settings.model, err, settings.model === 'auto');
+  }
+  const routeConfigFor = () => (dependencies.routeConfig && typeof dependencies.routeConfig === 'object'
+    ? dependencies.routeConfig
+    : routeConfigForEnv(sourceEnv));
+  const clientFn = rawClientFn && guard
+    ? budgetedClientFn(rawClientFn, guard, routeConfigFor())
+    : rawClientFn;
 
   if (settings.model !== 'auto') {
     return runSingleModel(task, settings.model, clientFn, messages);
@@ -308,9 +385,7 @@ export async function runWorkerTask(task, env = process.env, deps = {}) {
   if (!clientFn) return localResult(task, 'auto', null);
 
   const RouterImpl = dependencies.AutoRouter ?? AutoRouter;
-  const config = dependencies.routeConfig && typeof dependencies.routeConfig === 'object'
-    ? dependencies.routeConfig
-    : routeConfigForEnv(sourceEnv);
+  const config = routeConfigFor();
   const router = new RouterImpl(config, clientFn);
   try {
     const routed = await router.routeAndExecute({ model: 'auto', messages });

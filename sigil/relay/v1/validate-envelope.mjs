@@ -62,7 +62,7 @@ export function checkRecipientLocality(envelope, relayDomain) {
   }
 }
 
-export function validateEnvelope(envelope, { now = new Date(), registered = new Map(), idempotency = new Map(), broadcastAuthorizer, requiresApproval, approvedActionHashes = new Set(), capabilityGrants: capabilityGrants_ = [], relayDomain, skipSenderRegistration = false } = {}) {
+export function validateEnvelope(envelope, { now = new Date(), registered = new Map(), idempotency = new Map(), broadcastAuthorizer, requiresApproval, approvedActionHashes = new Set(), capabilityGrants: capabilityGrants_ = [], relayDomain, skipSenderRegistration = false, allowRoomAttachments = false } = {}) {
   if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) {
     throw reject('INVALID_ENVELOPE', 'Envelope must be an object');
   }
@@ -116,7 +116,7 @@ export function validateEnvelope(envelope, { now = new Date(), registered = new 
   if (envelope.message_type === 'task.request') validateTaskRequestBody(envelope.body);
   if (envelope.message_type === 'task.result') validateTaskResultBody(envelope.body);
   if (envelope.message_type === 'session.resend_request') validateSessionResendRequestBody(envelope.body);
-  if (envelope.message_type === 'room.message') validateRoomMessageBody(envelope.body);
+  if (envelope.message_type === 'room.message') validateRoomMessageBody(envelope.body, { allowAttachments: allowRoomAttachments });
   const capabilityGrants = Array.isArray(capabilityGrants_) ? capabilityGrants_ : [];
   for (const capability of envelope.capabilities) {
     if (!capabilityIsCovered(capability, envelope, capabilityGrants)) throw reject('CAPABILITY_DENIED', `No active grant covers capability: ${capability}`, { capability });

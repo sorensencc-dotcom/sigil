@@ -74,6 +74,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
   const rooms = new Map(); // conversation_id -> room row (migration 027)
   const roomMembers = new Map(); // conversation_id -> Map(endpoint_id -> member row incl. removed_at)
   const roomAgentInvites = new Map(); // invite_id -> room-scoped, endpoint-bound invite
+  const roomAttachments = new Map(); // attachment_id -> row (migration 045)
   const floorWardenBots = new Map(); // bot_id -> row (migration 035)
   const replyTokens = new Map(); // token_id -> row (migration 039)
   const botSigningKeys = new Map(); // key_id -> { wrapped, created_at } (migration 035)
@@ -611,6 +612,43 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
     },
     // Serialization is a Postgres concern; the memory repo has no concurrent transactions.
     async lockRoom() {},
+    // Room attachments (#276); mirrors postgres-repository.mjs (migration 045).
+    async createRoomAttachment({ attachmentId, roomId, uploaderEndpointId, uploaderHumanId, mediaType, bytes, sha256, content, now }) {
+      if (!rooms.has(roomId)) throw new Error('room_attachments.room_id must reference a room');
+      roomAttachments.set(attachmentId, {
+        attachment_id: attachmentId, room_id: roomId, uploader_endpoint_id: uploaderEndpointId, uploader_human_id: uploaderHumanId,
+        media_type: mediaType, bytes, sha256, content: Buffer.from(content), state: 'pending', message_id: null,
+        created_at: new Date(now), attached_at: null,
+      });
+    },
+    async sumRoomAttachmentBytes(roomId) {
+      let total = 0;
+      for (const row of roomAttachments.values()) if (row.room_id === roomId) total += row.bytes;
+      return total;
+    },
+    async claimRoomAttachments({ roomId, senderEndpointId, messageId, attachments, now }) {
+      let claimed = 0;
+      for (const ref of attachments) {
+        const row = roomAttachments.get(ref.attachment_id);
+        if (!row || row.state !== 'pending' || row.room_id !== roomId || row.uploader_endpoint_id !== senderEndpointId
+          || row.media_type !== ref.media_type || row.bytes !== ref.bytes || row.sha256 !== ref.sha256) continue;
+        undoMapSet(roomAttachments, ref.attachment_id);
+        Object.assign(row, { state: 'attached', message_id: messageId, attached_at: new Date(now) });
+        claimed += 1;
+      }
+      return claimed;
+    },
+    async lookupAttachedRoomAttachment(roomId, attachmentId) {
+      const row = roomAttachments.get(attachmentId);
+      return row && row.room_id === roomId && row.state === 'attached' ? row : null;
+    },
+    async deleteStalePendingRoomAttachments({ olderThan }) {
+      let removed = 0;
+      for (const [id, row] of roomAttachments) {
+        if (row.state === 'pending' && row.created_at < olderThan) { roomAttachments.delete(id); removed += 1; }
+      }
+      return removed;
+    },
     // Window column is envelopes.created_at (Task 9). Can be off by up to 5 minutes vs relay clock.
     // No join to conversation_members: removed reporters still occupy the cap until the window passes.
     async countRecentReports({ conversationId, sinceMs, now }) {

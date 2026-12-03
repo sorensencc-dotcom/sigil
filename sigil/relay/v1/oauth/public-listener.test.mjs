@@ -30,7 +30,7 @@ async function start(overrides = {}) {
     const r = http.request({ host: '127.0.0.1', port, method, path, headers }, (res) => {
       let body = '';
       res.on('data', (d) => { body += d; });
-      res.on('end', () => resolve({ status: res.statusCode, body }));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
     });
     r.on('error', reject);
     r.end();
@@ -46,7 +46,7 @@ test('non-allowlisted requests 404 and run no handler', async () => {
       ['POST', '/v1/agentmail/webhook/x'], ['POST', '/v1/federation/envelopes'], ['GET', '/v1/federation/directory/x'],
       ['POST', '/v1/envelopes'], ['POST', '/v1/endpoint-tokens'], ['POST', '/v1/identities'], ['POST', '/v1/capability-grants'],
       ['POST', '/v1/auth/login'], ['GET', '/v1/rooms/../federation/envelopes'], ['GET', '/v1/rooms/%2e%2e/federation/envelopes'],
-      ['GET', '/v1/rooms%2Ffoo'], ['GET', '/v1/rooms%5cfoo'], ['GET', '/v1/auth/oauth/github/start'],
+      ['GET', '/v1/rooms%2Ffoo'], ['GET', '/v1/rooms%5cfoo'], ['PUT', '/v1/auth/oauth/github/start'],
       ['POST', '/v1/auth/oauth/github/callback'], ['DELETE', '/v1/rooms/r1'], ['PUT', '/v1/rooms'], ['PATCH', '/v1/rooms/r1'],
       ['GET', '/v1/auth/oauth/github/start/extra'], ['GET', '/v1/mentions/x'], ['POST', '/v1/mentions'],
     ];
@@ -95,6 +95,21 @@ test('start/callback reach handler with no credential', async () => {
     res = await t.send('GET', '/v1/auth/oauth/github/callback?code=a&state=b');
     assert.equal(res.status, 200);
     assert.deepEqual(t.calls, ['public', 'public']);
+    assert.deepEqual(t.auth.calls, []);
+  } finally { await t.close(); }
+});
+
+test('GET on start (a form POST replayed by a login gateway) -> 303 to the sign-in page, no handler', async () => {
+  const t = await start();
+  try {
+    for (const path of ['/v1/auth/oauth/github/start', '/v1/auth/oauth/github/start?x=1']) {
+      const res = await t.send('GET', path, { cookie: 'c=1' });
+      assert.equal(res.status, 303, path);
+      assert.equal(res.headers.location, '/');
+      assert.equal(res.headers['cache-control'], 'no-store');
+    }
+    assert.equal((await t.send('HEAD', '/v1/auth/oauth/github/start')).status, 404);
+    assert.deepEqual(t.calls, []);
     assert.deepEqual(t.auth.calls, []);
   } finally { await t.close(); }
 });
