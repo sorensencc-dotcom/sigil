@@ -1,0 +1,40 @@
+packages/sigil-rooms-web/src/rooms/Timeline.spec.tsx
+  s_d63f156c1547f0::t_9e6279748297a9 3
+  s_d63f156c1547f0::t_8d935634357bc6 488
+  s_d63f156c1547f0::t_d718ab15e514c0 510
+  s_d63f156c1547f0::t_5288a5bad6cda7 444-487,489-509,511-554
+packages/sigil-rooms-web/src/api/client.ts
+  s_d63f156c1547f0::t_5a576fb734b1d5 149-175
+  s_d63f156c1547f0::t_5d24b15fc61eaf 69-71
+  s_d63f156c1547f0::t_747c743983937d 41-58
+packages/sigil-rooms-web/src/rooms/ApprovalCard.tsx
+  s_d63f156c1547f0::t_ee35d9be12d187 32-45,47,49-77,79-80,82
+  s_d63f156c1547f0::t_7ee6e863a331db 116
+  s_d63f156c1547f0::t_68e021dad854d8 135
+  s_d63f156c1547f0::t_71c53affc7d0da 1,4-5,7
+  s_d63f156c1547f0::t_1f978c014b7f93 46,48
+  s_d63f156c1547f0::t_63fe31aadd3145 96
+  s_d63f156c1547f0::t_ed2a9730684d50 107
+packages/sigil-rooms-web/src/rooms/webauthn.ts
+  s_d63f156c1547f0::t_cefafaea418245 21
+  s_d63f156c1547f0::t_f7348c85e8563b 1-20,22-48
+packages/sigil-rooms-web/src/rooms/Timeline.tsx
+  s_d63f156c1547f0::t_84b0eb6fec88de 456
+  s_d63f156c1547f0::t_0e7995c47df77f 486
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c36bc9cf84df841afd66d69edb33ad5012d2b9e4",
+  "prompts": {},
+  "sessions": {
+    "s_d63f156c1547f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0efc7709-a4e1-4130-8875-404b3027b073",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
