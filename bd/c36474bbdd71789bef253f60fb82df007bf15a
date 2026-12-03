@@ -1,0 +1,33 @@
+sigil/relay/v1/http-server.mjs
+  s_59c39fe8ce2af4::t_916b6ad84da3a3 877
+sigil/relay/v1/room-routes.test.mjs
+  s_59c39fe8ce2af4::t_b80c30acdcb5bb 129-130
+  s_59c39fe8ce2af4::t_2bbd36d4e5e3e7 34,103-128,131-170
+  s_59c39fe8ce2af4::t_08ea2c0538930d 171
+sigil/contracts/v1/relay-api.json
+  s_59c39fe8ce2af4::t_b80c30acdcb5bb 33
+sigil/contracts/v1/errors-and-states.json
+  s_59c39fe8ce2af4::t_cb6c52fd36757f 56-58
+sigil/relay/v1/room-routes.mjs
+  s_59c39fe8ce2af4::t_7499741055d510 166
+  s_59c39fe8ce2af4::t_8d4a648213dfee 285-308
+sigil/contracts/v1/relay-api.test.mjs
+  s_59c39fe8ce2af4::t_2bbd36d4e5e3e7 203-209
+  s_59c39fe8ce2af4::t_8b0a527f2b4dce 48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bdc36474bbdd71789bef253f60fb82df007bf15a",
+  "prompts": {},
+  "sessions": {
+    "s_59c39fe8ce2af4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c35035a5-f78e-4705-8ed3-4a809eac9eb2",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
