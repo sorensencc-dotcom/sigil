@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-03-a-bearer-token-prompt-on-the-chris.md
+  s_3ae4b1a651e15d::t_ce1e57e4a15ea7 1-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fa9afcda434da8589b48417974cafa4bc9475479",
+  "prompts": {},
+  "sessions": {
+    "s_3ae4b1a651e15d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1da404cb-710c-4ad8-9002-fba9aea9de08",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
