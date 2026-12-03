@@ -45,7 +45,7 @@ test('error responses have stable machine-readable shape', () => {
 test('every rooms route declares DATABASE_UNAVAILABLE and every room error code is a contract error', () => {
   const states = JSON.parse(fs.readFileSync(new URL('./errors-and-states.json', import.meta.url)));
   const rooms = api.routes.filter((route) => route.path === '/v1/rooms' || route.path.startsWith('/v1/rooms/'));
-  assert.equal(rooms.length, 25);
+  assert.equal(rooms.length, 27);
   for (const route of rooms) {
     // ws-ticket is served before the repository check and never touches the database.
     if (route.path === '/v1/rooms/ws-ticket') continue;
@@ -199,6 +199,20 @@ test('relay API lists the room approvals route with the approver-only fields', (
   assert.ok(route.errors.includes('DATABASE_UNAVAILABLE'));
   assert.deepEqual(route.item_fields, ['message_id', 'sender_endpoint_id', 'sender_name', 'capabilities', 'created_at', 'expires_at', 'approver_name', 'challenge_id', 'approval_url']);
   assert.ok(route.errors.includes('ROOM_NOT_FOUND'));
+});
+
+test('relay API lists the room attachment upload and read routes, and the send route takes attachments (#276)', () => {
+  const upload = api.routes.find((item) => item.method === 'POST' && item.path === '/v1/rooms/{room_id}/attachments');
+  assert.ok(upload, 'upload route listed');
+  assert.equal(upload.success, 201);
+  assert.deepEqual(upload.response_fields, ['code', 'attachment_id', 'media_type', 'bytes', 'sha256']);
+  for (const code of ['ATTACHMENT_EMPTY', 'ATTACHMENT_TOO_LARGE', 'ATTACHMENT_TYPE_UNSUPPORTED', 'ROOM_ATTACHMENTS_FULL', 'HUMAN_CONTEXT_REQUIRED', 'ROOM_NOT_FOUND']) assert.ok(upload.errors.includes(code), code);
+  const read = api.routes.find((item) => item.method === 'GET' && item.path === '/v1/rooms/{room_id}/attachments/{attachment_id}');
+  assert.ok(read, 'read route listed');
+  assert.ok(read.errors.includes('ATTACHMENT_NOT_FOUND'));
+  const messages = api.routes.find((item) => item.method === 'POST' && item.path === '/v1/rooms/{room_id}/messages');
+  assert.ok(messages.request_fields.includes('attachments'));
+  assert.ok(messages.errors.includes('ATTACHMENT_NOT_FOUND'));
 });
 
 test('relay API lists the approver-only approval challenge route', () => {

@@ -2480,6 +2480,46 @@ export class PostgresRepository {
     if (client == null) throw new Error('lockRoom requires transaction client');
     await client.query('SELECT 1 FROM rooms WHERE conversation_id = $1 FOR UPDATE', [conversationId]);
   }
+  // Room attachments (#276, migration 045).
+  async createRoomAttachment({ attachmentId, roomId, uploaderEndpointId, uploaderHumanId, mediaType, bytes, sha256, content, now }, client = this.pool) {
+    await client.query(
+      `INSERT INTO room_attachments (attachment_id, room_id, uploader_endpoint_id, uploader_human_id, media_type, bytes, sha256, content, state, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)`,
+      [attachmentId, roomId, uploaderEndpointId, uploaderHumanId, mediaType, bytes, sha256, content, now],
+    );
+  }
+  async sumRoomAttachmentBytes(roomId, client = this.pool) {
+    const result = await client.query('SELECT COALESCE(SUM(bytes), 0)::bigint AS total FROM room_attachments WHERE room_id = $1', [roomId]);
+    return Number(result.rows[0].total);
+  }
+  // One conditional UPDATE, so two sends racing for one upload cannot both
+  // claim it. Returns how many rows matched; the caller requires all of them.
+  async claimRoomAttachments({ roomId, senderEndpointId, messageId, attachments, now }, client) {
+    if (client == null) throw new Error('claimRoomAttachments requires transaction client');
+    const result = await client.query(
+      `UPDATE room_attachments a
+          SET state = 'attached', message_id = $3, attached_at = $4
+         FROM unnest($5::text[], $6::text[], $7::int[], $8::text[]) AS c(attachment_id, media_type, bytes, sha256)
+        WHERE a.attachment_id = c.attachment_id AND a.media_type = c.media_type AND a.bytes = c.bytes AND a.sha256 = c.sha256
+          AND a.state = 'pending' AND a.room_id = $1 AND a.uploader_endpoint_id = $2
+       RETURNING a.attachment_id`,
+      [roomId, senderEndpointId, messageId, now,
+        attachments.map((a) => a.attachment_id), attachments.map((a) => a.media_type), attachments.map((a) => a.bytes), attachments.map((a) => a.sha256)],
+    );
+    return result.rowCount;
+  }
+  async lookupAttachedRoomAttachment(roomId, attachmentId, client = this.pool) {
+    const result = await client.query(
+      `SELECT attachment_id, media_type, bytes, sha256, content FROM room_attachments
+        WHERE room_id = $1 AND attachment_id = $2 AND state = 'attached'`,
+      [roomId, attachmentId],
+    );
+    return result.rows[0] ?? null;
+  }
+  async deleteStalePendingRoomAttachments({ olderThan }, client = this.pool) {
+    const result = await client.query("DELETE FROM room_attachments WHERE state = 'pending' AND created_at < $1", [olderThan]);
+    return result.rowCount;
+  }
   // Window column is envelopes.created_at (Task 9). Can be off by up to 5 minutes vs relay clock.
   // No join to conversation_members: removed reporters still occupy the cap until the window passes.
   async countRecentReports({ conversationId, sinceMs, now }, client = this.pool) {
