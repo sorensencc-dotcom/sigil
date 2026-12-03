@@ -1,0 +1,21 @@
+tests/trm-act-sigil-ephemeral-auth-md-and-budget-caps.test.mjs
+  s_71b4390077e827::t_ec783dab083b4f 3-11,13-17,19-25
+sigil/cli/worker-security.mjs
+  s_71b4390077e827::t_2e8ad04e5d8ef5 1-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9e956f8906ecd973091c9613e42a45e014c2636c",
+  "prompts": {},
+  "sessions": {
+    "s_71b4390077e827": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ad1-149a-7df1-915e-05e8373dee47",
+        "model": "gpt-5.6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
