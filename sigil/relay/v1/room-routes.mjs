@@ -355,14 +355,26 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
     response.setHeader('cache-control', 'no-store');
     const isHuman = Boolean(principal?.human_id) && !(await isAgentCaller(repository, registry, principal));
     const approvals = isHuman ? await repository.listPendingRoomApprovals?.(challengeRoomId, now) ?? [] : [];
-    const approval = approvals.find((item) => item.message_id === messageId && item.approver_id === principal.human_id);
+    const mine = approvals.filter((item) => item.message_id === messageId && item.approver_id === principal.human_id);
+    // A sender can hold one message id more than once, each hold bound to its own envelope. The
+    // card names the hold it shows by challenge_id, so the ceremony signs that hold and no other.
+    // Without one, a message held twice is ambiguous: refuse rather than pick a hold.
+    const wanted = parsedUrl.searchParams.get('challenge_id');
+    const matches = wanted ? mine.filter((item) => item.challenge_id === wanted) : mine;
+    if (matches.length > 1) return fail(response, requestId, 409, 'APPROVAL_AMBIGUOUS', 'This message is held more than once; name the hold by challenge_id');
+    const [approval] = matches;
     const challenge = approval ? await repository.getApprovalChallenge?.(approval.challenge_id) : null;
     if (!challenge?.webauthnChallenge) return fail(response, requestId, 404, 'APPROVAL_NOT_FOUND', 'Approval not found');
+    // The rpId the assertion route verifies against: the configured one, else the relay's
+    // hostname. The browser must sign for the same rpId, so the card is told it either way.
+    const relayOrigin = resolveRelayOrigin?.();
+    let effectiveRpId = rpId ?? null;
+    if (!effectiveRpId && relayOrigin) { try { effectiveRpId = new URL(relayOrigin).hostname; } catch { effectiveRpId = null; } }
     return send(response, requestId, 200, {
       code: 'OK',
       challenge_id: approval.challenge_id,
       webauthn_challenge: challenge.webauthnChallenge,
-      rp_id: rpId ?? null,
+      rp_id: effectiveRpId,
       expires_at: isoOrNull(approval.expires_at),
     });
   }

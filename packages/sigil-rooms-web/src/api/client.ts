@@ -67,7 +67,8 @@ export interface ApiClient {
   listMembers(roomId: string): Promise<Member[]>;
   listApprovals(roomId: string): Promise<RoomApproval[]>;
   // In-room approve (#255). Optional so older test doubles still type-check.
-  approvalChallenge?(roomId: string, messageId: string): Promise<ApprovalChallenge>;
+  // challengeId names the hold the card shows: one message can be held more than once.
+  approvalChallenge?(roomId: string, messageId: string, challengeId: string): Promise<ApprovalChallenge>;
   submitApprovalAssertion?(challengeId: string, assertion: ApprovalAssertion): Promise<void>;
   listAgentRoomInvites(roomId: string): Promise<AgentRoomInvite[]>;
   createAgentRoomInvite(roomId: string, endpointId: string): Promise<CreatedAgentRoomInvite>;
@@ -97,6 +98,9 @@ export interface ApiClient {
   deleteContact(contactId: string): Promise<void>;
   logout(): Promise<void>;
 }
+
+// How long the in-room approval waits for the relay to answer the signed assertion.
+export const APPROVAL_SUBMIT_TIMEOUT_MS = 30_000;
 
 export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized, fetchImpl = (...args) => fetch(...args) }: ClientOptions): ApiClient {
   async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -146,9 +150,11 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
     async listApprovals(roomId) {
       return (await request<{ items: RoomApproval[] }>('GET', `/v1/rooms/${encodeURIComponent(roomId)}/approvals`)).items;
     },
-    async approvalChallenge(roomId, messageId) {
+    async approvalChallenge(roomId, messageId, challengeId) {
       const { challenge_id, webauthn_challenge, rp_id, expires_at } = await request<ApprovalChallenge>(
-        'GET', `/v1/rooms/${encodeURIComponent(roomId)}/approvals/${encodeURIComponent(messageId)}/challenge`);
+        'GET', `/v1/rooms/${encodeURIComponent(roomId)}/approvals/${encodeURIComponent(messageId)}/challenge?challenge_id=${encodeURIComponent(challengeId)}`);
+      // Never sign a hold other than the one asked for.
+      if (challenge_id !== challengeId) throw new ApiError('APPROVAL_MISMATCH', 0, 'The relay answered for a different hold. Use the relay page.');
       return { challenge_id, webauthn_challenge, rp_id: rp_id ?? null, expires_at: expires_at ?? null };
     },
     async submitApprovalAssertion(challengeId, assertion) {
@@ -157,16 +163,23 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
       const path = `/v1/approval-challenges/${encodeURIComponent(challengeId)}/assertion`;
       let response: Response;
       let text: string;
+      // A stalled POST or body must not leave the card stuck in "signing": give up after 30s.
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), APPROVAL_SUBMIT_TIMEOUT_MS);
       try {
         response = await fetchImpl(mode === 'cookie' ? path : `${baseUrl}${path}`, {
           method: 'POST',
           credentials: 'omit',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(assertion),
+          signal: controller.signal,
         });
         text = await response.text();
       } catch {
+        if (controller.signal.aborted) throw new ApiError('TIMEOUT', 0, "The relay didn't answer in time. Try again, or use the relay page.");
         throw new ApiError('NETWORK', 0, mode === 'cookie' ? "Can't reach the server." : `Can't reach relay at ${baseUrl}.`);
+      } finally {
+        clearTimeout(timeout);
       }
       if (response.ok) return;
       let parsed: any = null;

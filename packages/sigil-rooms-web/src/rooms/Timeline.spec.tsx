@@ -480,7 +480,7 @@ describe('Timeline threads', () => {
           history, listApprovals: async () => (granted ? [] : [approverHold()]), approvalChallenge, submitApprovalAssertion,
         });
         const button = await screen.findByRole('button', { name: 'Approve with passkey' });
-        await waitFor(() => expect(approvalChallenge).toHaveBeenCalledWith('room_1', 'msg_held'));
+        await waitFor(() => expect(approvalChallenge).toHaveBeenCalledWith('room_1', 'msg_held', 'ch_1'));
         await waitFor(() => expect(button).toBeEnabled());
         expect(screen.getByRole('link', { name: /Approve on the relay page/ })).toBeInTheDocument();
         await userEvent.click(button);
