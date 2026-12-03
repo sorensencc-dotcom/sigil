@@ -163,7 +163,7 @@ function isoOrNull(value) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-export async function handleRoomRoute({ request, response, parsedUrl, principal, repository, registry, requestId, now, readBody, stream = null, inboxDepthLimit, systemIdentity = null, logger = null, ticketStore = null, humanSigner = null, buildAcceptOptions = null, resolveRelayOrigin }) {
+export async function handleRoomRoute({ request, response, parsedUrl, principal, repository, registry, requestId, now, readBody, stream = null, inboxDepthLimit, systemIdentity = null, logger = null, ticketStore = null, humanSigner = null, buildAcceptOptions = null, resolveRelayOrigin, rpId = null }) {
   const path = parsedUrl.pathname;
   // notifyRoomHumans needs a real client: with client null its member read
   // throws in Postgres mode and no room.updated frame goes out.
@@ -280,6 +280,30 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
 
   if (request.method === 'GET' && path === '/v1/rooms') {
     return send(response, requestId, 200, { code: 'OK', items: await repository.listRoomsForEndpoint(principal.endpoint_id) });
+  }
+
+  // Approver-only read of a held envelope's WebAuthn challenge, so the room card can run the
+  // ceremony in place (#255). Everyone but the approving human gets 404, as on the list route (#338).
+  const challengeMatch = path.match(/^\/v1\/rooms\/([^/]+)\/approvals\/([^/]+)\/challenge$/);
+  if (challengeMatch) {
+    if (request.method !== 'GET') return fail(response, requestId, 405, 'METHOD_NOT_ALLOWED', 'Use GET /approvals/{message_id}/challenge');
+    const [, challengeRoomId, rawMessageId] = challengeMatch;
+    let messageId;
+    try { messageId = decodeURIComponent(rawMessageId); } catch { return fail(response, requestId, 400, 'INVALID_REQUEST', 'Malformed message ID in path'); }
+    if (!(await membership(repository, challengeRoomId, principal))) return fail(response, requestId, 404, 'ROOM_NOT_FOUND', 'Room not found');
+    response.setHeader('cache-control', 'no-store');
+    const isHuman = Boolean(principal?.human_id) && !(await isAgentCaller(repository, registry, principal));
+    const approvals = isHuman ? await repository.listPendingRoomApprovals?.(challengeRoomId, now) ?? [] : [];
+    const approval = approvals.find((item) => item.message_id === messageId && item.approver_id === principal.human_id);
+    const challenge = approval ? await repository.getApprovalChallenge?.(approval.challenge_id) : null;
+    if (!challenge?.webauthnChallenge) return fail(response, requestId, 404, 'APPROVAL_NOT_FOUND', 'Approval not found');
+    return send(response, requestId, 200, {
+      code: 'OK',
+      challenge_id: approval.challenge_id,
+      webauthn_challenge: challenge.webauthnChallenge,
+      rp_id: rpId ?? null,
+      expires_at: isoOrNull(approval.expires_at),
+    });
   }
 
   const match = path.match(/^\/v1\/rooms\/([^/]+)\/(members|messages|invocations|stop|ack|rename|continue|agent-invites|approvals|keys|invites|join-requests)(?:\/([^/]+)(?:\/(remove|response-mode|invokable-by|revoke|accept|decline))?)?$/);

@@ -31,7 +31,7 @@ function call(port, method, path, authorization, body) {
     const req = http.request({ hostname: '127.0.0.1', port, method, path, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload), ...(authorization ? { authorization } : {}) } }, (res) => {
       let text = '';
       res.on('data', (chunk) => { text += chunk; });
-      res.on('end', () => resolve({ status: res.statusCode, body: text ? JSON.parse(text) : null }));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: text ? JSON.parse(text) : null }));
     });
     req.on('error', reject);
     req.end(payload);
@@ -97,6 +97,75 @@ test('GET /v1/rooms/:id/approvals exposes the ceremony only to the named approve
     assert.equal(other.body.items[0].challenge_id, null);
     assert.equal(other.body.items[0].approval_url, null);
     assert.doesNotMatch(JSON.stringify(other.body), /ch_1/);
+  }, { relayOrigin: 'http://relay.test' });
+});
+
+async function heldApprovalRoom(port, repository, overrides = {}) {
+  const roomId = (await call(port, 'POST', '/v1/rooms', 'Bearer chris-web', { name: 'approve here' })).body.room.conversation_id;
+  await call(port, 'POST', `/v1/rooms/${roomId}/members`, 'Bearer chris-web', { endpoint_id: 'ep_codex', response_mode: 'joins' });
+  await call(port, 'POST', `/v1/rooms/${roomId}/members`, 'Bearer chris-web', { endpoint_id: 'ep_claude', response_mode: 'joins' });
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  await repository.createApprovalChallenge({
+    id: 'ch_card', endpointId: 'ep_claude', actionHash: 'hash', webauthnChallenge: 'wa_challenge_card',
+    expiresAt, conversationId: roomId, messageId: 'msg_held', capabilities: ['payments.send'],
+    envelope: { message_id: 'msg_held', body: { text: 'held body' } }, ...overrides,
+  });
+  return { roomId, expiresAt };
+}
+
+test('GET /v1/rooms/:id/approvals/:message_id/challenge hands the WebAuthn challenge to the approver only', async () => {
+  await withServer(async (port, repository) => {
+    const { roomId, expiresAt } = await heldApprovalRoom(port, repository);
+    const own = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_held/challenge`, 'Bearer chris-web');
+    assert.equal(own.status, 200);
+    assert.equal(own.headers['cache-control'], 'no-store');
+    assert.equal(own.body.code, 'OK');
+    assert.equal(own.body.challenge_id, 'ch_card');
+    assert.equal(own.body.webauthn_challenge, 'wa_challenge_card');
+    assert.equal(own.body.rp_id, 'rooms.example.com');
+    assert.equal(own.body.expires_at, expiresAt);
+    assert.doesNotMatch(JSON.stringify(own.body), /held body/);
+
+    // A member without the approver's human session, an agent token carrying the human id, and an outsider get 404.
+    for (const authorization of ['Bearer codex-agent', 'Bearer claude', 'Bearer other-agent']) {
+      const other = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_held/challenge`, authorization);
+      assert.equal(other.status, 404, authorization);
+      assert.doesNotMatch(JSON.stringify(other.body), /ch_card|wa_challenge_card/, authorization);
+    }
+    // A human who is not in the room gets the room's 404.
+    const stranger = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_held/challenge`, 'Bearer stranger');
+    assert.equal(stranger.status, 404);
+    assert.equal(stranger.body.code, 'ROOM_NOT_FOUND');
+    // An unknown message id answers the same 404 as a non-approver.
+    const missing = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_nope/challenge`, 'Bearer chris-web');
+    assert.equal(missing.status, 404);
+    assert.equal(missing.body.code, 'APPROVAL_NOT_FOUND');
+  }, { relayOrigin: 'http://relay.test', rpId: 'rooms.example.com' });
+});
+
+test('approval challenge route returns rp_id null when no rpId is configured', async () => {
+  await withServer(async (port, repository) => {
+    const { roomId } = await heldApprovalRoom(port, repository);
+    const own = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_held/challenge`, 'Bearer chris-web');
+    assert.equal(own.status, 200);
+    assert.equal(own.body.rp_id, null);
+  }, { relayOrigin: 'http://relay.test' });
+});
+
+test('approval challenge route answers 404 once the hold has expired', async () => {
+  await withServer(async (port, repository) => {
+    const { roomId } = await heldApprovalRoom(port, repository, { expiresAt: new Date(Date.now() - 1_000).toISOString() });
+    const own = await call(port, 'GET', `/v1/rooms/${roomId}/approvals/msg_held/challenge`, 'Bearer chris-web');
+    assert.equal(own.status, 404);
+    assert.equal(own.body.code, 'APPROVAL_NOT_FOUND');
+  }, { relayOrigin: 'http://relay.test' });
+});
+
+test('approval challenge route rejects methods other than GET', async () => {
+  await withServer(async (port, repository) => {
+    const { roomId } = await heldApprovalRoom(port, repository);
+    const post = await call(port, 'POST', `/v1/rooms/${roomId}/approvals/msg_held/challenge`, 'Bearer chris-web', {});
+    assert.equal(post.status, 405);
   }, { relayOrigin: 'http://relay.test' });
 });
 

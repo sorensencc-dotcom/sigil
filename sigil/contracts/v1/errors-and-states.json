@@ -53,7 +53,9 @@
     "JOIN_REQUEST_DECIDED",
     "JOIN_REQUEST_EXPIRED",
     "REQUESTER_INACTIVE",
-    "INVITE_NOT_FOUND"
+    "INVITE_NOT_FOUND",
+    "APPROVAL_NOT_FOUND",
+    "METHOD_NOT_ALLOWED"
   ],
   "delivery_states": [
     "queued",
