@@ -1,0 +1,58 @@
+sigil/relay/v1/room-attachments.pg.test.mjs
+  s_d63f156c1547f0::t_c783fc5c845fb4 1-76
+sigil/cli/memory-repository.mjs
+  s_d63f156c1547f0::t_cfdcb05296463c 77
+  s_d63f156c1547f0::t_3f56730372cb4d 615-651
+sigil/relay/v1/accept-envelope.mjs
+  s_d63f156c1547f0::t_b49e1956ab5bca 421-424
+  s_d63f156c1547f0::t_cc99798cc815f0 436-444
+  s_d63f156c1547f0::t_a4d1e2d6c73ce2 32
+sigil/relay/v1/room-routes.mjs
+  s_d63f156c1547f0::t_996af21a6628b8 15-17
+  s_d63f156c1547f0::t_f5ee3dc3de5ebb 507-509
+  s_d63f156c1547f0::t_23a5a4b8b8b604 288-342
+sigil/relay/v1/room-attachments.test.mjs
+  s_d63f156c1547f0::t_6bb6214f395019 8
+  s_d63f156c1547f0::t_01e2fc405a75b7 1-7,9-89
+sigil/migrations/045_room_attachments.sql
+  s_d63f156c1547f0::t_abe7c597cb237d 1-29
+sigil/relay/v1/room-attachments-routes.test.mjs
+  s_d63f156c1547f0::t_2cfdfbd21e3142 1-12,34-108,110-226
+  s_d63f156c1547f0::t_87e6fcf71674a1 109
+  s_d63f156c1547f0::t_415c980031f26a 13-33
+sigil/relay/v1/validate-envelope.mjs
+  s_d63f156c1547f0::t_8230b94a49ac1f 65
+  s_d63f156c1547f0::t_f14ff08b85f396 119
+sigil/contracts/v1/relay-api.test.mjs
+  s_d63f156c1547f0::t_32a6b1a42556b9 48
+  s_d63f156c1547f0::t_0db06ee462c994 204-217
+sigil/relay/v1/postgres-repository.mjs
+  s_d63f156c1547f0::t_5a8ca621aabf42 2483-2522
+sigil/relay/v1/room-send-route.test.mjs
+  s_d63f156c1547f0::t_0a3012a35abdff 131,137,139
+sigil/cli/sigil.mjs
+  s_d63f156c1547f0::t_8809750c78b9f4 682-683
+  s_d63f156c1547f0::t_0899dfc2343676 708
+sigil/relay/v1/room-attachments.mjs
+  s_d63f156c1547f0::t_8355a9667f5c07 1-69
+sigil/contracts/v1/errors-and-states.json
+  s_d63f156c1547f0::t_e6abb8d3d9149d 58-62
+sigil/contracts/v1/relay-api.json
+  s_d63f156c1547f0::t_2e5af49b2b68b2 22,33-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65ad40e4b75e494662921ef32e4c7085ae638a2a",
+  "prompts": {},
+  "sessions": {
+    "s_d63f156c1547f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0efc7709-a4e1-4130-8875-404b3027b073",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
