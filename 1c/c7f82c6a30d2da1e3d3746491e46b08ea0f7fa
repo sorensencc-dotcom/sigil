@@ -1,0 +1,21 @@
+sigil/relay/v1/oauth/public-listener.mjs
+  s_13566d6f76faba::t_7156ed58e0fc98 20,36-42
+sigil/relay/v1/oauth/public-listener.test.mjs
+  s_13566d6f76faba::t_30669e70427d70 33,49,102-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1cc7f82c6a30d2da1e3d3746491e46b08ea0f7fa",
+  "prompts": {},
+  "sessions": {
+    "s_13566d6f76faba": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_13566d6f76faba",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
