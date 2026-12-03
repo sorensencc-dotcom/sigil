@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-03-new-room-sub-routes-get-their-chris.md
+  s_59c39fe8ce2af4::t_ff72c06bf3a8cf 1-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1b8da374479273e46f4346074d208f94c53b7ca0",
+  "prompts": {},
+  "sessions": {
+    "s_59c39fe8ce2af4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c35035a5-f78e-4705-8ed3-4a809eac9eb2",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
