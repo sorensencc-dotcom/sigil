@@ -146,10 +146,13 @@ async function postHumanMessage({ response, requestId, now, principal, repositor
     signature: { algorithm: 'Ed25519', key_id: signer.endpoint.key_id, value: '' },
   });
   const result = await acceptEnvelopeAsync(envelope, buildAcceptOptions({ request_id: requestId, now }));
-  if (result.status === 409 && result.body?.code === 'DUPLICATE_MESSAGE') {
+  if ((result.status === 409 && result.body?.code === 'DUPLICATE_MESSAGE')
+    || (result.status === 400 && result.body?.code === 'ATTACHMENT_NOT_FOUND')) {
     // A racing retry that lost the idempotency insert (Task 3 translates the
     // repository signal to 409 DUPLICATE_MESSAGE). Re-read the key and answer
     // 200 with the winner; if nothing is stored the 409 is a real conflict.
+    // With attachments the loser fails the claim first (#276): the winner
+    // already holds them, so the same re-read applies.
     const winner = await stored();
     if (winner) return send(response, requestId, 200, { code: 'OK', ...winner });
   }

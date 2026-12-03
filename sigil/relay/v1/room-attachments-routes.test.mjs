@@ -214,6 +214,31 @@ test('a retried send with the same idempotency key replays without claiming twic
   });
 });
 
+test('two concurrent sends with one key and one attachment store one message and both answer with it', async () => {
+  await withWorld(async (w) => {
+    const a = await upload(w, 'room_1', SAMPLES.png);
+    const body = { idempotency_key: 'k_race', text: 'x', attachments: [ref(a)] };
+    // Force the race: the first claim waits until both requests have passed
+    // their idempotency lookups (route replay check and accept check, 2 each).
+    const { lookupIdempotency, claimRoomAttachments } = w.repository;
+    let lookups = 0;
+    let held = false;
+    w.repository.lookupIdempotency = async (...args) => { lookups += 1; return lookupIdempotency(...args); };
+    w.repository.claimRoomAttachments = async (...args) => {
+      if (!held) {
+        held = true;
+        for (let i = 0; i < 200 && lookups < 4; i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+        assert.ok(lookups >= 4, `both requests reached the accept check (lookups ${lookups})`);
+      }
+      return claimRoomAttachments(...args);
+    };
+    const [first, second] = await Promise.all([send(w, 'room_1', body), send(w, 'room_1', body)]);
+    assert.deepEqual([first.status, second.status].sort(), [200, 201], JSON.stringify([first.body, second.body]));
+    assert.equal(first.body.message_id, second.body.message_id);
+    assert.equal((await w.repository.listRoomMessages('room_1')).filter((r) => r.envelope.message_type === 'room.message').length, 1);
+  });
+});
+
 test('the reaper removes an unclaimed upload after an hour and keeps attached ones', async () => {
   await withWorld(async (w) => {
     const claimed = await upload(w, 'room_1', SAMPLES.png);
