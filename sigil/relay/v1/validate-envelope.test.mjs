@@ -163,6 +163,13 @@ test('rejects a room.message with an invalid body', () => {
   assert.throws(() => validateEnvelope(candidate, { ...options, broadcastAuthorizer: () => true }), (error) => error.code === 'INVALID_ENVELOPE' && error.details.field === 'text');
 });
 
+test('refuses a signed room.message with attachments until the relay checks uploads (#276)', () => {
+  const attachments = [{ attachment_id: 'att_1', media_type: 'image/png', bytes: 10, sha256: 'a'.repeat(64) }];
+  const candidate = { ...base, message_type: 'room.message', body: { text: 'see this', attachments }, recipient: undefined, signature: { ...base.signature }, broadcast_scope: { conversation_id: base.conversation_id } };
+  candidate.signature.value = crypto.sign(null, signedBytes(candidate), privateKey).toString('base64url');
+  assert.throws(() => validateEnvelope(candidate, { ...options, broadcastAuthorizer: () => true }), (error) => error.code === 'INVALID_ENVELOPE' && error.details.field === 'attachments');
+});
+
 test('accepts a well-formed room.message broadcast', () => {
   const candidate = { ...base, message_type: 'room.message', body: { text: 'hello room' }, recipient: undefined, signature: { ...base.signature }, broadcast_scope: { conversation_id: base.conversation_id } };
   candidate.signature.value = crypto.sign(null, signedBytes(candidate), privateKey).toString('base64url');

@@ -128,6 +128,17 @@ test('an invalid body answers 400 INVALID_ENVELOPE and a body sender cannot chan
   });
 });
 
+test('the send route refuses attachments until the relay can check uploads (#276)', async () => {
+  await withWorld(async (w) => {
+    const attachments = [{ attachment_id: 'att_1', media_type: 'image/png', bytes: 10, sha256: 'a'.repeat(64) }];
+    for (const body of [{ text: 'see this', attachments }, { text: '', attachments }]) {
+      const res = await send(w, 'room_1', { ...body, idempotency_key: `k_${crypto.randomUUID()}` });
+      assert.equal(res.status, 400, JSON.stringify(body));
+      assert.equal(res.body.code, 'INVALID_ENVELOPE');
+    }
+  });
+});
+
 test('a missing or oversized idempotency_key answers 400 INVALID_REQUEST', async () => {
   await withWorld(async (w) => {
     for (const key of [undefined, '', 'k'.repeat(129), 7]) {
