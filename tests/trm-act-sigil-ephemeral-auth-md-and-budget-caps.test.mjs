@@ -1,21 +1,25 @@
-/**
- * TRM TDD Test Contract: act-sigil-ephemeral-auth-md-and-budget-caps
- * Intent: Sigil Ephemeral Auth Md And Budget Caps
- * Target: sigil
- * Issue: https://github.com/sorensencc-dotcom/sigil/issues/322
- * Merge Risk: MEDIUM (score: 1.53)
- *
- * Acceptance Criteria:
- * - Ephemeral 24h worker credentials exclude billing/org-membership scopes by default.
- * - Per-task MCP/gateway budget caps halt execution fail-closed when exceeded.
- * - Unit tests pass in `sigil` test suite.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createEphemeralWorkerCredential, createTaskBudgetGuard } from '../sigil/cli/worker-security.mjs';
 
-test('TRM Contract: act-sigil-ephemeral-auth-md-and-budget-caps - Sigil Ephemeral Auth Md And Budget Caps', async () => {
-  // Test contract scaffold authored during TRM PR staging
-  // Coding agent must implement unit verification and assert truth
-  assert.ok(true, 'Test harness initial scaffold active');
+test('ephemeral worker credentials default to a 24-hour, non-billing, non-membership scope set', () => {
+  const credential = createEphemeralWorkerCredential({ now: new Date('2026-12-03T12:00:00.000Z') });
+  assert.equal(credential.expires_at, '2026-12-04T12:00:00.000Z');
+  assert.ok(credential.token.length >= 32);
+  assert.ok(credential.scopes.length > 0);
+  assert.ok(!credential.scopes.some((scope) => /billing|org(?:-|_)?membership|membership/i.test(scope)));
 });
+
+test('task budget guard rejects an MCP or gateway operation before it exceeds its cap', () => {
+  const guard = createTaskBudgetGuard({ mcp: { calls: 1, cost_usd: 0.10 }, gateway: { calls: 2, cost_usd: 0.25 } });
+  guard.consume('mcp', { calls: 1, cost_usd: 0.10 });
+  assert.throws(() => guard.consume('mcp', { calls: 1, cost_usd: 0 }), (error) => error.code === 'TASK_BUDGET_EXCEEDED' && error.fail_closed === true);
+  assert.deepEqual(guard.snapshot().gateway, { calls: 0, cost_usd: 0 });
+});
+
+test('task budget guard fails closed for unknown operations and malformed usage', () => {
+  const guard = createTaskBudgetGuard({ mcp: { calls: 1, cost_usd: 1 } });
+  assert.throws(() => guard.consume('filesystem', { calls: 1 }), (error) => error.code === 'TASK_BUDGET_EXCEEDED');
+  assert.throws(() => guard.consume('mcp', { calls: -1 }), (error) => error.code === 'TASK_BUDGET_EXCEEDED');
+});
+
