@@ -1,0 +1,26 @@
+sigil/contracts/v1/room-message-schema.test.mjs
+  s_d63f156c1547f0::t_4292dcf0d15b2e 3-9
+  s_d63f156c1547f0::t_22be26b541b74b 35-88
+sigil/relay/v1/room-send-route.test.mjs
+  s_d63f156c1547f0::t_64e903ff29eebc 131-141
+sigil/relay/v1/validate-envelope.test.mjs
+  s_d63f156c1547f0::t_ee97290a107b44 166-172
+sigil/contracts/v1/room-message-schema.mjs
+  s_d63f156c1547f0::t_f71014e3a3d6e9 4-13,23-44,46-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6e5b6a098ecb7eb764db51994305d1e5063d052",
+  "prompts": {},
+  "sessions": {
+    "s_d63f156c1547f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0efc7709-a4e1-4130-8875-404b3027b073",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
