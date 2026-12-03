@@ -38,6 +38,24 @@ export interface RoomApproval {
   expires_at?: string | null;
 }
 
+// The approver's WebAuthn challenge for one held envelope (#255). The relay answers 404 to anyone
+// but the approving human.
+export interface ApprovalChallenge {
+  challenge_id: string;
+  webauthn_challenge: string;
+  rp_id: string | null;
+  expires_at: string | null;
+}
+
+// The four fields the relay reads from a signed assertion. Origin, rpId and user verification come
+// from the signed bytes, never from the request body.
+export interface ApprovalAssertion {
+  credential_id: string;
+  client_data_json: string;
+  authenticator_data: string;
+  signature: string;
+}
+
 export interface ApiClient {
   listRooms(): Promise<Room[]>;
   createRoom(name: string, description?: string): Promise<Room>;
@@ -48,6 +66,9 @@ export interface ApiClient {
   continueThread(roomId: string, threadRootId: string): Promise<SendResult>;
   listMembers(roomId: string): Promise<Member[]>;
   listApprovals(roomId: string): Promise<RoomApproval[]>;
+  // In-room approve (#255). Optional so older test doubles still type-check.
+  approvalChallenge?(roomId: string, messageId: string): Promise<ApprovalChallenge>;
+  submitApprovalAssertion?(challengeId: string, assertion: ApprovalAssertion): Promise<void>;
   listAgentRoomInvites(roomId: string): Promise<AgentRoomInvite[]>;
   createAgentRoomInvite(roomId: string, endpointId: string): Promise<CreatedAgentRoomInvite>;
   revokeAgentRoomInvite(roomId: string, inviteId: string): Promise<void>;
@@ -124,6 +145,33 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
     },
     async listApprovals(roomId) {
       return (await request<{ items: RoomApproval[] }>('GET', `/v1/rooms/${encodeURIComponent(roomId)}/approvals`)).items;
+    },
+    async approvalChallenge(roomId, messageId) {
+      const { challenge_id, webauthn_challenge, rp_id, expires_at } = await request<ApprovalChallenge>(
+        'GET', `/v1/rooms/${encodeURIComponent(roomId)}/approvals/${encodeURIComponent(messageId)}/challenge`);
+      return { challenge_id, webauthn_challenge, rp_id: rp_id ?? null, expires_at: expires_at ?? null };
+    },
+    async submitApprovalAssertion(challengeId, assertion) {
+      // The signed assertion is the authorization: the route sits before the relay's auth gate, so
+      // no bearer token or session cookie goes with it. Nothing from the reply is kept.
+      const path = `/v1/approval-challenges/${encodeURIComponent(challengeId)}/assertion`;
+      let response: Response;
+      let text: string;
+      try {
+        response = await fetchImpl(mode === 'cookie' ? path : `${baseUrl}${path}`, {
+          method: 'POST',
+          credentials: 'omit',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(assertion),
+        });
+        text = await response.text();
+      } catch {
+        throw new ApiError('NETWORK', 0, mode === 'cookie' ? "Can't reach the server." : `Can't reach relay at ${baseUrl}.`);
+      }
+      if (response.ok) return;
+      let parsed: any = null;
+      try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
+      throw new ApiError(parsed?.code ?? `HTTP_${response.status}`, response.status, parsed?.message ?? response.statusText, parsed?.request_id);
     },
     async createRoom(name, description) {
       return (await request<{ room: Room }>('POST', '/v1/rooms', { name, ...(description !== undefined ? { description } : {}) })).room;

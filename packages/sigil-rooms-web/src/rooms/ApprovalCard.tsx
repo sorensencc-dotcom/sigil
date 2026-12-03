@@ -1,6 +1,10 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { RoomApproval } from '../api/client';
+import { useAuth } from '../auth/AuthContext';
+import { historyKey } from './historyQuery';
 import { formatCountdown, shownOutcome, type HoldOutcome, type HoldState } from './holds';
+import { signApprovalChallenge, webAuthnAvailable } from './webauthn';
 
 const OUTCOME_LABEL: Record<HoldOutcome, string> = {
   granted: 'Approved',
@@ -25,10 +29,57 @@ function capabilityText(state: Pick<HoldState, 'reason'>, approval: RoomApproval
   return names || 'a high-risk action';
 }
 
+// The approver's passkey button (#255). The challenge is read when the card mounts, so the click
+// goes straight to navigator.credentials.get. The card never marks itself approved: it refetches,
+// and the signed approval_granted event in history ends the hold.
+function InRoomApprove({ roomId, messageId }: { roomId: string; messageId: string }) {
+  const { client } = useAuth();
+  const queryClient = useQueryClient();
+  const [phase, setPhase] = useState<'idle' | 'signing' | 'sent'>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const challenge = useQuery({
+    queryKey: ['room', roomId, 'approvals', messageId, 'challenge'],
+    queryFn: () => client.approvalChallenge!(roomId, messageId),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    enabled: Boolean(client.approvalChallenge && client.submitApprovalAssertion),
+  });
+  if (!client.approvalChallenge || !client.submitApprovalAssertion) return null;
+  async function approve() {
+    if (!challenge.data) return;
+    setPhase('signing');
+    setError(null);
+    try {
+      const assertion = await signApprovalChallenge(challenge.data);
+      await client.submitApprovalAssertion!(challenge.data.challenge_id, assertion);
+      setPhase('sent');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: historyKey(roomId) }),
+        queryClient.invalidateQueries({ queryKey: ['room', roomId, 'approvals'], exact: true }),
+      ]);
+    } catch (caught) {
+      setPhase('idle');
+      setError(caught instanceof Error && caught.message ? caught.message : 'Approval failed.');
+    }
+  }
+  if (phase === 'sent') return <span role="status">Approval sent. Waiting for the signed record…</span>;
+  return (
+    <>
+      <button type="button" onClick={approve} disabled={!challenge.data || phase === 'signing'}>
+        Approve with passkey
+      </button>
+      {challenge.isError ? <span role="alert">Can't load the approval challenge. Use the relay page.</span> : null}
+      {error ? <span role="alert">{error}</span> : null}
+    </>
+  );
+}
+
 // The hold's row in the timeline (#269). While pending: who needs approval, for what, who it
-// waits on, and how long is left; only the approver gets the link to the relay's approval page.
+// waits on, and how long is left; only the approver gets the link to the relay's approval page,
+// and, given a room and a browser with WebAuthn, a button that approves in place (#255).
 // After it ends: one muted line from the signed outcome event.
-export function ApprovalCard({ state, senderName, now, roomSeq }: { state: HoldState; senderName: string; now: number; roomSeq?: string }) {
+export function ApprovalCard({ state, senderName, now, roomSeq, roomId }: { state: HoldState; senderName: string; now: number; roomSeq?: string; roomId?: string }) {
   const outcome = shownOutcome(state, now);
   const { approval } = state;
   if (outcome) {
@@ -42,6 +93,7 @@ export function ApprovalCard({ state, senderName, now, roomSeq }: { state: HoldS
     );
   }
   const expires = approval?.expires_at ? Date.parse(approval.expires_at) : NaN;
+  const canApproveHere = Boolean(roomId && approval?.challenge_id && state.heldMessageId) && webAuthnAvailable();
   return (
     <li className="approval-card" data-trust="held" data-hold="pending" data-room-seq={roomSeq}>
       <strong>{senderName} needs approval</strong>
@@ -52,6 +104,7 @@ export function ApprovalCard({ state, senderName, now, roomSeq }: { state: HoldS
       {Number.isNaN(expires) ? null : (
         <time dateTime={approval!.expires_at!} aria-label={`Expires in ${formatCountdown(expires - now)}`}>Expires in {formatCountdown(expires - now)}</time>
       )}
+      {canApproveHere ? <InRoomApprove roomId={roomId!} messageId={state.heldMessageId} /> : null}
       {approval?.approval_url ? (
         <a href={approval.approval_url} target="_blank" rel="noreferrer">Approve on the relay page (opens in a new tab)</a>
       ) : null}
@@ -60,7 +113,7 @@ export function ApprovalCard({ state, senderName, now, roomSeq }: { state: HoldS
 }
 
 // A pending hold whose request event isn't in the loaded history: same card, after the rows.
-export function UnplacedApprovalCard({ approval, senderName, now }: { approval: RoomApproval; senderName: string; now: number }) {
+export function UnplacedApprovalCard({ approval, senderName, now, roomId }: { approval: RoomApproval; senderName: string; now: number; roomId?: string }) {
   const state: HoldState = {
     eventId: approval.message_id ?? approval.approval_url ?? '',
     heldMessageId: approval.message_id ?? '',
@@ -79,5 +132,5 @@ export function UnplacedApprovalCard({ approval, senderName, now }: { approval: 
       </li>
     );
   }
-  return <ApprovalCard state={state} senderName={senderName} now={now} />;
+  return <ApprovalCard state={state} senderName={senderName} now={now} roomId={roomId} />;
 }
