@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { guardTask, refusalMessage } from './worker-sandbox.mjs';
 
 const command = process.env.SIGIL_CODEX_CLI_COMMAND ?? 'codex';
 let input = '';
@@ -9,8 +10,10 @@ process.stdin.on('end', () => {
   try { task = JSON.parse(input); } catch (error) { process.stderr.write(`Invalid task JSON: ${error.message}\n`); process.exit(1); }
   const taskId = task.task_id ?? task.body?.task_id;
   if (!taskId) { process.stderr.write('Task JSON is missing required task_id\n'); process.exit(1); }
-  const instruction = task.instruction ?? task.body?.instruction ?? JSON.stringify(task);
-  const child = spawn(command, ['exec', '--ephemeral', '--skip-git-repo-check', instruction], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  let decision;
+  try { decision = guardTask(task, { worker: 'codex' }); } catch (error) { process.stderr.write(`Sandbox setup failed: ${error.message}\n`); process.exit(1); }
+  if (!decision.allowed) { process.stderr.write(refusalMessage(decision)); process.exit(1); }
+  const child = spawn(command, ['exec', '--ephemeral', '--skip-git-repo-check', decision.instruction], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let stdout = ''; let stderr = '';
   child.stdout.on('data', (chunk) => { stdout += chunk; });
   child.stderr.on('data', (chunk) => { stderr += chunk; });
