@@ -1,0 +1,19 @@
+sigil/connectors/v1/delegation-gate.mjs
+  s_55993c1bca5a58::t_4fc91f642d8ddb 2,33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "580528c17326662092a9c9c6a58b256c7a96b96d",
+  "prompts": {},
+  "sessions": {
+    "s_55993c1bca5a58": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cf19380e-7f2e-4476-9f24-e1cc2c7a3c7d",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
