@@ -1,0 +1,29 @@
+.cursor/rules/trail.mdc
+  s_000e89618b2a1e::t_0725f5a414aff4 4
+.github/copilot-instructions.md
+  s_000e89618b2a1e::t_2528341de12d5c 1
+.windsurf/rules/trail.md
+  s_000e89618b2a1e::t_becfbba3366ed5 1
+AGENTS.md
+  s_000e89618b2a1e::t_85630c04996977 1-2
+CLAUDE.md
+  s_000e89618b2a1e::t_a03bed65e42fc6 1
+GEMINI.md
+  s_000e89618b2a1e::t_229c0d58aac52b 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "981b6cf0c9dd4a93690c3835d2db7591ca8f2a9a",
+  "prompts": {},
+  "sessions": {
+    "s_000e89618b2a1e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24173-1557-7a13-8a10-8ec7be7fb867",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
