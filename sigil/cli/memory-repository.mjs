@@ -1038,9 +1038,13 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const at = now instanceof Date ? now.getTime() : new Date(now).getTime();
       return [...approvalChallenges.values()]
         .filter((row) => row.conversation_id === conversationId && row.envelope && row.status === 'pending' && Date.parse(row.expires_at) > at)
-        // As in Postgres: the sender endpoint is active and still a member of the room.
-        .filter((row) => registry.get(row.endpoint_id)?.status === 'active'
-          && roomMembers.get(conversationId)?.get(row.endpoint_id)?.removed_at === null)
+        // As in Postgres: the sender endpoint and its owner are active and still a member of the room.
+        .filter((row) => {
+          const entry = registry.get(row.endpoint_id);
+          return entry?.status === 'active'
+            && (humanStatuses.get(entry.owner_id) ?? 'active') === 'active'
+            && roomMembers.get(conversationId)?.get(row.endpoint_id)?.removed_at === null;
+        })
         .map((row) => {
           const entry = registry.get(row.endpoint_id);
           const approverId = entry?.owner_id ?? null;
