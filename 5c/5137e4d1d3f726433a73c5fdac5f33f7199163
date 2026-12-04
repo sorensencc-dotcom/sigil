@@ -1,0 +1,31 @@
+sigil/scripts/worker-sandbox.test.mjs
+  s_348fb28474b76e::t_96a6b5767ac2f8 1-185
+tests/trm-act-sigil-siren-sandbox-rules-and-command-classifier.test.mjs
+  s_348fb28474b76e::t_fbf4905bf4b3a8 50-52
+  s_348fb28474b76e::t_126f83c3978aa8 16-46,49,54-106
+sigil/scripts/worker-sandbox.mjs
+  s_348fb28474b76e::t_abd78d06d35498 95
+  s_348fb28474b76e::t_e5230ae79e9bed 1-94,96-207
+sigil/scripts/codex-cli-worker.mjs
+  s_348fb28474b76e::t_b16aa40fa31b99 13-16
+  s_348fb28474b76e::t_8487137d6ba90b 2
+sigil/scripts/claude-cli-worker.mjs
+  s_348fb28474b76e::t_5f3ccd58e73690 2
+  s_348fb28474b76e::t_1fe36c4d161a23 11-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5c5137e4d1d3f726433a73c5fdac5f33f7199163",
+  "prompts": {},
+  "sessions": {
+    "s_348fb28474b76e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4448c255-da2a-4716-9267-0f5e69ed3450",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
