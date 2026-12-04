@@ -1,0 +1,25 @@
+.github/copilot-instructions.md
+  s_c7619808ad97c4::t_d1c636818cf726 1
+AGENTS.md
+  s_c7619808ad97c4::t_c6a078a517c504 1,3-6
+CLAUDE.md
+  s_c7619808ad97c4::t_a87fff686c77a0 1
+GEMINI.md
+  s_c7619808ad97c4::t_47ae1b1bc04218 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "415bd64fc1bdc3ead55c224560736182735acc0c",
+  "prompts": {},
+  "sessions": {
+    "s_c7619808ad97c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24172-bb4d-78e0-a1ab-5e33a4513c6f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
