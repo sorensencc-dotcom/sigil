@@ -1,0 +1,18 @@
+packages/sigil-rooms-web/src/rooms/ApprovalCard.tsx
+  h_5c172e9b435f5a 3,5,52-57,64,66-68,73-78
+sigil/cli/memory-repository.mjs
+  h_5c172e9b435f5a 1041-1047
+sigil/relay/v1/room-routes.mjs
+  h_5c172e9b435f5a 367-371,401,406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4bec277a1b470ab219dbe7807fff496da7b3f844",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
