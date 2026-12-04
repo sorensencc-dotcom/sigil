@@ -1,0 +1,21 @@
+AGENTS.md
+  s_d6f19ca54809d3::t_08577d4ba19d22 1,3-6,8-9,11-13
+CLAUDE.md
+  s_d6f19ca54809d3::t_b2251e7172e0d1 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fbc41bb294448f5e7fcafefa898a0fbaa83cbef5",
+  "prompts": {},
+  "sessions": {
+    "s_d6f19ca54809d3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24172-637e-7dd3-8b7e-d7ddb6bc5d3e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
