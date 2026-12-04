@@ -364,7 +364,11 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
     if (matches.length > 1) return fail(response, requestId, 409, 'APPROVAL_AMBIGUOUS', 'This message is held more than once; name the hold by challenge_id');
     const [approval] = matches;
     const challenge = approval ? await repository.getApprovalChallenge?.(approval.challenge_id) : null;
-    if (!challenge?.webauthnChallenge) return fail(response, requestId, 404, 'APPROVAL_NOT_FOUND', 'Approval not found');
+    const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+    const challengeExpired = challenge?.expiresAt != null && Date.parse(challenge.expiresAt) <= nowMs;
+    if (!challenge?.webauthnChallenge || challenge.used || (challenge.status != null && challenge.status !== 'pending') || challengeExpired) {
+      return fail(response, requestId, 404, 'APPROVAL_NOT_FOUND', 'Approval not found');
+    }
     // The rpId the assertion route verifies against: the configured one, else the relay's
     // hostname. The browser must sign for the same rpId, so the card is told it either way.
     const relayOrigin = resolveRelayOrigin?.();
@@ -394,11 +398,12 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
   if (request.method === 'GET' && resource === 'approvals' && !segment) {
     const approvals = await repository.listPendingRoomApprovals?.(roomId, now) ?? [];
     const origin = resolveRelayOrigin?.();
+    const isHuman = Boolean(principal?.human_id) && !(await isAgentCaller(repository, registry, principal));
     const items = approvals.map((approval) => {
       // The approval page renders a challenge for anyone holding its id (#338), so the id and
       // the ceremony URL go to the approver only. Everyone else keys the card on message_id.
       // The held envelope's body is never returned.
-      const isApprover = Boolean(principal.human_id) && principal.human_id === approval.approver_id;
+      const isApprover = isHuman && principal.human_id === approval.approver_id;
       const url = origin && isApprover ? new URL('/approve', origin) : null;
       url?.searchParams.set('challenge', approval.challenge_id);
       return {

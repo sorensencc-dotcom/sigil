@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import type { RoomApproval } from '../api/client';
+import { ApiError, type RoomApproval } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import { historyKey } from './historyQuery';
+import { historyKey, loadLatestHistory, type RoomHistoryWindow } from './historyQuery';
 import { formatCountdown, shownOutcome, type HoldOutcome, type HoldState } from './holds';
 import { signApprovalChallenge, webAuthnAvailable } from './webauthn';
 
@@ -49,18 +49,33 @@ function InRoomApprove({ roomId, messageId, challengeId }: { roomId: string; mes
   if (!client.approvalChallenge || !client.submitApprovalAssertion) return null;
   async function approve() {
     if (!challenge.data) return;
+    if (challenge.data.expires_at && Date.parse(challenge.data.expires_at) <= Date.now()) {
+      setError('Challenge expired. Refreshing…');
+      await challenge.refetch();
+      setError('Challenge expired — refreshed. Click Approve with passkey again.');
+      return;
+    }
     setPhase('signing');
     setError(null);
     try {
       const assertion = await signApprovalChallenge(challenge.data);
       await client.submitApprovalAssertion!(challenge.data.challenge_id, assertion);
       setPhase('sent');
+      const held = queryClient.getQueryData<RoomHistoryWindow>(historyKey(roomId));
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: historyKey(roomId) }),
+        held && !held.atLatest
+          ? loadLatestHistory(client, queryClient, roomId)
+          : queryClient.invalidateQueries({ queryKey: historyKey(roomId) }),
         queryClient.invalidateQueries({ queryKey: ['room', roomId, 'approvals'], exact: true }),
       ]);
     } catch (caught) {
       setPhase('idle');
+      const shouldRefresh = caught instanceof ApiError && (
+        caught.code.includes('EXPIRED') || caught.status === 404 || caught.status === 409 || caught.status === 410
+      );
+      if (shouldRefresh) {
+        await challenge.refetch();
+      }
       setError(caught instanceof Error && caught.message ? caught.message : 'Approval failed.');
     }
   }
