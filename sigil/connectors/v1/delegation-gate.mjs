@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { canonicalJson } from '../../relay/v1/jcs.mjs';
 
 export const READ_ONLY_SCOPE = 'sigil.delegation/read_only';
 
@@ -28,17 +29,8 @@ function digest(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
-// Tool arguments arrive as parsed JSON, so sorting object keys is enough to make
-// the hash independent of key order.
 function argumentsHash(args) {
-  const sortKeys = (value) => {
-    if (Array.isArray(value)) return value.map(sortKeys);
-    if (value && typeof value === 'object') {
-      return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortKeys(value[key])]));
-    }
-    return value;
-  };
-  return digest(JSON.stringify(sortKeys(args ?? {})));
+  return digest(canonicalJson(args ?? {}));
 }
 
 export function operationRequiresStepUp(operation) {
