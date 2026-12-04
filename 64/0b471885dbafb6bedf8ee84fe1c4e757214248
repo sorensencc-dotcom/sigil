@@ -1,0 +1,19 @@
+AGENTS.md
+  s_0939e323006142::t_ee6a19324a1ccd 1,3,5,7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "640b471885dbafb6bedf8ee84fe1c4e757214248",
+  "prompts": {},
+  "sessions": {
+    "s_0939e323006142": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24172-9a3e-7fa0-903e-7e2c33f25397",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
