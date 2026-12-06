@@ -1,5 +1,6 @@
 AGENTS.md
   s_6344255916a48e::t_6d186a719e7101 1-2
+  s_f7493a10f7c037::t_8d9290ffd77d00 1
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -12,6 +13,14 @@ AGENTS.md
         "tool": "codex",
         "id": "01a248f6-89af-7be0-b5eb-b46257d00548",
         "model": "gpt-6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_f7493a10f7c037": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a241a6-3cd8-7d53-be63-fa35645a114f",
+        "model": "gpt-6.2-sol"
       },
       "human_author": "Chris Sorensen <sorensencc@gmail.com>"
     }
