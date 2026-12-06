@@ -1,0 +1,22 @@
+sigil/cli/sigil-federation-directory.test.mjs
+  s_8498598ae9060b::t_9f6f123af2b7dd 591-598
+  s_8498598ae9060b::t_fbcee22fcdf6ba 567-590,599-652
+sigil/cli/sigil.mjs
+  s_8498598ae9060b::t_219e20e2d080a3 1586-1604,1610-1611,1633-1644,1750-1757,1759-1779,1781-1788,1910-1938,1977-1996
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "93f9bc9cd634525cdde76611441274506b25253d",
+  "prompts": {},
+  "sessions": {
+    "s_8498598ae9060b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248f6-0f53-7cd0-81e8-f72f07f64808",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
