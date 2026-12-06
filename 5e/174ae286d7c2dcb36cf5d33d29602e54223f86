@@ -1,0 +1,29 @@
+sigil/cli/sigil.mjs
+  s_4426d24031f04d::t_8d7ed4b21ee724 1810-1822,1944-1945,1968,1979-1993,1995,2027-2028,2050-2058,2060,2062,2064
+  s_4426d24031f04d::t_bdea3ef2a3841d 1946-1950,2029-2033
+  s_4426d24031f04d::t_ae6a1e176b94bb 1952-1965,2035-2048
+  s_4426d24031f04d::t_1cecf6a4a6772d 1597-1618,1647-1662,1977,1994
+  s_4426d24031f04d::t_78b68f07b10833 1785-1809
+  s_4426d24031f04d::t_8308c5fd0b20f6 2034
+sigil/cli/sigil-federation-directory.test.mjs
+  s_4426d24031f04d::t_9fe71d78379414 432-437,439
+  s_4426d24031f04d::t_2f726377c0c392 351-355,382-385
+  s_4426d24031f04d::t_9b981f4c4e11b1 423,427,438,533-537
+  s_4426d24031f04d::t_fd0f2b62bfe387 350,356-381,386-422,424-426,428-431,440-449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5e174ae286d7c2dcb36cf5d33d29602e54223f86",
+  "prompts": {},
+  "sessions": {
+    "s_4426d24031f04d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248f5-8547-7802-80db-9b3a18550a95",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
