@@ -1,0 +1,19 @@
+AGENTS.md
+  s_ce99d5db9ab803::t_f20484a92a4946 1-2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d4058cdd51ac2cbfd9cc38bdc8e2bd4370c4fdd8",
+  "prompts": {},
+  "sessions": {
+    "s_ce99d5db9ab803": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a248f6-5072-7a02-831d-14db27a1769d",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
