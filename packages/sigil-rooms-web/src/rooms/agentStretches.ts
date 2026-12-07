@@ -18,19 +18,28 @@ export type StretchPart<T> =
   | { kind: 'single'; entry: T }
   | { kind: 'stretch'; key: string; firstId: string; entries: T[]; agents: T[]; events: number; flags: StretchFlag[] };
 
-export interface GroupOptions {
-  threshold?: number;
+export interface FoldGuards {
   // True when a check that already ran found this row's signature bad.
-  isFailed?: (messageId: string) => boolean;
+  isFailed: (messageId: string) => boolean;
   // True when something else on screen points at this row (mention focus, search hit, open envelope).
-  isForcedOpen?: (messageId: string) => boolean;
+  isForcedOpen: (messageId: string) => boolean;
   // True when this row carries a trust mark other than failed or held (unsigned, not verifiable,
   // pinned key). #266: a folded exchange never hides signature state.
-  hasTrustMark?: (messageId: string) => boolean;
+  hasTrustMark: (messageId: string) => boolean;
   // True when a pending hold belongs to this run (#269). Gets every row id in the run, the
   // trailing event rows included, because the hold's card is an event row and often trails.
-  isHeld?: (runIds: readonly string[]) => boolean;
+  isHeld: (runIds: readonly string[]) => boolean;
 }
+
+export type GroupOptions = FoldGuards & { threshold?: number };
+
+// For the design page and tests, where no row is failed, focused, marked or held.
+export const NO_FOLD_GUARDS: FoldGuards = Object.freeze({
+  isFailed: () => false,
+  isForcedOpen: () => false,
+  hasTrustMark: () => false,
+  isHeld: () => false,
+});
 
 // Room events ride inside a run without counting toward the threshold, so a cap event can sit
 // inside or at the end of one. Humans, senders outside the roster, and pending posts end a run.
@@ -48,8 +57,8 @@ export function classifyRow(row: Row, members: Member[]): Classified {
   return { role: 'break' };
 }
 
-export function groupAgentStretches<T>(entries: readonly T[], classify: (entry: T) => Classified, options: GroupOptions = {}): StretchPart<T>[] {
-  const { threshold = FOLD_THRESHOLD, isFailed = () => false, isForcedOpen = () => false, isHeld = () => false, hasTrustMark = () => false } = options;
+export function groupAgentStretches<T>(entries: readonly T[], classify: (entry: T) => Classified, options: GroupOptions): StretchPart<T>[] {
+  const { threshold = FOLD_THRESHOLD, isFailed, isForcedOpen, isHeld, hasTrustMark } = options;
   const parts: StretchPart<T>[] = [];
   let run: { entry: T; info: Exclude<Classified, { role: 'break' }> }[] = [];
 

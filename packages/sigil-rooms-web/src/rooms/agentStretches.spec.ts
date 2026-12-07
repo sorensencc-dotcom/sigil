@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryItem, Member } from '../api/types';
-import { classifyRow, groupAgentStretches, type StretchPart } from './agentStretches';
+import { classifyRow, groupAgentStretches, NO_FOLD_GUARDS, type GroupOptions, type StretchPart } from './agentStretches';
 import type { Row } from './mergeRows';
 
 const members: Member[] = [
@@ -31,8 +31,8 @@ const stranger = () => row('ep_unknown');
 const event = (kind: string) => row('ep_relay', kind);
 const pending = (): Row => ({ key: 'pending:k', seq: null, item: null, pending: { idempotencyKey: 'k', text: 'hi', status: 'sending' } });
 
-function group(rows: Row[], options = {}) {
-  return groupAgentStretches(rows, (r) => classifyRow(r, members), options);
+function group(rows: Row[], options: Partial<GroupOptions> = {}) {
+  return groupAgentStretches(rows, (r) => classifyRow(r, members), { ...NO_FOLD_GUARDS, ...options });
 }
 function shape(parts: StretchPart<Row>[]) {
   return parts.map((part) => part.kind === 'single' ? 'single' : `stretch(${part.agents.length}${part.flags.length ? `:${part.flags.join(',')}` : ''})`);
