@@ -74,11 +74,13 @@ test('renameWithRetry retries EPERM/EBUSY then succeeds; other errors immediate'
   );
   assert.equal(attempts, 2);
 
+  attempts = 0;
   assert.throws(
     () => renameWithRetry('a', 'b', {
       attempts: 5,
       sleepSync: () => {},
       rename: () => {
+        attempts += 1;
         const err = new Error('nope');
         err.code = 'ENOENT';
         throw err;
@@ -86,6 +88,7 @@ test('renameWithRetry retries EPERM/EBUSY then succeeds; other errors immediate'
     }),
     (error) => error.code === 'ENOENT',
   );
+  assert.equal(attempts, 1);
 });
 
 // Every temp-file-then-rename in sigil/ goes through this module, so a copy cannot
@@ -96,7 +99,7 @@ const RENAME_ALLOWED = new Map([
   ['sigil/relay/v1/atomic-write.mjs', 'the helper itself'],
   ['sigil/cli/phase7-setup-storage.mjs', 'writes through an injected Windows fs adapter so its tests run on any OS'],
 ]);
-const RENAME_CALL = /\brenameSync\s*\(|\bfs(?:p|\.promises)?\.rename\s*\(/;
+const RENAME_CALL = /\brenameSync\s*\(|\bfs(?:p|\.promises)?\.rename\s*\(|import\s*\{[^}]*\brename(?:Sync)?\b[^}]*\}\s*from\s*['"](?:node:)?fs(?:\/promises)?['"]/;
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
 function findHandRolledRenames(rootDir) {

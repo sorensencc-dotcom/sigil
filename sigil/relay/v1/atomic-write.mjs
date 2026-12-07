@@ -40,6 +40,10 @@ export async function renameWithRetryAsync(from, to) {
   }
 }
 
+// The 'wx' create failed because the temp path already exists: it belongs to
+// another writer, so leave it alone.
+const isOtherWritersTemp = (error) => error.code === 'EEXIST' && error.syscall === 'open';
+
 function tempPathFor(filePath) {
   return path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
 }
@@ -51,7 +55,9 @@ export function writeFileAtomicSync(filePath, data, { mode, encoding = 'utf8', r
     fs.writeFileSync(temp, data, { encoding, flag: 'wx', mode });
     renameWithRetry(temp, filePath, rename ? { rename } : {});
   } catch (error) {
-    fs.rmSync(temp, { force: true });
+    if (!isOtherWritersTemp(error)) {
+      try { fs.rmSync(temp, { force: true }); } catch { /* report the write error, not the cleanup one */ }
+    }
     throw error;
   }
 }
@@ -63,7 +69,7 @@ export async function writeFileAtomic(filePath, data, { mode, encoding = 'utf8' 
     await fs.promises.writeFile(temp, data, { encoding, flag: 'wx', mode });
     await renameWithRetryAsync(temp, filePath);
   } catch (error) {
-    await fs.promises.rm(temp, { force: true });
+    if (!isOtherWritersTemp(error)) await fs.promises.rm(temp, { force: true }).catch(() => {});
     throw error;
   }
 }
