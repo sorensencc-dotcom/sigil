@@ -3,7 +3,7 @@ import { Mark, normalizeTheme, ThemeToggle } from '../auth/GateHeader';
 import { DisplaySettings } from '../pages/DisplaySettings';
 import { saveDensity, saveTextSize } from '../prefs';
 import { ApprovalCard } from '../rooms/ApprovalCard';
-import { classifyRow, groupAgentStretches } from '../rooms/agentStretches';
+import { classifyRow, groupAgentStretches, NO_FOLD_GUARDS } from '../rooms/agentStretches';
 import { FoldedRows } from '../rooms/CollapsedExchange';
 import { RowView } from '../rooms/RowView';
 import { SenderChip, senderName } from '../rooms/SenderChip';
@@ -49,7 +49,7 @@ export function DesignPage() {
   const [theme, setTheme] = useState(applyQueryOverrides);
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme); }, [theme]);
   const continued = continuations(conversation.map(({ item, trust }) => groupKey(item, members, trust)));
-  const parts = groupAgentStretches(agentStretch.map(asRow), (row) => classifyRow(row, members));
+  const parts = groupAgentStretches(agentStretch.map(asRow), (row) => classifyRow(row, members), NO_FOLD_GUARDS);
   const nameOf = (id: string, displayName?: string) => senderName(id, displayName, members);
   return (
     <main className="design-page">
