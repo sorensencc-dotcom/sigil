@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { renameWithRetryAsync, writeFileAtomic } from '../../relay/v1/atomic-write.mjs';
 
 const ALGORITHM = 'aes-256-gcm';
 const VERSION = 'sigil-agentmail-quarantine/v1';
@@ -48,14 +49,7 @@ function isNotFound(error) {
 }
 
 async function writeJsonAtomically(filePath, value) {
-  const temporary = `${filePath}.${crypto.randomUUID()}.tmp`;
-  try {
-    await fs.writeFile(temporary, JSON.stringify(value), { encoding: 'utf8', flag: 'wx' });
-    await fs.rename(temporary, filePath);
-  } catch (error) {
-    await fs.unlink(temporary).catch(() => {});
-    throw error;
-  }
+  await writeFileAtomic(filePath, JSON.stringify(value));
 }
 
 export function createLocalQuarantineStorage({ rootDir, key, clock = () => new Date() } = {}) {
@@ -116,7 +110,7 @@ export function createLocalQuarantineStorage({ rootDir, key, clock = () => new D
             retentionClass,
             legalHold: metadata.legalHold === true,
           };
-          await fs.rename(temporaryPath, dataPath(id));
+          await renameWithRetryAsync(temporaryPath, dataPath(id));
           await writeJsonAtomically(metadataPath(id), record);
           finalized = true;
           return record.reference;
@@ -197,16 +191,16 @@ export function createLocalQuarantineStorage({ rootDir, key, clock = () => new D
     const metadata = metadataPath(id);
     const deletingMetadata = `${metadata}.${crypto.randomUUID()}.deleting`;
     try {
-      await fs.rename(metadata, deletingMetadata);
+      await renameWithRetryAsync(metadata, deletingMetadata);
       const lockedRecord = JSON.parse(await fs.readFile(deletingMetadata, 'utf8'));
       if (lockedRecord.legalHold === true) {
-        await fs.rename(deletingMetadata, metadata);
+        await renameWithRetryAsync(deletingMetadata, metadata);
         fail('QUARANTINE_LEGAL_HOLD', 'Quarantine object is protected by legal hold');
       }
       await fs.unlink(dataPath(id));
       await fs.unlink(deletingMetadata);
     } catch (error) {
-      if (error.code !== 'QUARANTINE_LEGAL_HOLD') await fs.rename(deletingMetadata, metadata).catch(() => {});
+      if (error.code !== 'QUARANTINE_LEGAL_HOLD') await renameWithRetryAsync(deletingMetadata, metadata).catch(() => {});
       if (error.code === 'QUARANTINE_LEGAL_HOLD') throw error;
       fail(isNotFound(error) ? 'QUARANTINE_OBJECT_NOT_FOUND' : 'QUARANTINE_DELETE_FAILED', 'Quarantine object could not be deleted');
     }

@@ -1,8 +1,8 @@
 // Ironbots report poster: sanitize, policy, durable pending, FRESH/RECONCILE.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
-import { acquireLock, breakLockFile, renameWithRetry } from './file-lock.mjs';
+import { acquireLock, breakLockFile } from './file-lock.mjs';
+import { writeFileAtomicSync } from '../../relay/v1/atomic-write.mjs';
 
 export const FRESH_MS = 4 * 60 * 1000;
 export const BOT_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -90,7 +90,6 @@ function emptyBot() {
 
 export function createReportState({ statePath, now = () => new Date(), lockOptions = {}, rename } = {}) {
   if (!statePath) throw new Error('statePath is required');
-  const renameFn = rename ?? ((from, to) => renameWithRetry(from, to));
 
   async function withStateLock(fn) {
     const lockPath = `${statePath}.lock`;
@@ -118,15 +117,7 @@ export function createReportState({ statePath, now = () => new Date(), lockOptio
   }
 
   function writeAll(all) {
-    fs.mkdirSync(path.dirname(statePath), { recursive: true });
-    const temp = `${statePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-    fs.writeFileSync(temp, JSON.stringify(all, null, 2));
-    try {
-      renameFn(temp, statePath);
-    } catch (error) {
-      try { fs.unlinkSync(temp); } catch { /* ignore */ }
-      throw error;
-    }
+    writeFileAtomicSync(statePath, JSON.stringify(all, null, 2), { rename });
   }
 
   async function mutateBot(bot, mutator) {
