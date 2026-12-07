@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
-import { createReadStream, existsSync, realpathSync } from 'node:fs';
+import { createReadStream, realpathSync } from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
+import { writeFileAtomic } from '../../relay/v1/atomic-write.mjs';
 
 export class SecurityBoundaryError extends Error {
   constructor(message) {
@@ -90,21 +90,7 @@ export class VaultIsolationLayer {
    */
   async writeFile(targetPath, data, encoding = 'utf8') {
     const safePath = this.resolveSafePath(targetPath);
-    const parentDir = path.dirname(safePath);
-
-    await fs.mkdir(parentDir, { recursive: true });
-
-    // Atomic write pattern: write to isolated temp file in same directory, then rename
-    const tempFile = path.join(parentDir, `.${path.basename(safePath)}.${crypto.randomUUID()}.tmp`);
-    try {
-      await fs.writeFile(tempFile, data, { encoding });
-      await fs.rename(tempFile, safePath);
-    } catch (err) {
-      if (existsSync(tempFile)) {
-        await fs.unlink(tempFile).catch(() => {});
-      }
-      throw err;
-    }
+    await writeFileAtomic(safePath, data, { encoding });
   }
 
   /**

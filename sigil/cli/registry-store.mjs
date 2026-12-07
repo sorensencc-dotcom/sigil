@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomicSync } from '../relay/v1/atomic-write.mjs';
 import { hashBearerToken } from '../relay/v1/transport-auth.mjs';
 import { entryFromRegistryRow } from '../relay/v1/trusted-endpoint.mjs';
 
@@ -53,15 +54,7 @@ export function loadRegistryFile(filePath) {
 }
 
 export function saveRegistryFile(filePath, data) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  try {
-    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { flag: 'wx', mode: 0o600 });
-    fs.renameSync(tmpPath, filePath);
-  } catch (error) {
-    fs.rmSync(tmpPath, { force: true });
-    throw error;
-  }
+  writeFileAtomicSync(filePath, JSON.stringify(data, null, 2), { mode: 0o600 });
 }
 
 export function addEndpointToRegistry(filePath, identity) {

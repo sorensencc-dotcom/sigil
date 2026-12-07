@@ -8,9 +8,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 
-const DEFAULT_ATTEMPTS = 5;
-const RENAME_DELAY_MS = 20;
-
 function defaultSleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -105,27 +102,4 @@ export async function withLock(lockPath, options, fn) {
   } finally {
     handle.release();
   }
-}
-
-export function renameWithRetry(from, to, {
-  attempts = DEFAULT_ATTEMPTS,
-  sleepSync = (ms) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) { /* busy wait for sync path used by state writes */ }
-  },
-  rename = fs.renameSync,
-} = {}) {
-  let lastError;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      rename(from, to);
-      return;
-    } catch (error) {
-      lastError = error;
-      if (error.code !== 'EPERM' && error.code !== 'EBUSY') throw error;
-      if (i + 1 >= attempts) break;
-      sleepSync(RENAME_DELAY_MS);
-    }
-  }
-  throw lastError;
 }

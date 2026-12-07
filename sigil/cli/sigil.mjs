@@ -24,6 +24,7 @@ import { createMemoryRepository } from './memory-repository.mjs';
 import { sendWithOptionalReceiptWait } from './send-with-receipt.mjs';
 import { createRelayServer, createOnPersisted } from '../relay/v1/http-server.mjs';
 import { createAcceptOptionsBuilder } from '../relay/v1/accept-options.mjs';
+import { writeFileAtomicSync } from '../relay/v1/atomic-write.mjs';
 import { createStreamServer } from '../relay/v1/stream-server.mjs';
 import { createTicketStore } from '../relay/v1/ticket-store.mjs';
 import { createBearerAuthenticator } from '../relay/v1/transport-auth.mjs';
@@ -779,15 +780,7 @@ async function cmdRelayWellKnown(argv) {
     return;
   }
 
-  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-  const tmpPath = `${outputPath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
-  try {
-    fs.writeFileSync(tmpPath, serialized);
-    fs.renameSync(tmpPath, outputPath); // atomic replace on POSIX and on Windows (MoveFileEx)
-  } catch (error) {
-    try { fs.rmSync(tmpPath, { force: true }); } catch {}
-    throw error;
-  }
+  writeFileAtomicSync(outputPath, serialized);
   console.error(`wrote ${outputPath} -- verify with: sigil peer validate-document ${outputPath}`);
 }
 

@@ -6,7 +6,7 @@
 // messages. Entries from before phase 2 fixes carry a room-wide last_seq,
 // which is ignored (worst case: one turn re-shows up to 20 messages).
 import fs from 'node:fs';
-import path from 'node:path';
+import { writeFileAtomicSync } from '../../relay/v1/atomic-write.mjs';
 
 export function createSessionStore(filePath) {
   const read = () => {
@@ -18,10 +18,7 @@ export function createSessionStore(filePath) {
     set(roomId, value) {
       const all = read();
       all[roomId] = value;
-      fs.mkdirSync(path.dirname(filePath), { recursive: true });
-      const temp = `${filePath}.${process.pid}.tmp`;
-      fs.writeFileSync(temp, JSON.stringify(all, null, 2));
-      fs.renameSync(temp, filePath);
+      writeFileAtomicSync(filePath, JSON.stringify(all, null, 2));
     },
   };
 }

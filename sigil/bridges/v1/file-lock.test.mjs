@@ -7,7 +7,6 @@ import {
   acquireLock,
   breakLockFile,
   readLockDiagnostics,
-  renameWithRetry,
   withLock,
 } from './file-lock.mjs';
 
@@ -105,48 +104,3 @@ test('withLock releases when fn throws and when fn rejects', async () => {
   assert.equal(fs.existsSync(lockPath), false);
 });
 
-test('renameWithRetry retries EPERM/EBUSY then succeeds; other errors immediate', () => {
-  let attempts = 0;
-  renameWithRetry('a', 'b', {
-    attempts: 5,
-    sleepSync: () => {},
-    rename: () => {
-      attempts += 1;
-      if (attempts < 3) {
-        const err = new Error('busy');
-        err.code = attempts === 1 ? 'EPERM' : 'EBUSY';
-        throw err;
-      }
-    },
-  });
-  assert.equal(attempts, 3);
-
-  attempts = 0;
-  assert.throws(
-    () => renameWithRetry('a', 'b', {
-      attempts: 2,
-      sleepSync: () => {},
-      rename: () => {
-        attempts += 1;
-        const err = new Error('busy');
-        err.code = 'EPERM';
-        throw err;
-      },
-    }),
-    (error) => error.code === 'EPERM',
-  );
-  assert.equal(attempts, 2);
-
-  assert.throws(
-    () => renameWithRetry('a', 'b', {
-      attempts: 5,
-      sleepSync: () => {},
-      rename: () => {
-        const err = new Error('nope');
-        err.code = 'ENOENT';
-        throw err;
-      },
-    }),
-    (error) => error.code === 'ENOENT',
-  );
-});
