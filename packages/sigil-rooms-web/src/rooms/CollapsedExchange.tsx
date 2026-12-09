@@ -67,7 +67,7 @@ export function FoldedRows<T>({
           const reasons = part.flags.map((flag) => NOTICE[flag]).filter((reason): reason is string => !!reason);
           return (
             <Fragment key={part.key}>
-              {reasons.length > 0 ? <li className="fold-notice" role="note">Agent exchange shown in full: {reasons.join('; ')}</li> : null}
+              {reasons.length > 0 ? <li className="fold-notice"><span role="note">Agent exchange shown in full: {reasons.join('; ')}</span></li> : null}
               {part.entries.map(renderEntry)}
             </Fragment>
           );
