@@ -15,9 +15,12 @@ function projectEvents(fact, { threadId, runId, assigneeEndpointId, relayConfig 
     case 'room.message': {
       const { message_id: messageId, sender, body } = fact.envelope;
       if (assigneeEndpointId == null || sender.endpoint_id !== assigneeEndpointId) return [];
+      // AG-UI requires a non-empty delta. A room message may carry attachments
+      // with empty text, so it opens and closes the message with no content.
+      const text = typeof body?.text === 'string' ? body.text : '';
       return [
         { type: 'TEXT_MESSAGE_START', messageId, role: 'assistant' },
-        { type: 'TEXT_MESSAGE_CONTENT', messageId, delta: body.text },
+        ...(text ? [{ type: 'TEXT_MESSAGE_CONTENT', messageId, delta: text }] : []),
         { type: 'TEXT_MESSAGE_END', messageId },
       ];
     }

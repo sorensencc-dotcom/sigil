@@ -258,6 +258,15 @@ export class PostgresRepository {
     );
     return result.rows[0] ?? null;
   }
+  // Whether the task has an accepted task.result in the room, wherever it sits
+  // in history. The AG-UI route reads only the newest window of history.
+  async lookupTaskResult(taskId, conversationId, client = this.pool) {
+    const result = await client.query(
+      `SELECT message_id, room_seq::text AS room_seq FROM envelopes WHERE conversation_id = $1 AND message_type = 'task.result' AND body->>'task_id' = $2 AND envelope_status = 'accepted' AND room_seq IS NOT NULL LIMIT 1`,
+      [conversationId, taskId]
+    );
+    return result.rows[0] ?? null;
+  }
   async lookupAcceptedMessageId(senderEndpointId, messageId, client = this.pool) {
     const result = await client.query(
       'SELECT message_id, idempotency_key FROM envelopes WHERE sender_endpoint_id = $1 AND message_id = $2 AND envelope_status = $3',
@@ -2572,13 +2581,13 @@ export class PostgresRepository {
   }
   async listRoomMessagesBefore(conversationId, beforeSeq = null, limit = 100, queryClient = this.pool) {
     const result = await queryClient.query(
-      `SELECT room_seq, message_id, protocol, message_type, body, context_refs, capabilities, correlation_id,
+      `SELECT room_seq, stream_seq AS "streamSeq", message_id, protocol, message_type, body, context_refs, capabilities, correlation_id,
               sender_endpoint_id, sender_owner_id, broadcast_scope, conversation_id, idempotency_key,
               signature_algorithm, signature_key_id, signature_value, expires_at, created_at, canonical_bytes,
               report_post,
               COALESCE(NULLIF((SELECT e.display_name FROM endpoints e WHERE e.endpoint_id = envelopes.sender_endpoint_id), ''), sender_endpoint_id) AS sender_display_name
          FROM envelopes
-        WHERE conversation_id = $1 AND ($2::bigint IS NULL OR room_seq < $2)
+        WHERE conversation_id = $1 AND room_seq IS NOT NULL AND ($2::bigint IS NULL OR room_seq < $2)
         ORDER BY room_seq DESC
         LIMIT $3`,
       [conversationId, beforeSeq == null ? null : String(beforeSeq), limit],
