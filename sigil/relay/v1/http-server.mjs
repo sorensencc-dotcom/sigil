@@ -47,6 +47,8 @@ function normalizeIssuerOrRespond(rawIssuer, response, requestId) {
 // one's configuration is invisible in the log. Repeated servers built on the
 // same value (a test process spinning up dozens) still log once.
 const loggedRelayRequestFreshness = new Set();
+// Room messages in an AG-UI MESSAGES_SNAPSHOT: the newest this many.
+const AG_UI_HISTORY_LIMIT = 500;
 function logRelayRequestFreshnessOnce(freshnessMs, federationMode) {
   if (!federationMode || loggedRelayRequestFreshness.has(freshnessMs)) return;
   loggedRelayRequestFreshness.add(freshnessMs);
@@ -442,23 +444,29 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       const taskId = input?.forwardedProps?.sigil?.task_id;
       const resumeEntries = input?.resume;
       if (!input || Array.isArray(input) || typeof input !== 'object' || typeof threadId !== 'string' || !threadId || typeof runId !== 'string' || !runId ||
-          typeof input.protocolVersion !== 'string' ||
           (resumeEntries === undefined && (typeof taskId !== 'string' || !taskId)) ||
           (resumeEntries !== undefined && (!Array.isArray(resumeEntries) || resumeEntries.some((entry) => !entry || typeof entry.interruptId !== 'string' || !entry.interruptId || !['resolved', 'cancelled'].includes(entry.status)) || new Set(resumeEntries.map((entry) => entry.interruptId)).size !== resumeEntries.length))) {
-        return failAgUi(400, 'INVALID_RUN_INPUT', 'threadId, runId, protocolVersion, and forwardedProps.sigil.task_id are required');
+        return failAgUi(400, 'INVALID_RUN_INPUT', 'threadId, runId, and forwardedProps.sigil.task_id are required');
       }
-      if (!/^1\.\d+$/.test(input.protocolVersion)) return failAgUi(400, 'UNSUPPORTED_PROTOCOL_VERSION', 'Supported protocol major version is 1.');
+      // Design section 6: protocolVersion is optional. An absent (or null) value
+      // is a legacy request and is served; a declared major version other than 1
+      // is refused; a declaration that cannot be read is served with a warning.
+      const declaredVersion = input.protocolVersion ?? undefined;
+      const declaredMajor = typeof declaredVersion === 'string' ? /^(\d+)(?:\.\d+)*(?:[-+].*)?$/.exec(declaredVersion)?.[1] : undefined;
+      if (declaredMajor !== undefined && Number(declaredMajor) !== 1) return failAgUi(400, 'UNSUPPORTED_PROTOCOL_VERSION', 'Supported protocol major version is 1.');
       if (!authenticateRequest) return failAgUi(401, 'UNAUTHENTICATED', 'Authentication required');
-      if (!repository?.isConversationMember || !repository?.lookupTaskRequest || !repository?.listRoomMessages) return failAgUi(503, 'AG_UI_UNAVAILABLE', 'AG-UI task history is unavailable');
+      if (!repository?.isConversationMember || !repository?.lookupTaskRequest || !repository?.listRoomMessages || !repository?.listRoomMessagesBefore) return failAgUi(503, 'AG_UI_UNAVAILABLE', 'AG-UI task history is unavailable');
       try {
         if (!await repository.isConversationMember(principal.endpoint_id, threadId)) return failAgUi(403, 'FOREIGN_CONVERSATION', 'Caller is not a member of this conversation');
+        if (declaredVersion !== undefined && declaredMajor === undefined) logger?.warn?.('AG-UI run declared a protocolVersion the relay cannot read; serving it as 1.x', { requestId, threadId });
         const challenges = repository.listApprovalChallengesForConversation
           ? await repository.listApprovalChallengesForConversation(threadId)
           : [];
         const interruptedRun = agUiInterruptedRuns.get(threadId);
         let resolvedTaskId = taskId ?? interruptedRun?.taskId;
         let history;
-        const readHistory = async () => (history ??= await repository.listRoomMessages(threadId, 0n, 500));
+        // The snapshot carries the newest AG_UI_HISTORY_LIMIT room messages, in order.
+        const readHistory = async () => (history ??= await repository.listRoomMessagesBefore(threadId, null, AG_UI_HISTORY_LIMIT));
         const challengeById = new Map(challenges.map((challenge) => [challenge.id, challenge]));
         // Read the clock on every call: the stream below polls for minutes, and a
         // time captured when the request arrived would never see an approval expire.
@@ -486,7 +494,16 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
           resolvedTaskId = first?.envelope?.body?.task_id;
           if (!resolvedTaskId && first) {
             const messageIds = new Set([first.envelope?.correlation_id, ...(first.envelope?.context_refs ?? [])].filter(Boolean));
-            const taskMessage = (await readHistory()).find((row) => messageIds.has(row.envelope.message_id) && row.envelope.message_type === 'task.request');
+            // Look the task.request up by id: it may be older than the history window.
+            let taskMessage;
+            if (repository.getRoomMessage) {
+              for (const messageId of messageIds) {
+                const row = await repository.getRoomMessage(threadId, messageId);
+                if (row?.envelope.message_type === 'task.request') { taskMessage = row; break; }
+              }
+            } else {
+              taskMessage = (await readHistory()).find((row) => messageIds.has(row.envelope.message_id) && row.envelope.message_type === 'task.request');
+            }
             resolvedTaskId = taskMessage?.envelope.body?.task_id;
           }
         }
@@ -596,7 +613,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         if (agUiRunIds.has(runKey)) return failAgUi(409, 'RUN_ID_REUSED', 'runId has already been used for this thread');
         agUiRunIds.set(runKey, true);
         history = await readHistory();
-        let lastRoomSeq = BigInt(history.at(-1)?.room_seq ?? 0);
+        let lastRoomSeq = history.reduce((latest, row) => (row.room_seq != null && BigInt(row.room_seq) > latest ? BigInt(row.room_seq) : latest), 0n);
         const projectState = { threadId, runId, assigneeEndpointId: task.recipientEndpointId, relayConfig: { relayOrigin: agUiRelayOrigin }, terminal: false };
         const markTaskCompleted = () => {
           const latest = agUiInterruptedRuns.get(threadId);
@@ -638,7 +655,12 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
             if (row) emitAcceptedEnvelope(row);
           }
         }
-        if (history.some(({ envelope }) => envelope.message_type === 'task.result' && envelope.body?.task_id === resolvedTaskId)) {
+        // A task.result older than the history window still ends the run. One
+        // newer than the window is left to the poll below, which streams it in order.
+        const olderResult = history.length >= AG_UI_HISTORY_LIMIT ? await repository.lookupTaskResult?.(resolvedTaskId, threadId) : null;
+        const taskResultSeen = history.some(({ envelope }) => envelope.message_type === 'task.result' && envelope.body?.task_id === resolvedTaskId)
+          || (olderResult?.room_seq != null && BigInt(olderResult.room_seq) <= lastRoomSeq);
+        if (taskResultSeen) {
           emitFact({ type: 'task.result.accepted' });
           markTaskCompleted();
           return response.end();

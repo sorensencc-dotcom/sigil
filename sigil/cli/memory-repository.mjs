@@ -237,6 +237,14 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       }
       return null;
     },
+    async lookupTaskResult(taskId, conversationId) {
+      for (const row of envelopes.values()) {
+        if (row.envelope.conversation_id === conversationId && row.envelope.message_type === 'task.result' && row.envelope.body?.task_id === taskId && row.roomSeq != null) {
+          return { message_id: row.envelope.message_id, room_seq: String(row.roomSeq) };
+        }
+      }
+      return null;
+    },
     async lookupAcceptedMessageId(senderEndpointId, messageId) {
       for (const row of envelopes.values()) {
         if (row.envelope.sender.endpoint_id === senderEndpointId && row.envelope.message_id === messageId) {
@@ -560,7 +568,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         .sort((a, b) => (a.roomSeq < b.roomSeq ? 1 : a.roomSeq > b.roomSeq ? -1 : 0))
         .slice(0, limit)
         .reverse()
-        .map((row) => ({ room_seq: String(row.roomSeq), message_id: row.message_id, display_name: registry.get(row.envelope.sender.endpoint_id)?.display_name || row.envelope.sender.endpoint_id, canonical_bytes: row.canonical_bytes == null ? null : Buffer.from(row.canonical_bytes).toString('base64url'), envelope: row.envelope }));
+        .map((row) => ({ room_seq: String(row.roomSeq), stream_seq: row.streamSeq == null ? null : String(row.streamSeq), message_id: row.message_id, display_name: registry.get(row.envelope.sender.endpoint_id)?.display_name || row.envelope.sender.endpoint_id, canonical_bytes: row.canonical_bytes == null ? null : Buffer.from(row.canonical_bytes).toString('base64url'), envelope: row.envelope }));
     },
     async searchRoomMessages(conversationId, query, beforeSeq = null, limit = 50) {
       const needle = query.toLocaleLowerCase('en-US');

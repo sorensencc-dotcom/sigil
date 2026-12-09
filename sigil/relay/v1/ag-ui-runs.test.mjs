@@ -16,6 +16,7 @@ function makeServer(overrides = {}) {
     async isConversationMember() { return true; },
     async lookupTaskRequest() { return { message_id: 'msg_task', recipientEndpointId: 'ep_worker' }; },
     async listRoomMessages(_room, afterSeq) { return history.filter((row) => BigInt(row.room_seq) > BigInt(afterSeq)); },
+    async listRoomMessagesBefore(_room, beforeSeq, limit) { return history.filter((row) => beforeSeq == null || BigInt(row.room_seq) < BigInt(beforeSeq)).slice(-limit); },
     ...(overrides.repository ?? {}),
   };
   const server = createRelayServer({
@@ -169,6 +170,7 @@ test('AG-UI resume covers multiple interrupts, refuses pending and partial resum
   const server = makeServer({ repository: {
     async listApprovalChallengesForConversation() { challengeReads += 1; return challengeReads === 1 ? [] : challenges; },
     async listRoomMessages(_room, afterSeq) { return history.filter((row) => BigInt(row.room_seq) > BigInt(afterSeq)); },
+    async listRoomMessagesBefore(_room, beforeSeq, limit) { return history.filter((row) => beforeSeq == null || BigInt(row.room_seq) < BigInt(beforeSeq)).slice(-limit); },
   } });
   const port = await listen(server);
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -272,6 +274,7 @@ test('AG-UI starts a new run once the last interrupted run has no open interrupt
     repository: {
       async listApprovalChallengesForConversation() { reads += 1; return reads === 1 ? [] : [challenge]; },
       async listRoomMessages(_room, afterSeq) { return history.filter((row) => BigInt(row.room_seq) > BigInt(afterSeq)); },
+      async listRoomMessagesBefore(_room, beforeSeq, limit) { return history.filter((row) => beforeSeq == null || BigInt(row.room_seq) < BigInt(beforeSeq)).slice(-limit); },
     },
     options: { now: () => new Date(clockMs) },
   });
@@ -343,6 +346,7 @@ test('AG-UI resume after a relay restart covers only the open interrupts, not ea
   const server = makeServer({ repository: {
     async listApprovalChallengesForConversation() { return [earlier, ...open]; },
     async listRoomMessages(_room, afterSeq) { return history.filter((row) => BigInt(row.room_seq) > BigInt(afterSeq)); },
+    async listRoomMessagesBefore(_room, beforeSeq, limit) { return history.filter((row) => beforeSeq == null || BigInt(row.room_seq) < BigInt(beforeSeq)).slice(-limit); },
   } });
   const port = await listen(server);
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -368,4 +372,97 @@ test('AG-UI resume after a relay restart covers only the open interrupts, not ea
   const resumed = await post(port, resume('run_resumed', ['challenge_round_2a', 'challenge_round_2b']));
   assert.equal(resumed.status, 200);
   assert.deepEqual(terminal(resumed), [['RUN_FINISHED', null]]);
+});
+
+const parseEvents = (text) => text.split('\n\n').filter(Boolean).map((frame) => JSON.parse(frame.slice('data: '.length)));
+const terminalOf = (events) => events.filter((event) => ['RUN_FINISHED', 'RUN_ERROR'].includes(event.type)).map((event) => [event.type, event.code ?? event.outcome?.type]);
+// One task.request, then `count` assignee room messages: room_seq 2 .. count + 1.
+const busyRoom = (count, first = [taskMessage]) => [...first, ...Array.from({ length: count }, (_, index) => ({
+  room_seq: String(first.length + 1 + index),
+  envelope: { message_id: `msg_progress_${index + 1}`, conversation_id: threadId, message_type: 'room.message', sender: { endpoint_id: 'ep_worker' }, body: { text: `step ${index + 1}` } },
+}))];
+
+test('AG-UI runs accept an absent or null protocolVersion and any declared 1.x, and refuse another major version (#373)', async (t) => {
+  const warnings = [];
+  const server = makeServer({ history: [taskMessage, resultMessage], options: { logger: { warn: (...args) => warnings.push(args), error() {} } } });
+  const port = await listen(server);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const { protocolVersion: _omitted, ...legacy } = input({ runId: 'run_legacy' });
+  const cases = [
+    [legacy, 200],
+    [input({ runId: 'run_null', protocolVersion: null }), 200],
+    [input({ runId: 'run_minor', protocolVersion: '1.3' }), 200],
+    [input({ runId: 'run_patch', protocolVersion: '1.0.2' }), 200],
+    [input({ runId: 'run_major_two', protocolVersion: '2.0' }), 400],
+    [input({ runId: 'run_major_zero', protocolVersion: '0.9' }), 400],
+  ];
+  for (const [body, status] of cases) {
+    const response = await post(port, body);
+    assert.equal(response.status, status, `${body.runId} ${body.protocolVersion}`);
+    if (status === 200) {
+      const events = parseEvents(response.text);
+      assert.deepEqual(events[0], { type: 'RUN_STARTED', threadId, runId: body.runId, protocolVersion: '1.0' });
+    } else {
+      assert.deepEqual(JSON.parse(response.text), { code: 'UNSUPPORTED_PROTOCOL_VERSION', message: 'Supported protocol major version is 1.' });
+    }
+  }
+  assert.equal(warnings.length, 0);
+  // A declaration the relay cannot read is served, with a warning.
+  for (const [runId, protocolVersion] of [['run_word', 'latest'], ['run_number', 1]]) {
+    const response = await post(port, input({ runId, protocolVersion }));
+    assert.equal(response.status, 200, runId);
+  }
+  assert.equal(warnings.length, 2);
+});
+
+test('AG-UI snapshot holds the newest 500 room messages and polling starts after them (#373)', async (t) => {
+  const history = busyRoom(600);
+  const server = makeServer({ history });
+  const port = await listen(server);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  // The worker finishes after the run has attached.
+  setTimeout(() => history.push({ ...resultMessage, room_seq: '602' }), 50).unref();
+  const response = await post(port, input());
+  assert.equal(response.status, 200);
+  const events = parseEvents(response.text);
+  const snapshot = events.find((event) => event.type === 'MESSAGES_SNAPSHOT');
+  assert.equal(snapshot.messages.length, 500);
+  assert.equal(snapshot.messages[0].id, 'msg_progress_101');
+  assert.equal(snapshot.messages.at(-1).id, 'msg_progress_600');
+  // Nothing already in the snapshot is streamed again as live progress.
+  assert.deepEqual(events.filter((event) => event.type === 'TEXT_MESSAGE_START'), []);
+  assert.deepEqual(terminalOf(events), [['RUN_FINISHED', 'success']]);
+});
+
+test('AG-UI runs end at once for a task.result older than the history window (#373)', async (t) => {
+  const history = busyRoom(600, [taskMessage, resultMessage]);
+  const server = makeServer({ history, repository: {
+    async lookupTaskResult(id, room) { return id === taskId && room === threadId ? { message_id: 'msg_result', room_seq: '2' } : null; },
+  } });
+  const port = await listen(server);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const response = await post(port, input());
+  const events = parseEvents(response.text);
+  assert.equal(events.find((event) => event.type === 'MESSAGES_SNAPSHOT').messages.some((message) => message.id === 'msg_result'), false);
+  assert.deepEqual(terminalOf(events), [['RUN_FINISHED', 'success']]);
+});
+
+test('AG-UI resume after a restart finds a task.request older than the history window (#373)', async (t) => {
+  const challenge = {
+    id: 'challenge_old_task', endpointId: 'ep_human', actionHash: 'a'.repeat(64), expiresAt: challengeExpiresAt,
+    capabilities: ['filesystem/write'], status: 'pending', decisionStatus: null,
+    // No task_id in the body: the route finds the task through context_refs.
+    envelope: { message_id: 'msg_action', conversation_id: threadId, context_refs: ['msg_task'], capabilities: ['filesystem/write'], body: { path: '/tmp/a' } },
+  };
+  const history = busyRoom(600);
+  const server = makeServer({ history, repository: {
+    async listApprovalChallengesForConversation() { return [challenge]; },
+    async getRoomMessage(_room, messageId) { return history.find((row) => row.envelope.message_id === messageId) ?? null; },
+    async cancelApprovalChallenge() { challenge.status = 'cancelled'; return { status: 'cancelled' }; },
+  } });
+  const port = await listen(server);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const response = await post(port, { threadId, runId: 'run_resume_old', protocolVersion: '1.0', resume: [{ interruptId: challenge.id, status: 'cancelled' }] });
+  assert.equal(response.status, 200);
+  assert.deepEqual(terminalOf(parseEvents(response.text)), [['RUN_ERROR', 'APPROVAL_CANCELLED']]);
 });

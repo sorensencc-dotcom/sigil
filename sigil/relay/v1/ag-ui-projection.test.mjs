@@ -142,6 +142,17 @@ test('challenge without an envelope leaves the run open', () => {
   ]);
 });
 
+test('an attachment-only assignee message opens and closes with no empty delta (#373)', () => {
+  const { events } = projectRelayFact({
+    type: 'room.message',
+    envelope: { message_id: 'message-2', sender: { endpoint_id: 'worker-1' }, body: { text: '', attachments: [{ attachment_id: 'att-1' }] } },
+  }, run);
+  assert.deepEqual(events, [
+    { type: 'TEXT_MESSAGE_START', messageId: 'message-2', role: 'assistant' },
+    { type: 'TEXT_MESSAGE_END', messageId: 'message-2' },
+  ]);
+});
+
 test('room messages from other endpoints produce no progress', () => {
   const fact = {
     ...progress,
