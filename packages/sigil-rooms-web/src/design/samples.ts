@@ -75,6 +75,14 @@ export const agentStretch: HistoryItem[] = [
   message('ep_claude', 'Both pinned to exact versions. Looks fine.', 22),
 ];
 
+// A flagged agent stretch (turn cap reached): FoldedRows keeps it open with a .fold-notice.
+export const unfoldedAgentStretch: HistoryItem[] = [
+  message('ep_claude', 'Checking the remaining release-gate shards.', 25),
+  message('ep_codex', 'Shard 2 passed; starting shard 3.', 26),
+  message('ep_claude', 'Summarizing shard 3 results before handoff.', 27),
+  event('agent_cap_reached', 28, { reason: 'agent turn cap reached', thread_root_id: 'msg_115' }),
+];
+
 export const stopEvents: HistoryItem[] = [
   event('agent_cap_reached', 30, { reason: 'agent turn cap reached', thread_root_id: 'msg_101' }),
   event('room_halted', 31, { reason: 'halted by You' }),
@@ -82,7 +90,7 @@ export const stopEvents: HistoryItem[] = [
 
 const holdApproval: RoomApproval = {
   approver_name: 'You',
-  approval_url: null,
+  approval_url: 'https://relay.example.test/approvals/hold_1',
   message_id: 'msg_held',
   sender_endpoint_id: 'ep_codex',
   sender_name: 'Codex',

@@ -11,7 +11,7 @@ import { ROW_TRUST_LABEL, type RowTrustException } from '../rooms/rowTrust';
 import { RowTrustMark } from '../rooms/RowTrustMark';
 import { continuations, groupKey } from '../rooms/senderGroups';
 import './design.css';
-import { agentStretch, asRow, conversation, grantedHold, members, pendingHold, SAMPLE_NOW, stopEvents, VIEWER } from './samples';
+import { agentStretch, asRow, conversation, grantedHold, members, pendingHold, SAMPLE_NOW, stopEvents, unfoldedAgentStretch, VIEWER } from './samples';
 
 // The design guide (#266): tokens, type scale, density and text size, and the real room cards
 // mounted against fixed samples. Built only when VITE_ENABLE_DESIGN_ROUTE=true.
@@ -50,6 +50,7 @@ export function DesignPage() {
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme); }, [theme]);
   const continued = continuations(conversation.map(({ item, trust }) => groupKey(item, members, trust)));
   const parts = groupAgentStretches(agentStretch.map(asRow), (row) => classifyRow(row, members), NO_FOLD_GUARDS);
+  const unfoldedParts = groupAgentStretches(unfoldedAgentStretch.map(asRow), (row) => classifyRow(row, members), NO_FOLD_GUARDS);
   const nameOf = (id: string, displayName?: string) => senderName(id, displayName, members);
   return (
     <main className="design-page">
@@ -125,6 +126,11 @@ export function DesignPage() {
             parts={parts}
             nameOf={(row) => row.item ? nameOf(row.item.envelope.sender.endpoint_id) : ''}
             renderEntry={(row) => <RowView key={row.key} row={row} sender={VIEWER} members={members} />}
+          />
+          <FoldedRows
+            parts={unfoldedParts}
+            nameOf={(row) => row.item ? nameOf(row.item.envelope.sender.endpoint_id) : ''}
+            renderEntry={(row) => <RowView key={row.key} row={row} sender={VIEWER} members={members} onContinue={() => {}} />}
           />
           <ApprovalCard state={pendingHold} senderName="Codex" now={SAMPLE_NOW} />
           <ApprovalCard state={grantedHold} senderName="Codex" now={SAMPLE_NOW} />
