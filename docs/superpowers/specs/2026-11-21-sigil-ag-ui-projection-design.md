@@ -91,10 +91,13 @@ C:\Users\soren\.claude\skills\statechart\scripts\statechart.ps1 verify/ag-ui-app
 | Room or conversation history at attach time | `MESSAGES_SNAPSHOT` |
 | Worker progress (`room.message` from the assignee) | `TEXT_MESSAGE_START`, `TEXT_MESSAGE_CONTENT` (whole message as one `delta`), `TEXT_MESSAGE_END` |
 | Challenge created for an envelope in this task | `TOOL_CALL_START {toolCallId, toolCallName: <capability>}`, `TOOL_CALL_ARGS {delta: <envelope body JSON>}`, `TOOL_CALL_END`, then `RUN_FINISHED {outcome: {type: "interrupt", interrupts: [...]}}` |
+| Challenge created for an envelope in this task, caller is not its approver (amended 2026-12-09, #372) | `TOOL_CALL_START {toolCallId, toolCallName: <capability>}`, `TOOL_CALL_END`. No arguments, no interrupt; the run keeps streaming. |
 | Gated envelope accepted | `TOOL_CALL_RESULT {messageId, toolCallId, content}` |
 | Signed receipt written | `CUSTOM {name: "sigil.receipt", value: {receipt_id, signature, stream_seq, room_seq}}` |
 | `task.result` accepted | `RUN_FINISHED {outcome: {type: "success"}}` |
 | Rejection | `RUN_ERROR {message, code}` |
+
+**Who gets the interrupt (amended 2026-12-09, Chris, #372).** The approver is the human who owns the endpoint that asked for the approval, as on the room routes (#338). A caller is that approver only when it is signed in as that human and its endpoint is not an agent. Only the approver gets `TOOL_CALL_ARGS` and the interrupt. Anyone else sees the action named and their run streams on to `TOOL_CALL_RESULT` and the task's end, so the arguments, challenge id and approval URL never reach them while the action is held. Once the action is approved and the worker's envelope is accepted, it is an ordinary room message that every member can read, so their `TOOL_CALL_RESULT` carries its body as the room history does (Chris, PR 382 review, 2026-12-09).
 
 Every run ends with exactly one `RUN_FINISHED` or `RUN_ERROR`. A stream that ends without one is a truncated run, and the client must not treat it as success.
 
@@ -120,8 +123,8 @@ Without step 1, an AG-UI client could show the human one set of arguments while 
 | Challenge or decision expired | `RUN_ERROR {code: "APPROVAL_EXPIRED"}`; the interrupt is closed. |
 
 4. **Cancel:** a resume entry with `status: "cancelled"` revokes the challenge and any unused decision for that hash, in a transaction that takes the same row lock as `consumeApprovalDecision`. A later approve or envelope then fails. If the envelope was accepted first, the cancel fails and the relay replays the stored result instead.
-5. A resume must cover every open interrupt of the last interrupted run. Partial coverage returns `RUN_ERROR`.
-6. While an interrupt is open, a `POST` without `resume` for that thread returns `409`.
+5. A resume must cover every open interrupt of the last interrupted run. Partial coverage returns `RUN_ERROR`. An interrupt counts only for the caller who owns it (its approver, or the endpoint that asked for it); a resume that names anyone else's answers as for an unknown id.
+6. While one of the caller's own interrupts is open, a `POST` without `resume` for that thread returns `409`. Interrupted runs are tracked per approver, so another member's run is not held back.
 7. **Retries are idempotent.** After a cut stream, each retry is a new `POST` with the same `threadId` and resume entry but a fresh, previously unused `runId`. It follows the same table, so a consumed decision replays the stored result. It never returns `RUN_ERROR` for an action that took effect, and it never causes a second execution.
 
 ## 9. Build order

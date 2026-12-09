@@ -1,7 +1,11 @@
 ---- MODULE AgUiApproval ----
 \* Sigil AG-UI projection (docs/superpowers/specs/2026-11-21-sigil-ag-ui-projection-design.md).
 \* The first state machine models one gated envelope and client. The second
-\* models multiple interrupts and clients resuming the same thread.
+\* models multiple interrupts and clients resuming the same thread. Clients
+\* 1..MaxClients-1 are the approver's (the human who owns the requesting
+\* endpoint); the last client is another room member or an agent (issue 372).
+\* Only the approver's clients get interrupt details and resume; the other
+\* client sees the action named and its run streams on to the result.
 \* The worker's envelope consumes the approval in the relay risk gate.
 \* The AG-UI client only observes and resumes; resume never consumes.
 \* Fixed = TRUE models the proposed relay: an identical envelope retry returns the
@@ -24,14 +28,20 @@ VARIABLES
   cut,        \* runs whose stream was cut before a terminal event
   outcome,    \* client belief: "none" | "success" | "interrupt" | "error" | "truncated"
   multiRequested, multiDecision, multiEffects, multiResumed, multiRunState,
-  multiResults, multiPartialRejected, multiPendingRejected
+  multiResults, multiPartialRejected, multiPendingRejected,
+  multiShown,      \* client -> interrupts whose details (args, id, approval URL) it got
+  multiHeld,       \* clients that saw the held action named, with no details
+  multiBystanderRefused  \* bystander clients whose resume was refused as unknown
 
 oldVars == <<run, phase, decision, consumes, toolRuns, workerRetries, workerRejected, resultShown, terminals, cut, outcome>>
-multiVars == <<multiRequested, multiDecision, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected>>
+multiVars == <<multiRequested, multiDecision, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected, multiShown, multiHeld, multiBystanderRefused>>
+viewVars == <<multiShown, multiHeld, multiBystanderRefused>>
 vars == <<oldVars, multiVars>>
 Runs == 1..MaxRuns
 Interrupts == 1..MaxInterrupts
 Clients == 1..MaxClients
+Approvers == 1..(MaxClients - 1)
+Bystanders == Clients \ Approvers
 worker == <<consumes, toolRuns, workerRetries, workerRejected>>
 
 Init ==
@@ -47,6 +57,9 @@ Init ==
   /\ multiResults = [c \in Clients |-> {}]
   /\ multiPartialRejected = {}
   /\ multiPendingRejected = {}
+  /\ multiShown = [c \in Clients |-> {}]
+  /\ multiHeld = {}
+  /\ multiBystanderRefused = {}
 
 Emit(r) == terminals' = [terminals EXCEPT ![r] = @ + 1]
 
@@ -165,63 +178,93 @@ MultiRequest ==
   /\ ~multiRequested
   /\ multiRequested' = TRUE
   /\ multiDecision' = [i \in Interrupts |-> "pending"]
-  /\ UNCHANGED <<multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected>>
+  /\ UNCHANGED <<multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected, viewVars>>
 
 MultiApprove(i) ==
   /\ multiRequested /\ i \in Interrupts /\ multiDecision[i] = "pending"
   /\ multiDecision' = [multiDecision EXCEPT ![i] = "approved"]
-  /\ UNCHANGED <<multiRequested, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected>>
+  /\ UNCHANGED <<multiRequested, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected, viewVars>>
 
 MultiCancel(i) ==
   /\ multiRequested /\ i \in Interrupts /\ multiDecision[i] \in {"pending", "approved"}
   /\ multiDecision' = [multiDecision EXCEPT ![i] = "cancelled"]
-  /\ UNCHANGED <<multiRequested, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected>>
+  /\ UNCHANGED <<multiRequested, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected, viewVars>>
 
 MultiExpire(i) ==
   /\ multiRequested /\ i \in Interrupts /\ multiDecision[i] \in {"pending", "approved"}
   /\ multiDecision' = [multiDecision EXCEPT ![i] = "expired"]
-  /\ UNCHANGED <<multiRequested, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected>>
+  /\ UNCHANGED <<multiRequested, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected, viewVars>>
 
 MultiConsume(i) ==
   /\ multiRequested /\ i \in Interrupts /\ multiDecision[i] = "approved"
   /\ multiDecision' = [multiDecision EXCEPT ![i] = "consumed"]
   /\ multiEffects' = [multiEffects EXCEPT ![i] = @ + 1]
-  /\ multiResults' = [c \in Clients |-> IF c \in multiResumed THEN multiResults[c] \cup {i} ELSE multiResults[c]]
-  /\ UNCHANGED <<multiRequested, multiResumed, multiRunState, multiPartialRejected, multiPendingRejected>>
+  /\ multiResults' = [c \in Clients |-> IF c \in multiResumed \/ (c \in multiHeld /\ multiRunState[c] = "streaming") THEN multiResults[c] \cup {i} ELSE multiResults[c]]
+  /\ UNCHANGED <<multiRequested, multiResumed, multiRunState, multiPartialRejected, multiPendingRejected, viewVars>>
 
 MultiPartialResume(c) ==
-  /\ multiRequested /\ c \in Clients /\ multiRunState[c] = "idle"
+  /\ multiRequested /\ c \in Approvers /\ multiRunState[c] = "idle"
   /\ multiPartialRejected' = multiPartialRejected \cup {c}
   /\ multiRunState' = [multiRunState EXCEPT ![c] = "error"]
-  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiResumed, multiResults, multiPendingRejected>>
+  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiResumed, multiResults, multiPendingRejected, viewVars>>
 
 MultiResumePending(c) ==
-  /\ multiRequested /\ c \in Clients /\ multiRunState[c] = "idle"
+  /\ multiRequested /\ c \in Approvers /\ multiRunState[c] = "idle"
   /\ \E i \in Interrupts : multiDecision[i] = "pending"
   /\ multiPendingRejected' = multiPendingRejected \cup {c}
-  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected>>
+  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, viewVars>>
 
 MultiResumeExpired(c) ==
-  /\ multiRequested /\ c \in Clients /\ multiRunState[c] = "idle"
+  /\ multiRequested /\ c \in Approvers /\ multiRunState[c] = "idle"
   /\ \A i \in Interrupts : multiDecision[i] # "pending"
   /\ \E i \in Interrupts : multiDecision[i] \in {"expired", "cancelled"}
   /\ multiResumed' = multiResumed \cup {c}
   /\ multiRunState' = [multiRunState EXCEPT ![c] = "error"]
   /\ multiResults' = [multiResults EXCEPT ![c] = @ \cup {i \in Interrupts : multiDecision[i] = "consumed"}]
-  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiPartialRejected, multiPendingRejected>>
+  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiPartialRejected, multiPendingRejected, viewVars>>
 
 MultiResumeReady(c) ==
-  /\ multiRequested /\ c \in Clients /\ multiRunState[c] = "idle"
+  /\ multiRequested /\ c \in Approvers /\ multiRunState[c] = "idle"
   /\ \A i \in Interrupts : multiDecision[i] \in {"approved", "consumed"}
   /\ multiResumed' = multiResumed \cup {c}
   /\ multiRunState' = [multiRunState EXCEPT ![c] = "waiting"]
   /\ multiResults' = [multiResults EXCEPT ![c] = @ \cup {i \in Interrupts : multiDecision[i] = "consumed"}]
-  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiPartialRejected, multiPendingRejected>>
+  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiPartialRejected, multiPendingRejected, viewVars>>
+
+\* The stream reaches an open interrupt. The approver's client gets its details
+\* and the run ends on the interrupt; any other client sees the action named
+\* and keeps streaming.
+MultiDeliver(c) ==
+  /\ multiRequested /\ c \in Clients /\ multiRunState[c] = "idle" /\ c \notin multiHeld
+  /\ \E i \in Interrupts : multiDecision[i] \in {"pending", "approved"}
+  /\ IF c \in Approvers
+       THEN /\ multiShown' = [multiShown EXCEPT ![c] = @ \cup {i \in Interrupts : multiDecision[i] \in {"pending", "approved"}}]
+            /\ UNCHANGED <<multiHeld, multiRunState, multiResults>>
+       ELSE /\ multiHeld' = multiHeld \cup {c}
+            /\ multiRunState' = [multiRunState EXCEPT ![c] = "streaming"]
+            /\ multiResults' = [multiResults EXCEPT ![c] = @ \cup {i \in Interrupts : multiDecision[i] = "consumed"}]
+            /\ UNCHANGED multiShown
+  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiResumed, multiPartialRejected, multiPendingRejected, multiBystanderRefused>>
+
+\* Another member, or an agent, resumes with the interrupt ids: they are not its
+\* own, so the relay answers as for unknown ids and nothing changes.
+MultiBystanderResume(c) ==
+  /\ multiRequested /\ c \in Bystanders
+  /\ multiBystanderRefused' = multiBystanderRefused \cup {c}
+  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiResumed, multiRunState, multiResults, multiPartialRejected, multiPendingRejected, multiShown, multiHeld>>
+
+\* The other client's run ends on the task's result once no approval is open.
+MultiBystanderFinishes(c) ==
+  /\ c \in multiHeld /\ multiRunState[c] = "streaming"
+  /\ \A i \in Interrupts : multiDecision[i] \in {"consumed", "cancelled", "expired"}
+  /\ multiRunState' = [multiRunState EXCEPT ![c] = "done"]
+  /\ UNCHANGED <<multiRequested, multiDecision, multiEffects, multiResumed, multiResults, multiPartialRejected, multiPendingRejected, multiShown, multiHeld, multiBystanderRefused>>
 
 MultiNext ==
   \/ MultiRequest
   \/ \E i \in Interrupts : MultiApprove(i) \/ MultiCancel(i) \/ MultiExpire(i) \/ MultiConsume(i)
   \/ \E c \in Clients : MultiPartialResume(c) \/ MultiResumePending(c) \/ MultiResumeExpired(c) \/ MultiResumeReady(c)
+      \/ MultiDeliver(c) \/ MultiBystanderResume(c) \/ MultiBystanderFinishes(c)
 
 Next == (OldNext /\ UNCHANGED multiVars) \/ (MultiNext /\ UNCHANGED oldVars)
 
@@ -244,4 +287,12 @@ MultiNoResumeWhilePending == \A c \in multiResumed : \A i \in Interrupts : multi
 MultiConsumedDecisionReplays == \A c \in multiResumed : \A i \in Interrupts : multiDecision[i] = "consumed" => i \in multiResults[c]
 MultiCancelPreventsEffect == \A i \in Interrupts : multiDecision[i] = "cancelled" => multiEffects[i] = 0
 MultiPartialCoverageRejected == \A c \in multiPartialRejected : multiRunState[c] = "error"
+\* Issue 372: interrupt details reach the approver's clients only.
+MultiDetailsOnlyToApprover == \A c \in Bystanders : multiShown[c] = {}
+\* Another member's run is never held back on someone else's approval.
+MultiBystanderNeverHeld == \A c \in Bystanders : multiRunState[c] \in {"idle", "streaming", "done"} /\ c \notin multiPendingRejected
+\* Another member cannot resume or cancel an approval that is not theirs.
+MultiBystanderCannotResume == multiResumed \subseteq Approvers
+\* A finished bystander run shows every action that ran.
+MultiBystanderSeesResults == \A c \in multiHeld : multiRunState[c] = "done" => {i \in Interrupts : multiDecision[i] = "consumed"} \subseteq multiResults[c]
 ====

@@ -462,7 +462,25 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         const challenges = repository.listApprovalChallengesForConversation
           ? await repository.listApprovalChallengesForConversation(threadId)
           : [];
-        const interruptedRun = agUiInterruptedRuns.get(threadId);
+        // Issue 372, using the #338 rule: only the human who would approve a held
+        // action (the owner of the endpoint that asked for it) gets its interrupt,
+        // arguments, challenge id, and approval URL. Every other member, and any
+        // agent, sees the action named and keeps streaming. Interrupted runs are
+        // therefore tracked per caller, not per thread.
+        const callerEntry = await lookupTrustedEntry(repository, registry, principal.endpoint_id);
+        const callerIsHuman = Boolean(principal.human_id) && callerEntry?.kind !== 'agent';
+        const ownerByEndpoint = new Map();
+        const callerApproves = async (challenge) => {
+          if (!callerIsHuman || !challenge?.endpointId) return false;
+          if (!ownerByEndpoint.has(challenge.endpointId)) ownerByEndpoint.set(challenge.endpointId, (await lookupTrustedEntry(repository, registry, challenge.endpointId))?.owner_id ?? null);
+          return ownerByEndpoint.get(challenge.endpointId) === principal.human_id;
+        };
+        const approvedByCaller = new Set();
+        for (const challenge of challenges) if (await callerApproves(challenge)) approvedByCaller.add(challenge.id);
+        // The caller's own interrupts: the ones it approves, or asked for itself.
+        const callerOwns = (challenge) => approvedByCaller.has(challenge.id) || principal.endpoint_id === challenge.endpointId;
+        const interruptKey = `${threadId}\u0000${callerIsHuman ? `human:${principal.human_id}` : `endpoint:${principal.endpoint_id}`}`;
+        const interruptedRun = agUiInterruptedRuns.get(interruptKey);
         let resolvedTaskId = taskId ?? interruptedRun?.taskId;
         let history;
         // The snapshot carries the newest AG_UI_HISTORY_LIMIT room messages, in order.
@@ -496,7 +514,10 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         };
         const resumeIds = resumeEntries?.map((entry) => entry.interruptId) ?? [];
         if (resumeEntries && !resolvedTaskId) {
-          const first = challengeById.get(resumeIds[0]);
+          // A challenge the caller does not own names no task, so a resume cannot
+          // tell an unknown id from someone else's.
+          const firstCandidate = challengeById.get(resumeIds[0]);
+          const first = firstCandidate && callerOwns(firstCandidate) ? firstCandidate : undefined;
           resolvedTaskId = first?.envelope?.body?.task_id;
           if (!resolvedTaskId && first) {
             const messageIds = new Set([first.envelope?.correlation_id, ...(first.envelope?.context_refs ?? [])].filter(Boolean));
@@ -524,9 +545,11 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
               return challenge && ['pending', 'approved'].includes(approvalState(challenge));
             });
             if (stillOpen) return failAgUi(409, 'INTERRUPT_PENDING', 'Resume every interrupt from the last interrupted run before starting another run');
-            agUiInterruptedRuns.delete(threadId);
+            agUiInterruptedRuns.delete(interruptKey);
           }
-          const open = challenges.filter((challenge) => ['pending', 'approved'].includes(approvalState(challenge)));
+          // Only the caller's own open interrupts hold a new run back; anyone else's
+          // run streams on and sees the held action named.
+          const open = challenges.filter((challenge) => approvedByCaller.has(challenge.id) && ['pending', 'approved'].includes(approvalState(challenge)));
           if (open.length) {
             const latest = open.at(-1);
             const latestTaskId = latest.envelope?.body?.task_id;
@@ -536,7 +559,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
               : challenge.envelope?.correlation_id === latest.envelope?.correlation_id
                 || (challenge.envelope?.context_refs ?? []).some((reference) => references.has(reference)));
             const openTaskId = latestTaskId ?? resolvedTaskId;
-            if (openTaskId) agUiInterruptedRuns.set(threadId, { taskId: openTaskId, challengeIds: lastRunChallenges.map((challenge) => challenge.id) });
+            if (openTaskId) agUiInterruptedRuns.set(interruptKey, { taskId: openTaskId, challengeIds: lastRunChallenges.map((challenge) => challenge.id) });
             return failAgUi(409, 'INTERRUPT_PENDING', 'Resume every open interrupt before starting another run');
           }
         }
@@ -567,8 +590,8 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
             resumeRun = { taskId: resolvedTaskId, challengeIds: [...resumeIds] };
             resumeChallenges = resumeIds.map((id) => challengeById.get(id)).filter(Boolean);
             const supplied = new Set(resumeIds);
-            const unknown = resumeChallenges.length !== resumeIds.length || resumeChallenges.some((challenge) => !challengeMatchesTask(challenge, task));
-            const uncovered = challenges.some((challenge) => challengeMatchesTask(challenge, task)
+            const unknown = resumeChallenges.length !== resumeIds.length || resumeChallenges.some((challenge) => !callerOwns(challenge) || !challengeMatchesTask(challenge, task));
+            const uncovered = challenges.some((challenge) => callerOwns(challenge) && challengeMatchesTask(challenge, task)
               && ['pending', 'approved'].includes(approvalState(challenge)) && !supplied.has(challenge.id));
             if (unknown || uncovered) resumeFailure = ['INTERRUPT_COVERAGE', 'Resume must cover every interrupt from the last interrupted run'];
           }
@@ -612,8 +635,8 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
           }
           // A coverage failure keeps whatever record there was, so a rebuilt run
           // that failed coverage is never remembered as the last interrupted run.
-          if (resumeFailure && resumeFailure[0] !== 'INTERRUPT_COVERAGE') agUiInterruptedRuns.delete(threadId);
-          else if (!resumeFailure) agUiInterruptedRuns.set(threadId, resumeRun);
+          if (resumeFailure && resumeFailure[0] !== 'INTERRUPT_COVERAGE') agUiInterruptedRuns.delete(interruptKey);
+          else if (!resumeFailure) agUiInterruptedRuns.set(interruptKey, resumeRun);
         }
         const runKey = `${threadId}\u0000${runId}`;
         if (agUiRunIds.has(runKey)) return failAgUi(409, 'RUN_ID_REUSED', 'runId has already been used for this thread');
@@ -634,7 +657,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         }
         const projectState = { threadId, runId, assigneeEndpointId: task.recipientEndpointId, relayConfig: { relayOrigin: agUiRelayOrigin }, terminal: false };
         const markTaskCompleted = () => {
-          const latest = agUiInterruptedRuns.get(threadId);
+          const latest = agUiInterruptedRuns.get(interruptKey);
           if (latest?.taskId === resolvedTaskId) latest.completed = true;
         };
         const writeEvents = (events) => { for (const event of events) response.write(formatAgUiSseEvent(event)); };
@@ -708,7 +731,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
                 const state = approvalState(challenge);
                 if (state === 'consumed') awaitingApproval.delete(challenge.id);
                 else if (state === 'expired' || state === 'cancelled') {
-                  if (agUiInterruptedRuns.get(threadId)?.challengeIds.includes(challenge.id)) agUiInterruptedRuns.delete(threadId);
+                  if (agUiInterruptedRuns.get(interruptKey)?.challengeIds.includes(challenge.id)) agUiInterruptedRuns.delete(interruptKey);
                   emitFact(state === 'expired'
                     ? { type: 'rejection', code: 'APPROVAL_EXPIRED', message: 'Approval challenge expired' }
                     : { type: 'rejection', code: 'APPROVAL_CANCELLED', message: 'Approval challenge was cancelled' });
@@ -717,10 +740,18 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
               }
               const openChallenges = projectState.terminal ? [] : currentChallenges
                 .filter((challenge) => !seenChallenges.has(challenge.id) && ['pending', 'approved'].includes(approvalState(challenge)) && challengeMatchesTask(challenge, task));
-              if (openChallenges.length) {
-                openChallenges.forEach((challenge) => seenChallenges.add(challenge.id));
-                agUiInterruptedRuns.set(threadId, { taskId: resolvedTaskId, challengeIds: openChallenges.map((challenge) => challenge.id) });
-                emitFact({ type: 'challenges.created', challenges: openChallenges.map((challenge) => ({ challenge, capability: challenge.capabilities?.[0] ?? challenge.envelope.capabilities?.[0] })) });
+              const ownOpen = [];
+              const heldOpen = [];
+              for (const challenge of openChallenges) {
+                seenChallenges.add(challenge.id);
+                if (await callerApproves(challenge)) ownOpen.push(challenge);
+                else heldOpen.push(challenge);
+              }
+              const named = (list) => list.map((challenge) => ({ challenge, capability: challenge.capabilities?.[0] ?? challenge.envelope.capabilities?.[0] }));
+              if (heldOpen.length) emitFact({ type: 'challenges.held', challenges: named(heldOpen) });
+              if (ownOpen.length) {
+                agUiInterruptedRuns.set(interruptKey, { taskId: resolvedTaskId, challengeIds: ownOpen.map((challenge) => challenge.id) });
+                emitFact({ type: 'challenges.created', challenges: named(ownOpen) });
               }
             }
             if (!projectState.terminal) {
