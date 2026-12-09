@@ -1,21 +1,22 @@
 # Expected TLC results
 
-Run with the statechart skill (TLC, one worker), `MaxRuns = 3`, `MaxInterrupts = 2`, and `MaxClients = 2`.
+Run with the statechart skill (TLC, one worker), `MaxRuns = 3`, `MaxInterrupts = 2`, and `MaxClients = 3`.
 
-The model includes two simultaneous interrupts and two clients resuming the same thread. It checks complete interrupt coverage, pending-resume refusal, expiry/cancel behavior, replay of consumed decisions, and at-most-once effects.
+The model includes two simultaneous interrupts, two of the approver's clients resuming the same thread, and one other client (another member or an agent). It checks complete interrupt coverage, pending-resume refusal, expiry/cancel behavior, replay of consumed decisions, at-most-once effects, and (issue 372) that interrupt details reach the approver's clients only while the other client's run streams on to the result.
 
 ## MC.cfg (Fixed = TRUE, proposed relay)
 
-184904 states generated, 38052 distinct states found. Every rule holds:
+11273304 states generated, 1963620 distinct states found. Every rule holds:
 NoEffectWithoutApproval, ConsumedAtMostOnce, EffectAtMostOnce, WorkerRetryNotRejected,
 OneTerminalPerRun, UncutRunsEndOnce, ErrorMeansNoEffect, SuccessShowsResult,
 TruncatedNeverSuccess, MultiEffectAtMostOnce, MultiNoEffectWithoutApproval,
 MultiNoResumeWhilePending, MultiConsumedDecisionReplays, MultiCancelPreventsEffect,
-MultiPartialCoverageRejected, NoDeadlock.
+MultiPartialCoverageRejected, MultiDetailsOnlyToApprover, MultiBystanderNeverHeld,
+MultiBystanderCannotResume, MultiBystanderSeesResults, NoDeadlock.
 
 ## MC_current.cfg (Fixed = FALSE, relay on main 2026-11-21)
 
-655 states generated, 260 distinct states found. Two existing counterexamples remain:
+1941 states generated, 704 distinct states found. Two existing counterexamples remain:
 
 - WorkerRetryNotRejected: start run, worker asks for approval, you approve,
   worker sends the gated envelope, worker resends the same envelope (403 APPROVAL_REQUIRED).
@@ -29,14 +30,14 @@ MultiPartialCoverageRejected, NoDeadlock.
   "MC_current.cfg": {
     "contains": "Error: Invariant WorkerRetryNotRejected is violated",
     "exit": "nonzero",
-    "generatedStates": 655,
-    "distinctStates": 260
+    "generatedStates": 1941,
+    "distinctStates": 704
   },
   "MC.cfg": {
     "contains": "Model checking completed. No error has been found",
     "exit": "zero",
-    "generatedStates": 184904,
-    "distinctStates": 38052
+    "generatedStates": 11273304,
+    "distinctStates": 1963620
   }
 }
 -->

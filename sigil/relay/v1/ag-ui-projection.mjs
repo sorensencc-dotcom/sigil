@@ -55,6 +55,21 @@ function projectEvents(fact, { threadId, runId, assigneeEndpointId, relayConfig 
       if (interrupts.length) events.push({ type: 'RUN_FINISHED', threadId, runId, outcome: { type: 'interrupt', interrupts } });
       return events;
     }
+    case 'challenges.held': {
+      // An approval the caller cannot give (issue 372): name the action and no
+      // more. No arguments, no challenge id, no approval URL, and no interrupt,
+      // so the run keeps streaming until the task's result.
+      const events = [];
+      for (const { challenge, capability } of fact.challenges) {
+        const toolCallId = challenge.envelope?.message_id;
+        if (!toolCallId) continue;
+        events.push(
+          { type: 'TOOL_CALL_START', toolCallId, toolCallName: capability },
+          { type: 'TOOL_CALL_END', toolCallId },
+        );
+      }
+      return events;
+    }
     case 'gated-envelope.accepted': {
       const { messageId, toolCallId, content } = fact;
       return [{ type: 'TOOL_CALL_RESULT', messageId, toolCallId, content }];

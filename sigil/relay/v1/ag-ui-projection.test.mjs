@@ -252,3 +252,16 @@ test('multiple challenges from one interrupted run share one interrupt terminal 
   assert.deepEqual(terminal[0].outcome.interrupts.map((interrupt) => interrupt.id), ['challenge-1', 'challenge-2']);
   assert.deepEqual(result.events.filter((event) => event.type === 'TOOL_CALL_START').map((event) => event.toolCallId), ['tool-1', 'tool-2']);
 });
+
+test('a held challenge names the action only, with no arguments, interrupt, or terminal event (#372)', () => {
+  const projected = projectRelayFact({ type: 'challenges.held', challenges: [{ challenge: challengeCreated.challenge, capability: 'deploy' }] }, run);
+  assert.deepEqual(projected.events.map(({ type, toolCallId, toolCallName }) => [type, toolCallId, toolCallName]), [
+    ['TOOL_CALL_START', 'tool-1', 'deploy'],
+    ['TOOL_CALL_END', 'tool-1', undefined],
+  ]);
+  const text = JSON.stringify(projected.events);
+  assert.equal(text.includes('challenge-1'), false);
+  assert.equal(text.includes('staging'), false);
+  assert.equal(text.includes(actionHash), false);
+  assert.equal(projected.state.terminal, false);
+});

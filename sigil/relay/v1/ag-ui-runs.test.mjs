@@ -18,6 +18,13 @@ function makeServer(overrides = {}) {
     async listRoomMessages(_room, afterSeq) { return history.filter((row) => BigInt(row.room_seq) > BigInt(afterSeq)); },
     async listRoomMessagesBefore(_room, beforeSeq, limit) { return history.filter((row) => beforeSeq == null || BigInt(row.room_seq) < BigInt(beforeSeq)).slice(-limit); },
     async lookupTaskResult() { return null; },
+    // human_1 owns the worker that asks for approvals, so by default the caller
+    // (ep_human, signed in as human_1) is the approver (issue 372).
+    async lookupTrustedEndpoint(endpointId) {
+      if (endpointId === 'ep_worker') return { endpoint_id: 'ep_worker', owner_id: 'human_1', kind: 'agent' };
+      if (endpointId === 'ep_human') return { endpoint_id: 'ep_human', owner_id: 'human_1', kind: 'human' };
+      return null;
+    },
     ...(overrides.repository ?? {}),
   };
   const server = createRelayServer({
@@ -122,7 +129,7 @@ test('AG-UI runs stream a snapshot and exactly one terminal event for a complete
 
 test('AG-UI runs project a bound approval challenge into one interrupt terminal event', async (t) => {
   const challenge = {
-    id: 'challenge_1', actionHash: 'a'.repeat(64), expiresAt: challengeExpiresAt, capabilities: ['filesystem/write'], status: 'pending', decisionStatus: null,
+    id: 'challenge_1', endpointId: 'ep_worker', actionHash: 'a'.repeat(64), expiresAt: challengeExpiresAt, capabilities: ['filesystem/write'], status: 'pending', decisionStatus: null,
     envelope: { message_id: 'msg_action', conversation_id: threadId, context_refs: ['msg_task'], capabilities: ['filesystem/write'], body: { path: '/tmp/a' } },
   };
   let challengeReads = 0;
@@ -309,7 +316,9 @@ test('AG-UI cancellation is refused for a member who does not own the approval',
   const cancelEntry = (runId) => ({ threadId, runId, protocolVersion: '1.0', resume: [{ interruptId: challenge.id, status: 'cancelled' }] });
 
   // Another human in the room, and an agent endpoint with no human behind the
-  // request, are both refused, and the approval stays pending.
+  // request, are both refused, and the approval stays pending. Neither owns the
+  // approval, so its id answers exactly as an unknown id would (issue 372): the
+  // refusal does not confirm that the approval exists.
   for (const principal of [
     { endpoint_id: 'ep_other', owner_id: 'human_2', human_id: 'human_2' },
     { endpoint_id: 'ep_other_agent', owner_id: 'human_1' },
@@ -318,8 +327,14 @@ test('AG-UI cancellation is refused for a member who does not own the approval',
     const port = await listen(server);
     t.after(() => { server.closeAllConnections(); server.close(); });
     const response = await post(port, cancelEntry(`run_${principal.endpoint_id}`));
-    assert.equal(response.status, 403);
-    assert.equal(JSON.parse(response.text).code, 'APPROVAL_CANCEL_FORBIDDEN');
+    const unknown = await post(port, { threadId, runId: `run_unknown_${principal.endpoint_id}`, protocolVersion: '1.0', resume: [{ interruptId: 'challenge_missing', status: 'cancelled' }] });
+    assert.equal(response.status, 400);
+    assert.equal(JSON.parse(response.text).code, 'INVALID_RUN_INPUT');
+    assert.deepEqual([response.status, JSON.parse(response.text).code, JSON.parse(response.text).message], [unknown.status, JSON.parse(unknown.text).code, JSON.parse(unknown.text).message]);
+    // Naming the task does not help: the approval is still not theirs to cancel.
+    const withTask = await post(port, { ...cancelEntry(`run_task_${principal.endpoint_id}`), forwardedProps: { sigil: { task_id: taskId } } });
+    assert.equal(withTask.status, 200);
+    assert.deepEqual(terminalOf(parseEvents(withTask.text)), [['RUN_ERROR', 'INTERRUPT_COVERAGE']]);
   }
   assert.deepEqual(cancelled, []);
   assert.equal(challenge.status, 'pending');
@@ -505,4 +520,116 @@ test('AG-UI runs answer 503 when the task.result lookup fails, and the same runI
   const retried = await post(port, input({ runId: 'run_retry' }));
   assert.equal(retried.status, 200);
   assert.deepEqual(terminalOf(parseEvents(retried.text)), [['RUN_FINISHED', 'success']]);
+});
+
+// Issue 372: a held action's details go only to the human who would approve it.
+// human_1 owns ep_worker, which asks for the approval below.
+function heldActionRoom() {
+  const challenge = {
+    id: 'challenge_held', endpointId: 'ep_worker', actionHash: 'b'.repeat(64), expiresAt: challengeExpiresAt,
+    capabilities: ['filesystem/write'], status: 'pending', decisionStatus: null,
+    envelope: { message_id: 'msg_held', conversation_id: threadId, context_refs: ['msg_task'], capabilities: ['filesystem/write'], body: { task_id: taskId, path: '/srv/secret-plan.txt' } },
+  };
+  const actionRow = { room_seq: '2', stream_seq: '12', envelope: { message_id: 'msg_held', conversation_id: threadId, message_type: 'room.message', sender: { endpoint_id: 'ep_worker' }, body: { text: 'wrote it' }, signature: { value: 'signed-held' } } };
+  let polls = 0;
+  const repository = {
+    async listApprovalChallengesForConversation() { return [challenge]; },
+    async listRoomMessagesBefore() { return [taskMessage]; },
+    // The first poll sees the action held; on the next the worker's envelope is
+    // accepted and the task finishes.
+    async listRoomMessages(_room, afterSeq) {
+      polls += 1;
+      if (polls < 2) return [];
+      Object.assign(challenge, { status: 'consumed', decisionStatus: 'consumed' });
+      return [actionRow, { ...resultMessage, room_seq: '3' }].filter((row) => BigInt(row.room_seq) > BigInt(afterSeq));
+    },
+    async getApprovalChallengeForMessage(_room, messageId) { return messageId === 'msg_held' ? challenge : null; },
+    async lookupTrustedEndpoint(endpointId) {
+      if (endpointId === 'ep_worker') return { endpoint_id: 'ep_worker', owner_id: 'human_1', kind: 'agent' };
+      if (endpointId === 'ep_bot') return { endpoint_id: 'ep_bot', owner_id: 'human_1', kind: 'agent' };
+      if (endpointId === 'ep_other') return { endpoint_id: 'ep_other', owner_id: 'human_2', kind: 'human' };
+      if (endpointId === 'ep_human') return { endpoint_id: 'ep_human', owner_id: 'human_1', kind: 'human' };
+      return null;
+    },
+  };
+  return { challenge, repository };
+}
+
+test('AG-UI gives a held action to its approver only; other members and agents keep streaming to the result (#372)', async (t) => {
+  for (const principal of [
+    { endpoint_id: 'ep_other', owner_id: 'human_2', human_id: 'human_2' },
+    // An agent of the approver's own is still not the approver.
+    { endpoint_id: 'ep_bot', owner_id: 'human_1', human_id: 'human_1' },
+    { endpoint_id: 'ep_bot', owner_id: 'human_1' },
+  ]) {
+    const { repository } = heldActionRoom();
+    const server = makeServer({ repository, authenticate: async () => principal });
+    const port = await listen(server);
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    // An open approval that is not theirs does not hold their run back.
+    const response = await post(port, input({ runId: `run_${principal.endpoint_id}_${principal.human_id ?? 'agent'}` }));
+    assert.equal(response.status, 200, `${principal.endpoint_id} starts a run`);
+    const events = parseEvents(response.text);
+    assert.deepEqual(events.filter((event) => event.toolCallId === 'msg_held').map(({ type, toolCallName }) => [type, toolCallName]), [
+      ['TOOL_CALL_START', 'filesystem/write'],
+      ['TOOL_CALL_END', undefined],
+      ['TOOL_CALL_RESULT', undefined],
+    ]);
+    assert.equal(events.some((event) => event.type === 'TOOL_CALL_ARGS'), false);
+    for (const secret of ['challenge_held', '/approve', 'secret-plan', 'b'.repeat(64)]) {
+      assert.equal(response.text.includes(secret), false, `${principal.endpoint_id} never sees ${secret}`);
+    }
+    assert.deepEqual(terminalOf(events), [['RUN_FINISHED', 'success']]);
+    // Resuming with the approval's real id answers as an unknown id would.
+    const resumed = await post(port, { threadId, runId: `resume_${principal.endpoint_id}_${principal.human_id ?? 'agent'}`, protocolVersion: '1.0', resume: [{ interruptId: 'challenge_held', status: 'resolved' }] });
+    assert.equal(resumed.status, 400);
+    assert.equal(JSON.parse(resumed.text).code, 'INVALID_RUN_INPUT');
+  }
+});
+
+test('AG-UI tracks interrupted runs per approver: the approver is held back, another member is not (#372)', async (t) => {
+  const { challenge, repository } = heldActionRoom();
+  let challengeReads = 0;
+  let caller = { endpoint_id: 'ep_human', owner_id: 'human_1', human_id: 'human_1' };
+  const server = makeServer({ repository: {
+    ...repository,
+    async listApprovalChallengesForConversation() { challengeReads += 1; return challengeReads === 1 ? [] : [challenge]; },
+    async listRoomMessages() { return []; },
+  }, authenticate: async () => caller });
+  const port = await listen(server);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+
+  const first = await post(port, input());
+  const interrupt = parseEvents(first.text).find((event) => event.type === 'RUN_FINISHED').outcome.interrupts[0];
+  assert.equal(interrupt.id, 'challenge_held');
+  assert.match(interrupt.metadata.sigil.approval_url, /challenge=challenge_held/);
+  assert.ok(first.text.includes('secret-plan'), 'the approver sees the arguments');
+
+  const blocked = await post(port, input({ runId: 'run_approver_again' }));
+  assert.equal(blocked.status, 409);
+  assert.equal(JSON.parse(blocked.text).code, 'INTERRUPT_PENDING');
+
+  // Another member's run on the same thread is not held back by the approver's interrupt.
+  caller = { endpoint_id: 'ep_other', owner_id: 'human_2', human_id: 'human_2' };
+  let bystanderStream = '';
+  await new Promise((resolve, reject) => {
+    const request = http.request({ port, method: 'POST', path: '/v1/ag-ui/runs', headers: { 'content-type': 'application/json', authorization: 'Bearer test' } }, (response) => {
+      assert.equal(response.statusCode, 200);
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => {
+        bystanderStream += chunk;
+        if (bystanderStream.includes('TOOL_CALL_END')) { request.destroy(); resolve(); }
+      });
+      response.on('error', () => resolve());
+    });
+    request.on('error', () => resolve());
+    request.end(JSON.stringify(input({ runId: 'run_bystander' })));
+    setTimeout(() => reject(new Error('bystander stream did not name the held action')), 3000).unref();
+  });
+  assert.equal(bystanderStream.includes('challenge_held'), false);
+  assert.equal(bystanderStream.includes('RUN_FINISHED'), false);
+
+  // The approver is still held back by their own open interrupt.
+  caller = { endpoint_id: 'ep_human', owner_id: 'human_1', human_id: 'human_1' };
+  assert.equal((await post(port, input({ runId: 'run_approver_third' }))).status, 409);
 });
