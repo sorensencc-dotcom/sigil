@@ -17,6 +17,7 @@ function makeServer(overrides = {}) {
     async lookupTaskRequest() { return { message_id: 'msg_task', recipientEndpointId: 'ep_worker' }; },
     async listRoomMessages(_room, afterSeq) { return history.filter((row) => BigInt(row.room_seq) > BigInt(afterSeq)); },
     async listRoomMessagesBefore(_room, beforeSeq, limit) { return history.filter((row) => beforeSeq == null || BigInt(row.room_seq) < BigInt(beforeSeq)).slice(-limit); },
+    async lookupTaskResult() { return null; },
     ...(overrides.repository ?? {}),
   };
   const server = createRelayServer({
@@ -465,4 +466,43 @@ test('AG-UI resume after a restart finds a task.request older than the history w
   const response = await post(port, { threadId, runId: 'run_resume_old', protocolVersion: '1.0', resume: [{ interruptId: challenge.id, status: 'cancelled' }] });
   assert.equal(response.status, 200);
   assert.deepEqual(terminalOf(parseEvents(response.text)), [['RUN_ERROR', 'APPROVAL_CANCELLED']]);
+});
+
+test('AG-UI runs still serve a repository without the newest-window reads, from the first 500 messages (#373)', async (t) => {
+  const history = busyRoom(600);
+  const server = makeServer({ history, repository: {
+    listRoomMessagesBefore: undefined,
+    lookupTaskResult: undefined,
+    async listRoomMessages(_room, afterSeq, limit) { return history.filter((row) => BigInt(row.room_seq) > BigInt(afterSeq)).slice(0, limit); },
+  } });
+  const port = await listen(server);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  history.push({ ...resultMessage, room_seq: '602' });
+  const response = await post(port, input());
+  assert.equal(response.status, 200);
+  const events = parseEvents(response.text);
+  const snapshot = events.find((event) => event.type === 'MESSAGES_SNAPSHOT');
+  assert.equal(snapshot.messages.length, 500);
+  assert.equal(snapshot.messages[0].id, 'msg_task');
+  // The poll streams the rest in order and still ends on the task.result.
+  assert.deepEqual(terminalOf(events), [['RUN_FINISHED', 'success']]);
+});
+
+test('AG-UI runs answer 503 when the task.result lookup fails, and the same runId can retry (#373)', async (t) => {
+  const history = busyRoom(600, [taskMessage, resultMessage]);
+  let failures = 1;
+  const server = makeServer({ history, options: { logger: { warn() {}, error() {} } }, repository: {
+    async lookupTaskResult() {
+      if (failures-- > 0) throw new Error('database unavailable');
+      return { message_id: 'msg_result', room_seq: '2' };
+    },
+  } });
+  const port = await listen(server);
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const failed = await post(port, input({ runId: 'run_retry' }));
+  assert.equal(failed.status, 503);
+  assert.equal(JSON.parse(failed.text).code, 'AG_UI_UNAVAILABLE');
+  const retried = await post(port, input({ runId: 'run_retry' }));
+  assert.equal(retried.status, 200);
+  assert.deepEqual(terminalOf(parseEvents(retried.text)), [['RUN_FINISHED', 'success']]);
 });

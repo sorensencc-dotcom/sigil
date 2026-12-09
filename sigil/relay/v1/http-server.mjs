@@ -455,7 +455,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       const declaredMajor = typeof declaredVersion === 'string' ? /^(\d+)(?:\.\d+)*(?:[-+].*)?$/.exec(declaredVersion)?.[1] : undefined;
       if (declaredMajor !== undefined && Number(declaredMajor) !== 1) return failAgUi(400, 'UNSUPPORTED_PROTOCOL_VERSION', 'Supported protocol major version is 1.');
       if (!authenticateRequest) return failAgUi(401, 'UNAUTHENTICATED', 'Authentication required');
-      if (!repository?.isConversationMember || !repository?.lookupTaskRequest || !repository?.listRoomMessages || !repository?.listRoomMessagesBefore) return failAgUi(503, 'AG_UI_UNAVAILABLE', 'AG-UI task history is unavailable');
+      if (!repository?.isConversationMember || !repository?.lookupTaskRequest || !repository?.listRoomMessages) return failAgUi(503, 'AG_UI_UNAVAILABLE', 'AG-UI task history is unavailable');
       try {
         if (!await repository.isConversationMember(principal.endpoint_id, threadId)) return failAgUi(403, 'FOREIGN_CONVERSATION', 'Caller is not a member of this conversation');
         if (declaredVersion !== undefined && declaredMajor === undefined) logger?.warn?.('AG-UI run declared a protocolVersion the relay cannot read; serving it as 1.x', { requestId, threadId });
@@ -466,7 +466,13 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         let resolvedTaskId = taskId ?? interruptedRun?.taskId;
         let history;
         // The snapshot carries the newest AG_UI_HISTORY_LIMIT room messages, in order.
-        const readHistory = async () => (history ??= await repository.listRoomMessagesBefore(threadId, null, AG_UI_HISTORY_LIMIT));
+        // That needs both newest-window reads; a repository without them keeps the
+        // earlier behavior, the first AG_UI_HISTORY_LIMIT messages, whose poll then
+        // streams any later task.result in order.
+        const newestWindow = typeof repository.listRoomMessagesBefore === 'function' && typeof repository.lookupTaskResult === 'function';
+        const readHistory = async () => (history ??= newestWindow
+          ? await repository.listRoomMessagesBefore(threadId, null, AG_UI_HISTORY_LIMIT)
+          : await repository.listRoomMessages(threadId, 0n, AG_UI_HISTORY_LIMIT));
         const challengeById = new Map(challenges.map((challenge) => [challenge.id, challenge]));
         // Read the clock on every call: the stream below polls for minutes, and a
         // time captured when the request arrived would never see an approval expire.
@@ -612,8 +618,20 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         const runKey = `${threadId}\u0000${runId}`;
         if (agUiRunIds.has(runKey)) return failAgUi(409, 'RUN_ID_REUSED', 'runId has already been used for this thread');
         agUiRunIds.set(runKey, true);
-        history = await readHistory();
-        let lastRoomSeq = history.reduce((latest, row) => (row.room_seq != null && BigInt(row.room_seq) > latest ? BigInt(row.room_seq) : latest), 0n);
+        // Read everything the snapshot needs before the stream starts. A failed
+        // read releases the runId, so the client can retry the same run after the 503.
+        let lastRoomSeq;
+        let olderResult;
+        try {
+          history = await readHistory();
+          lastRoomSeq = history.reduce((latest, row) => (row.room_seq != null && BigInt(row.room_seq) > latest ? BigInt(row.room_seq) : latest), 0n);
+          // A task.result older than the history window still ends the run. One
+          // newer than the window is left to the poll below, which streams it in order.
+          olderResult = newestWindow && history.length >= AG_UI_HISTORY_LIMIT ? await repository.lookupTaskResult(resolvedTaskId, threadId) : null;
+        } catch (error) {
+          agUiRunIds.delete(runKey);
+          throw error;
+        }
         const projectState = { threadId, runId, assigneeEndpointId: task.recipientEndpointId, relayConfig: { relayOrigin: agUiRelayOrigin }, terminal: false };
         const markTaskCompleted = () => {
           const latest = agUiInterruptedRuns.get(threadId);
@@ -655,9 +673,6 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
             if (row) emitAcceptedEnvelope(row);
           }
         }
-        // A task.result older than the history window still ends the run. One
-        // newer than the window is left to the poll below, which streams it in order.
-        const olderResult = history.length >= AG_UI_HISTORY_LIMIT ? await repository.lookupTaskResult?.(resolvedTaskId, threadId) : null;
         const taskResultSeen = history.some(({ envelope }) => envelope.message_type === 'task.result' && envelope.body?.task_id === resolvedTaskId)
           || (olderResult?.room_seq != null && BigInt(olderResult.room_seq) <= lastRoomSeq);
         if (taskResultSeen) {

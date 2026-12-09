@@ -32,9 +32,15 @@ test('the newest room history page skips envelopes without a room sequence and k
 
 test('lookupTaskResult finds an accepted, room-sequenced task.result for the task (#373)', async () => {
   let call;
-  const pool = { async query(text, values) { call = { text, values }; return { rows: [{ message_id: 'msg_result', room_seq: '2' }] }; } };
+  // The stub answers only a query that keeps the result in the caller's room,
+  // so a result from another room can never end the run.
+  const pool = { async query(text, values) {
+    call = { text, values };
+    return { rows: /conversation_id = \$1/.test(text) && values[0] === 'room_1' ? [{ message_id: 'msg_result', room_seq: '2' }] : [] };
+  } };
   const repository = new PostgresRepository({ pool });
   assert.deepEqual(await repository.lookupTaskResult('task_1', 'room_1'), { message_id: 'msg_result', room_seq: '2' });
+  assert.match(call.text, /conversation_id = \$1/);
   assert.match(call.text, /message_type = 'task\.result'/);
   assert.match(call.text, /body->>'task_id' = \$2/);
   assert.match(call.text, /envelope_status = 'accepted'/);
