@@ -97,7 +97,7 @@ C:\Users\soren\.claude\skills\statechart\scripts\statechart.ps1 verify/ag-ui-app
 | `task.result` accepted | `RUN_FINISHED {outcome: {type: "success"}}` |
 | Rejection | `RUN_ERROR {message, code}` |
 
-**Who gets the interrupt (amended 2026-12-09, Chris, #372).** The approver is the human who owns the endpoint that asked for the approval, as on the room routes (#338). A caller is that approver only when it is signed in as that human and its endpoint is not an agent. Only the approver gets `TOOL_CALL_ARGS` and the interrupt. Anyone else sees the action named and their run streams on to `TOOL_CALL_RESULT` and the task's end, so the arguments, challenge id and approval URL never reach them.
+**Who gets the interrupt (amended 2026-12-09, Chris, #372).** The approver is the human who owns the endpoint that asked for the approval, as on the room routes (#338). A caller is that approver only when it is signed in as that human and its endpoint is not an agent. Only the approver gets `TOOL_CALL_ARGS` and the interrupt. Anyone else sees the action named and their run streams on to `TOOL_CALL_RESULT` and the task's end, so the arguments, challenge id and approval URL never reach them while the action is held. Once the action is approved and the worker's envelope is accepted, it is an ordinary room message that every member can read, so their `TOOL_CALL_RESULT` carries its body as the room history does (Chris, PR 382 review, 2026-12-09).
 
 Every run ends with exactly one `RUN_FINISHED` or `RUN_ERROR`. A stream that ends without one is a truncated run, and the client must not treat it as success.
 

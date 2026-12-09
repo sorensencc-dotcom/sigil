@@ -530,7 +530,9 @@ function heldActionRoom() {
     capabilities: ['filesystem/write'], status: 'pending', decisionStatus: null,
     envelope: { message_id: 'msg_held', conversation_id: threadId, context_refs: ['msg_task'], capabilities: ['filesystem/write'], body: { task_id: taskId, path: '/srv/secret-plan.txt' } },
   };
-  const actionRow = { room_seq: '2', stream_seq: '12', envelope: { message_id: 'msg_held', conversation_id: threadId, message_type: 'room.message', sender: { endpoint_id: 'ep_worker' }, body: { text: 'wrote it' }, signature: { value: 'signed-held' } } };
+  // Once approved, the worker's retry is the same envelope, so the accepted row
+  // carries the same body that was held.
+  const actionRow = { room_seq: '2', stream_seq: '12', envelope: { message_id: 'msg_held', conversation_id: threadId, message_type: 'room.message', sender: { endpoint_id: 'ep_worker' }, body: challenge.envelope.body, signature: { value: 'signed-held' } } };
   let polls = 0;
   const repository = {
     async listApprovalChallengesForConversation() { return [challenge]; },
@@ -576,14 +578,23 @@ test('AG-UI gives a held action to its approver only; other members and agents k
       ['TOOL_CALL_RESULT', undefined],
     ]);
     assert.equal(events.some((event) => event.type === 'TOOL_CALL_ARGS'), false);
-    for (const secret of ['challenge_held', '/approve', 'secret-plan', 'b'.repeat(64)]) {
+    for (const secret of ['challenge_held', '/approve', 'b'.repeat(64)]) {
       assert.equal(response.text.includes(secret), false, `${principal.endpoint_id} never sees ${secret}`);
     }
+    // While the action is held, its arguments stay with the approver. Once it is
+    // approved and accepted it is an ordinary room message, which every member can
+    // read, so the result shows its body (Chris, PR 382 review, 2026-12-09).
+    const resultIndex = events.findIndex((event) => event.type === 'TOOL_CALL_RESULT');
+    assert.equal(JSON.stringify(events.slice(0, resultIndex)).includes('secret-plan'), false, `${principal.endpoint_id} sees no arguments while the action is held`);
+    assert.ok(events[resultIndex].content.includes('secret-plan'), 'the accepted envelope reads as it does in the room');
     assert.deepEqual(terminalOf(events), [['RUN_FINISHED', 'success']]);
-    // Resuming with the approval's real id answers as an unknown id would.
-    const resumed = await post(port, { threadId, runId: `resume_${principal.endpoint_id}_${principal.human_id ?? 'agent'}`, protocolVersion: '1.0', resume: [{ interruptId: 'challenge_held', status: 'resolved' }] });
+    // Resuming with the approval's real id answers exactly as an unknown id would.
+    const resumeWith = (interruptId, suffix) => post(port, { threadId, runId: `resume_${suffix}_${principal.endpoint_id}_${principal.human_id ?? 'agent'}`, protocolVersion: '1.0', resume: [{ interruptId, status: 'resolved' }] });
+    const resumed = await resumeWith('challenge_held', 'real');
+    const unknown = await resumeWith('challenge_missing', 'unknown');
     assert.equal(resumed.status, 400);
     assert.equal(JSON.parse(resumed.text).code, 'INVALID_RUN_INPUT');
+    assert.deepEqual([resumed.status, JSON.parse(resumed.text)], [unknown.status, JSON.parse(unknown.text)], `${principal.endpoint_id} cannot tell a real approval id from an unknown one`);
   }
 });
 
