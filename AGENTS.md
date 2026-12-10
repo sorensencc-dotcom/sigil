@@ -178,3 +178,5 @@ Default Matt Pocock vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`,
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` + `docs/adr/` when present. See `docs/agents/domain.md`.
+
+Federation architecture lives in `docs/superpowers/specs/`, one design per sub-project: `2026-08-24-sigil-federated-addressing.md` (#1), `2026-08-25-sigil-inter-relay-trust-discovery.md` (#2) and `2026-08-30-sigil-inter-relay-routing-design.md` (#3), with later fixes in `2026-09-06-sigil-federation-directory-security-design.md`. The code on `main` wins where a design disagrees.
