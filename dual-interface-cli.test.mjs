@@ -85,7 +85,7 @@ test('sigil template room.message emits valid room envelope', () => {
 });
 
 test('sigil doctor --json outputs parseable diagnostic report', () => {
-  const result = run(['doctor', '--json']);
+  const result = run(['doctor', '--json', '--config', 'non_existent_config.json', '--service-config', '']);
   assert.equal(result.status, 0);
   const report = JSON.parse(result.stdout);
   assert.equal(report.pass, true);

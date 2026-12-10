@@ -293,6 +293,9 @@ export function createStreamServer({ server, authenticate, tokenHashes, ticketSt
         return info && ((endpointId && info.endpointId === endpointId) || (humanId && info.ownerId === humanId));
       }));
     },
+    async revalidateAll() {
+      await recheck(allSockets());
+    },
     close() {
       if (livenessTimer) clearInterval(livenessTimer);
       return Promise.all([wss, publicWss].filter(Boolean).map((ws) => new Promise((resolve) => ws.close(resolve))));

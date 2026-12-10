@@ -495,8 +495,12 @@ async function cmdRelayUp(argv) {
     adminListener = await startAdminListener({
       pool,
       onMessage: createAdminMessageHandler({ auth: bearerAuth, stream, repository, logger: relayLogger }),
-      // Notifications sent while the listener was down are lost, so drop every cached entry.
-      onReconnect: () => bearerAuth.clearAll(),
+      // Notifications sent while the listener was down are lost, so drop every cached entry
+      // and revalidate all open sockets.
+      onReconnect: async () => {
+        bearerAuth.clearAll();
+        await stream?.revalidateAll?.();
+      },
       logger: relayLogger,
     });
   }

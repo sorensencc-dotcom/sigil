@@ -300,3 +300,16 @@ test('the periodic liveness pass closes a socket whose snapshot turns bad', asyn
   assert.equal(b.readyState, WebSocket.OPEN);
   await rig.done(b);
 });
+
+test('revalidateAll closes failing sockets across endpoints and keeps live sockets open', async () => {
+  const rig = await livenessRig();
+  const a = await rig.connect('ep_a');
+  const b = await rig.connect('ep_b');
+  await rig.settle();
+  rig.snapshots.set('ep_a', { endpoint_status: 'revoked', has_active_key: true, human_status: 'active' });
+  const aClosed = rig.closed(a);
+  await rig.stream.revalidateAll();
+  assert.deepEqual(await aClosed, { code: 1008, reason: 'unauthorized' });
+  assert.equal(b.readyState, WebSocket.OPEN);
+  await rig.done(b);
+});

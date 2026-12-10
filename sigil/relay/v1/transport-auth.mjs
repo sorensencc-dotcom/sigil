@@ -56,8 +56,11 @@ export function createBearerAuthenticator(tokenHashes, registry, { repository = 
   // endpoint_id -> { principal, ownerId, expiresAt }; principal null is cached too.
   const cache = new Map();
   // Bumped by every clear, so a read that started before a clear is neither
-  // served nor cached: it may have seen the pre-revocation row.
-  let generation = 0;
+  // served nor cached: it may have seen the pre-revocation row. Endpoint-only
+  // clears bump only that endpoint's generation so unrelated endpoints don't retry.
+  let globalGeneration = 0;
+  const endpointGenerations = new Map();
+  const generationFor = (endpointId) => globalGeneration + (endpointGenerations.get(endpointId) ?? 0);
   const MAX_ATTEMPTS = 3;
   const authenticate = async (request) => {
     if (!isAvailable()) return null;
@@ -69,11 +72,15 @@ export function createBearerAuthenticator(tokenHashes, registry, { repository = 
     const hit = cache.get(endpointId);
     if (hit && hit.expiresAt > now()) return hit.principal;
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-      const started = generation;
+      const started = generationFor(endpointId);
       let snapshot;
-      try { snapshot = await repository.livenessSnapshot({ endpointId }); } catch { return null; }
+      try {
+        snapshot = await repository.livenessSnapshot({ endpointId });
+      } catch {
+        return null;
+      }
       if (hashes.get(tokenDigest) !== endpointId) return null;
-      if (started !== generation) continue;
+      if (started !== generationFor(endpointId)) continue;
       const principal = isSocketLive(snapshot) ? principalFor(endpointId, snapshot.owner_id, snapshot.kind) : null;
       cache.set(endpointId, { principal, ownerId: snapshot?.owner_id ?? null, expiresAt: now() + ttlMs });
       return principal;
@@ -81,12 +88,14 @@ export function createBearerAuthenticator(tokenHashes, registry, { repository = 
     return null;
   };
   authenticate.clear = ({ humanId, endpointId } = {}) => {
-    generation += 1;
+    if (humanId || !endpointId) globalGeneration += 1;
+    else endpointGenerations.set(endpointId, (endpointGenerations.get(endpointId) ?? 0) + 1);
     if (endpointId) cache.delete(endpointId);
     if (humanId) for (const [id, entry] of cache) if (entry.ownerId === humanId) cache.delete(id);
   };
   authenticate.clearAll = () => {
-    generation += 1;
+    globalGeneration += 1;
+    endpointGenerations.clear();
     cache.clear();
   };
   return authenticate;
