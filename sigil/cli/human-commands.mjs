@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { loadWrapKey } from '../relay/v1/key-wrap.mjs';
 import { provisionHumanTx, addHumanToRoomsTx } from '../relay/v1/provision-human.mjs';
@@ -120,7 +121,9 @@ const SUSPEND_USAGE = 'usage: sigil human suspend|unsuspend <human_id> [--identi
 function optionalActorHumanId(values) {
   const config = loadConfigFile(values.config ?? DEFAULT_CLI_CONFIG);
   const { identityPath } = resolveConfig({ flags: { identity: values.identity }, config });
-  return identityPath ? loadIdentity(identityPath).owner_id : null;
+  if (!identityPath) return null;
+  if (!values.identity && !fs.existsSync(identityPath)) return null;
+  return loadIdentity(identityPath).owner_id;
 }
 
 // `sigil human suspend|unsuspend <human_id>`: one transaction that changes the

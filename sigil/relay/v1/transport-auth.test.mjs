@@ -205,3 +205,19 @@ test('token removed during an in-flight repository read is not served', async ()
   assert.deepEqual(await auth(bearer('w')), { endpoint_id: 'ep_web', owner_id: 'hum_a', human_id: 'hum_a' });
   assert.equal(repository.reads, 2);
 });
+
+test('clear({ endpointId }) for another endpoint does not retry or fail an in-flight read', async () => {
+  const hashes = new Map([[hashBearerToken('w'), 'ep_web']]);
+  let reads = 0;
+  let auth;
+  const repository = {
+    async livenessSnapshot() {
+      reads += 1;
+      for (let i = 0; i < 4; i += 1) auth.clear({ endpointId: 'ep_other' });
+      return activeRow('hum_a', 'human');
+    },
+  };
+  auth = createBearerAuthenticator(hashes, new Map(), { repository });
+  assert.deepEqual(await auth(bearer('w')), { endpoint_id: 'ep_web', owner_id: 'hum_a', human_id: 'hum_a' });
+  assert.equal(reads, 1);
+});
