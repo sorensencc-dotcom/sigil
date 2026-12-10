@@ -1611,25 +1611,30 @@ async function cmdFederationInviteCreate(rest) {
     const segment = crypto.randomBytes(24).toString('base64url');
     const codeHash = crypto.createHash('sha256').update(segment).digest('hex');
     const expiresAt = new Date(now.getTime() + ttlMs);
-    await repository.createFederationDirectoryInvite({
-      linkRef,
-      issuerEndpointId: endpoint,
-      issuerOwnerId: identity.owner_id,
-      peerDomain,
-      codeHash,
-      expiresAt,
-      now,
-    });
-    await repository.recordAuditEvent({
-      eventType: 'federation_directory.invite_created',
-      subjectId: linkRef,
-      actorId: identity.owner_id,
-      endpointId: endpoint,
-      objectType: 'federation_directory_invite',
-      objectId: linkRef,
-      outcome: 'accepted',
-      payload: { peer_domain: peerDomain },
-      now,
+    // The invite row and its audit event commit together: a failed audit
+    // write rolls the invite back, so no invite exists without its record.
+    await repository.withTransaction(async (client) => {
+      await repository.createFederationDirectoryInvite({
+        linkRef,
+        issuerEndpointId: endpoint,
+        issuerOwnerId: identity.owner_id,
+        peerDomain,
+        codeHash,
+        expiresAt,
+        now,
+      }, client);
+      await repository.recordAuditEvent({
+        eventType: 'federation_directory.invite_created',
+        subjectId: linkRef,
+        actorId: identity.owner_id,
+        endpointId: endpoint,
+        objectType: 'federation_directory_invite',
+        objectId: linkRef,
+        outcome: 'accepted',
+        payload: { peer_domain: peerDomain },
+        now,
+        client,
+      });
     });
     // The full redemption code is printed exactly once -- only the sha256 of
     // its segment is ever persisted (createFederationDirectoryInvite above).
@@ -1658,17 +1663,25 @@ async function cmdFederationInviteRevoke(rest) {
   const requireMsg = 'sigil federation invite revoke requires --database-url (or SIGIL_DATABASE_URL) -- in-memory relays have no durable directory invites';
   await withRepository(args, requireMsg, async (repository) => {
     const now = new Date();
-    const result = await repository.revokeFederationDirectoryInvite(linkRef, now);
+    // The status change and its audit event commit together; a failed audit
+    // write leaves the invite pending.
+    const result = await repository.withTransaction(async (client) => {
+      const revoked = await repository.revokeFederationDirectoryInvite(linkRef, now, client);
+      if (revoked.updated) {
+        await repository.recordAuditEvent({
+          eventType: 'federation_directory.invite_revoked',
+          subjectId: linkRef,
+          objectType: 'federation_directory_invite',
+          objectId: linkRef,
+          outcome: 'accepted',
+          payload: {},
+          now,
+          client,
+        });
+      }
+      return revoked;
+    });
     if (result.updated) {
-      await repository.recordAuditEvent({
-        eventType: 'federation_directory.invite_revoked',
-        subjectId: linkRef,
-        objectType: 'federation_directory_invite',
-        objectId: linkRef,
-        outcome: 'accepted',
-        payload: {},
-        now,
-      });
       console.log(`Revoked invite ${linkRef}.`);
       return;
     }
@@ -1754,6 +1767,18 @@ async function cmdFederationInviteRedeem(rest) {
     }
 
     if (outcome.ok) {
+      const redeemedAudit = {
+        eventType: 'federation_directory.invite_redeemed',
+        subjectId: linkRef,
+        actorId: redeemer.owner_id,
+        endpointId: redeemer.endpoint_id,
+        objectType: 'federation_directory_invite',
+        objectId: linkRef,
+        outcome: 'accepted',
+        payload: { peer_domain: issuerDomain },
+        now,
+      };
+      let audited = false;
       const issuer = outcome.body?.issuer;
       if (issuer && issuer.owner_id && issuer.endpoint_id) {
         // (E2) Do not trust the issuer relay's self-description: its 202 must
@@ -1789,38 +1814,38 @@ async function cmdFederationInviteRedeem(rest) {
             throw new Error('invite-redeem rate limit reached');
           }
         }
+        // The local link row and the invite_redeemed audit event commit
+        // together; a failed audit write leaves no link row behind.
         try {
-          await repository.createFederationDirectoryLink({
-            linkRef,
-            localOwnerId: redeemer.owner_id,
-            localEndpointId: redeemer.endpoint_id,
-            remoteOwnerId: issuer.owner_id,
-            remoteEndpointId: issuer.endpoint_id,
-            remoteDomain: issuerDomain,
-            role: 'redeemer',
-            initiatedVia: redeemer.owner_id === issuer.owner_id ? 'self_pair' : 'invite',
-            status: 'pending',
-            localConfirmedAt: now,
-            remoteConfirmedAt: null,
-            sourceInviteId: null,
-            peerDomain: issuerDomain,
+          await repository.withTransaction(async (client) => {
+            await repository.createFederationDirectoryLink({
+              linkRef,
+              localOwnerId: redeemer.owner_id,
+              localEndpointId: redeemer.endpoint_id,
+              remoteOwnerId: issuer.owner_id,
+              remoteEndpointId: issuer.endpoint_id,
+              remoteDomain: issuerDomain,
+              role: 'redeemer',
+              initiatedVia: redeemer.owner_id === issuer.owner_id ? 'self_pair' : 'invite',
+              status: 'pending',
+              localConfirmedAt: now,
+              remoteConfirmedAt: null,
+              sourceInviteId: null,
+              peerDomain: issuerDomain,
+            }, client);
+            await repository.recordAuditEvent({ ...redeemedAudit, client });
           });
+          audited = true;
         } catch (error) {
-          // Idempotent: a prior reaper pass (or a retried redeem) already wrote it.
+          // Idempotent: a prior reaper pass (or a retried redeem) already wrote
+          // the link. The duplicate insert aborted that transaction, so nothing
+          // was written; the audit event below is recorded on its own.
           if (!error || error.code !== 'FEDERATION_LINK_EXISTS') throw error;
         }
       }
-      await repository.recordAuditEvent({
-        eventType: 'federation_directory.invite_redeemed',
-        subjectId: linkRef,
-        actorId: redeemer.owner_id,
-        endpointId: redeemer.endpoint_id,
-        objectType: 'federation_directory_invite',
-        objectId: linkRef,
-        outcome: 'accepted',
-        payload: { peer_domain: issuerDomain },
-        now,
-      });
+      // No link row was written here (no issuer block, or the link already
+      // existed), so the audit event is the only write.
+      if (!audited) await repository.recordAuditEvent(redeemedAudit);
       console.log(linkRef);
       console.log('waiting for issuer confirmation.');
       return;
@@ -1941,42 +1966,30 @@ async function cmdFederationLinkConfirm(rest) {
     }
 
     const now = new Date();
-    const result = await repository.setFederationDirectoryLinkConfirmation(linkRef, 'local', now);
-    if (!result.updated) {
-      console.error('sigil federation link confirm: link is already revoked/terminal; nothing enqueued');
-      process.exitCode = 1;
-      return;
-    }
+    const { parseFederatedId } = await import('../relay/v1/federated-id.mjs');
+    // The confirmation, its outbox row and its audit event(s) commit together:
+    // a failed audit write rolls back the status change and the queued peer
+    // notification, so none of the three exists without the others.
+    const result = await repository.withTransaction(async (client) => {
+      const confirmed = await repository.setFederationDirectoryLinkConfirmation(linkRef, 'local', now, client);
+      if (!confirmed.updated) return confirmed;
 
-    if (typeof repository.enqueueFederationForward === 'function') {
-      const { parseFederatedId } = await import('../relay/v1/federated-id.mjs');
-      // Store only { link_ref }; the reaper rebuilds the signed confirmation
-      // request (fresh nonce + signed_at) on every pass.
-      await repository.enqueueFederationForward({
-        kind: 'directory_confirmation',
-        messageId: linkRef,
-        idempotencyKey: `${linkRef}:confirm`,
-        recipientDomain: row.remote_domain,
-        originDomain: parseFederatedId(identity.endpoint_id).domain,
-        directoryPayload: { link_ref: linkRef },
-        now,
-      });
-    }
+      if (typeof repository.enqueueFederationForward === 'function') {
+        // Store only { link_ref }; the reaper rebuilds the signed confirmation
+        // request (fresh nonce + signed_at) on every pass.
+        await repository.enqueueFederationForward({
+          kind: 'directory_confirmation',
+          messageId: linkRef,
+          idempotencyKey: `${linkRef}:confirm`,
+          recipientDomain: row.remote_domain,
+          originDomain: parseFederatedId(identity.endpoint_id).domain,
+          directoryPayload: { link_ref: linkRef },
+          now,
+        }, client);
+      }
 
-    await repository.recordAuditEvent({
-      eventType: 'federation_directory.link_confirmed',
-      subjectId: linkRef,
-      actorId: identity.owner_id,
-      endpointId: identity.endpoint_id,
-      objectType: 'federation_directory_link',
-      objectId: linkRef,
-      outcome: 'accepted',
-      payload: {},
-      now,
-    });
-    if (result.activated) {
       await repository.recordAuditEvent({
-        eventType: 'federation_directory.link_activated',
+        eventType: 'federation_directory.link_confirmed',
         subjectId: linkRef,
         actorId: identity.owner_id,
         endpointId: identity.endpoint_id,
@@ -1985,7 +1998,28 @@ async function cmdFederationLinkConfirm(rest) {
         outcome: 'accepted',
         payload: {},
         now,
+        client,
       });
+      if (confirmed.activated) {
+        await repository.recordAuditEvent({
+          eventType: 'federation_directory.link_activated',
+          subjectId: linkRef,
+          actorId: identity.owner_id,
+          endpointId: identity.endpoint_id,
+          objectType: 'federation_directory_link',
+          objectId: linkRef,
+          outcome: 'accepted',
+          payload: {},
+          now,
+          client,
+        });
+      }
+      return confirmed;
+    });
+    if (!result.updated) {
+      console.error('sigil federation link confirm: link is already revoked/terminal; nothing enqueued');
+      process.exitCode = 1;
+      return;
     }
     console.log('Confirmed; peer notification enqueued.');
   }, { migrate: true });
@@ -2019,39 +2053,47 @@ async function cmdFederationLinkRevoke(rest) {
     }
 
     const now = new Date();
-    const result = await repository.revokeFederationDirectoryLink(linkRef, 'local', now);
+    const { parseFederatedId } = await import('../relay/v1/federated-id.mjs');
+    // The revocation, its outbox row and its audit event commit together: a
+    // failed audit write rolls back the status change and the queued peer
+    // notification.
+    const result = await repository.withTransaction(async (client) => {
+      const revoked = await repository.revokeFederationDirectoryLink(linkRef, 'local', now, client);
+      if (!revoked.updated) return revoked;
+
+      if (typeof repository.enqueueFederationForward === 'function') {
+        // Store only { link_ref }; the reaper rebuilds the signed revocation
+        // request (fresh nonce + signed_at) on every pass.
+        await repository.enqueueFederationForward({
+          kind: 'directory_revocation',
+          messageId: linkRef,
+          idempotencyKey: `${linkRef}:revoke`,
+          recipientDomain: row.remote_domain,
+          originDomain: parseFederatedId(identity.endpoint_id).domain,
+          directoryPayload: { link_ref: linkRef },
+          now,
+        }, client);
+      }
+
+      await repository.recordAuditEvent({
+        eventType: 'federation_directory.link_revoked',
+        subjectId: linkRef,
+        actorId: identity.owner_id,
+        endpointId: identity.endpoint_id,
+        objectType: 'federation_directory_link',
+        objectId: linkRef,
+        outcome: 'accepted',
+        payload: { by: 'local' },
+        now,
+        client,
+      });
+      return revoked;
+    });
     if (!result.updated) {
       console.error('sigil federation link revoke: already revoked');
       process.exitCode = 1;
       return;
     }
-
-    if (typeof repository.enqueueFederationForward === 'function') {
-      const { parseFederatedId } = await import('../relay/v1/federated-id.mjs');
-      // Store only { link_ref }; the reaper rebuilds the signed revocation
-      // request (fresh nonce + signed_at) on every pass.
-      await repository.enqueueFederationForward({
-        kind: 'directory_revocation',
-        messageId: linkRef,
-        idempotencyKey: `${linkRef}:revoke`,
-        recipientDomain: row.remote_domain,
-        originDomain: parseFederatedId(identity.endpoint_id).domain,
-        directoryPayload: { link_ref: linkRef },
-        now,
-      });
-    }
-
-    await repository.recordAuditEvent({
-      eventType: 'federation_directory.link_revoked',
-      subjectId: linkRef,
-      actorId: identity.owner_id,
-      endpointId: identity.endpoint_id,
-      objectType: 'federation_directory_link',
-      objectId: linkRef,
-      outcome: 'accepted',
-      payload: { by: 'local' },
-      now,
-    });
     console.log('Revoked; peer notification enqueued.');
   }, { migrate: true });
 }
