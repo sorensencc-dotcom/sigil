@@ -30,11 +30,12 @@ describe('RowTrustMark', () => {
 
   it.each(STATES)('draws an icon for the %s state that assistive tech skips', (state) => {
     const mark = renderMark(state);
-    const icons = mark.querySelectorAll('svg');
-    expect(icons).toHaveLength(1);
-    expect(icons[0]).toHaveAttribute('aria-hidden', 'true');
+    expect(mark.querySelectorAll('svg')).toHaveLength(1);
+    const icon = mark.querySelector('svg');
+    if (!icon) throw new Error(`no icon rendered for ${state}`);
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
     // The icon draws in the text color, so its shape, not a fill color, tells the states apart.
-    const strokes = [...icons[0].querySelectorAll('path, circle')];
+    const strokes = [...icon.querySelectorAll('path, circle')];
     expect(strokes.length).toBeGreaterThan(0);
     for (const stroke of strokes) expect(stroke).toHaveAttribute('stroke', 'currentColor');
   });
