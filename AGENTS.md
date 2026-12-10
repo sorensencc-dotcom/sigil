@@ -49,6 +49,10 @@ After big code changes, refresh the graph with `trail build` (deterministic,
 no API key, $0).
 <!-- trail:end -->
 
+`.trail/cache/` is gitignored, so a fresh clone or remote run has no graph
+and usually no `trail` CLI. Then use the map in `CLAUDE.md`, the notes in
+`.trail/learnings/`, and `grep -rn`.
+
 ## Scope: stay inside one area
 
 One change touches one area. If a task needs a second area, say so in the PR
@@ -57,9 +61,9 @@ and keep each area's edits minimal.
 | Area | Paths | Pre-push tier |
 | --- | --- | --- |
 | Relay | `sigil/relay/v1/` | core |
-| Connector / MCP | `sigil/connectors/v1/`, `.mcp.json` | core |
+| Connector / MCP | `sigil/connectors/v1/`, `.mcp.json`, `modules/grok-bridge/` (MCP client config only) | core |
 | CLI and daemons | `bin/`, `sigil/cli/` | core |
-| Ingress, bridges | `sigil/ingress/v1/`, `sigil/bridges/v1/`, `modules/grok-bridge/` | core |
+| Ingress, bridges | `sigil/ingress/v1/`, `sigil/bridges/v1/` | core |
 | Contracts | `sigil/contracts/v1/` (code), `docs/contracts/` (approved docs) | core / none |
 | Database | `sigil/migrations/`, `*.pg.test.mjs` | db (runs core); add `test:live:local` |
 | Rooms web client | `packages/sigil-rooms-web/` | web |
@@ -146,7 +150,11 @@ build and Playwright.
 
 ## Ask before touching
 
-Stop and ask the owner before changing any of these:
+Before changing any of these, halt. Do not edit the file, and do not work
+around it with a new file, a wrapper, a copied module or a test change. Report
+in the PR or task what you would change, why the task needs it, and what you
+did up to that point, then wait for the owner's answer. Do the same when a
+rule in this file conflicts with your task.
 
 - `.github/workflows/`, `.githooks/`, `sigil/scripts/prepush-*.mjs`,
   `sigil/scripts/ci-changes.mjs`.
