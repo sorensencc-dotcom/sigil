@@ -1,17 +1,5 @@
 # TODOS
 
-## Wrap mutation + audit-event writes in a transaction (sigil.mjs federation-directory CLI)
-
-**What:** Same fix as the repo-wide audit-atomicity work, scoped to `sigil.mjs`'s CLI-only federation-directory commands (`sigil federation invite create/revoke|redeem`, `sigil federation link confirm/revoke`), which pair mutations on `federation_directory_invites`/`federation_directory_links` with a separately-awaited `recordAuditEvent` call: `createFederationDirectoryInvite`+audit (`sigil.mjs:1142-1161`), `revokeFederationDirectoryInvite`+audit (`:1189-1199`), `createFederationDirectoryLink`+audit (`:1321-1351`), `setFederationDirectoryLinkConfirmation`+`enqueueFederationForward`+audit (`:1472-1517`, two conditional audit types), `revokeFederationDirectoryLink`+`enqueueFederationForward`+audit (`:1550-1582`).
-
-**Why:** Same rationale as the repo-wide fix (done 2026-09-24, see `docs/superpowers/plans/2026-09-21-repo-wide-audit-transaction-atomicity.RESUME.md`) — a failed audit write here leaves a directory-link state change (or a queued federation forward) uncorrelated with an audit row.
-
-**Context:** Split out of the 2026-09-21 repo-wide audit-transaction-atomicity plan (`docs/superpowers/plans/2026-09-21-repo-wide-audit-transaction-atomicity.md`) during its Codex outside-voice review — this is a separate subsystem (distinct tables from the HTTP `/v1/directory/*` routes that plan covers) with several 3-way mutation+enqueue+audit sites rather than that plan's 2-way mutation+audit sites, so it didn't fit cleanly into the same task list.
-
-**Depends on:** Nothing — can be done independently, any time.
-
----
-
 ## Optimistic concurrency (CAS) on `resolvePeer`/peer-relay upserts
 
 **What:** Add compare-and-swap semantics (e.g. compare `updatedAt` on write, reject/retry on mismatch) to `upsertPeer` in both `createMemoryRepository` and `PostgresRepository`, so two concurrent `resolvePeer`/`rotatePeer` calls for the same domain can't silently last-write-win.
