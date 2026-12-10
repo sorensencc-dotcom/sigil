@@ -165,6 +165,44 @@ test('501 fires before body read: an oversize body is still rejected as 501', as
   }
 });
 
+// --- body cap (pre-gate passes, body read refuses) --------------------------
+
+test('oversize body on every directory route -> 413 REQUEST_TOO_LARGE, no audit row, no state change', async () => {
+  const { repo, relayPub } = makeWorld();
+  withOutbox(repo);
+  await pinPeer(repo, relayPub);
+  const linkRef = crypto.randomUUID();
+  await seedInvite(repo, { linkRef, segment: 'SEG' });
+  await seedPendingLink(repo, linkRef);
+  const auditBefore = repo._debugGetAuditEvents().length;
+  const { server, port } = await startServer(repo, { federationMode: 'queue' });
+  try {
+    // arrange: one byte-padded body just past readBody's 1 MiB cap, aimed at
+    // a real pending link and invite so a wrongly accepted body has something
+    // to change.
+    const oversize = { link_ref: linkRef, pad: 'x'.repeat(1024 * 1024 + 1) };
+    for (const route of ['redemptions', 'confirmations', 'revocations']) {
+      // act
+      const res = await post(port, `/v1/federation/directory/${route}`, oversize, {
+        'sigil-relay-signature': 'unused',
+        'sigil-relay-key-id': KID,
+      });
+
+      // assert
+      assert.equal(res.status, 413, route);
+      assert.equal(res.body.code, 'REQUEST_TOO_LARGE', route);
+      assert.deepEqual(res.body.details, {}, route);
+    }
+    assert.equal(repo._debugGetAuditEvents().length, auditBefore, 'a refused body must write no audit row');
+    const link = await repo.getFederationDirectoryLinkByRef(linkRef, null, {});
+    assert.equal(link.status, 'pending');
+    const invite = await repo.getFederationDirectoryInviteByRef(linkRef, null, {});
+    assert.notEqual(invite.status, 'redeemed');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 // --- signature path (durable-outbox stub lets the pre-gate pass) ------------
 
 test('well-formed signed redemption -> 202 and a pending issuer-side link row', async () => {
