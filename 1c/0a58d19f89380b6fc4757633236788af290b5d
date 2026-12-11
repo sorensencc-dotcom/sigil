@@ -1,0 +1,28 @@
+TODOS.md
+  h_5c172e9b435f5a 67,83-84
+sigil/cli/memory-repository.mjs
+  h_5c172e9b435f5a 12,160-201,213,255-257
+sigil/cli/session-status-command.mjs
+  h_5c172e9b435f5a 1-117
+sigil/cli/session-status-command.test.mjs
+  h_5c172e9b435f5a 1-292
+sigil/cli/sigil.mjs
+  h_5c172e9b435f5a 63,138-139,2247-2249
+sigil/relay/v1/postgres-repository.mjs
+  h_5c172e9b435f5a 9,248-285
+sigil/relay/v1/session-status.mjs
+  h_5c172e9b435f5a 1-205
+sigil/relay/v1/session-status.test.mjs
+  h_5c172e9b435f5a 1-306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c0a58d19f89380b6fc4757633236788af290b5d",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
