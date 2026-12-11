@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createIdentity } from './identity.mjs';
-import { checkKeypair, checkRelayConnectivity, findPackageRoot } from './doctor.mjs';
+import { checkKeypair, checkPinnedPeersConnectivity, checkRelayConnectivity, findPackageRoot } from './doctor.mjs';
 
 test('checkKeypair reports ok: true and the key_id for a valid identity, without leaking key material', () => {
   const identity = createIdentity({ ownerId: 'usr_test', endpointId: 'ep_test' });
@@ -132,4 +132,71 @@ test('findPackageRoot falls back to the nearest package.json when no audit-root 
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('checkPinnedPeersConnectivity returns ok: true and empty results when peer list is empty', async () => {
+  const result = await checkPinnedPeersConnectivity([], {
+    fetchImpl: () => { throw new Error('should not fetch'); },
+  });
+  assert.deepEqual(result, { ok: true, results: [] });
+});
+
+test('checkPinnedPeersConnectivity checks all pinned peers concurrently and reports per-domain latency', async () => {
+  const seenUrls = [];
+  const result = await checkPinnedPeersConnectivity(
+    [
+      { domain: 'alpha.example.com', relayUrl: 'https://alpha.example.com/v1' },
+      { domain: 'beta.example.com', relayUrl: 'https://beta.example.com:8443' },
+    ],
+    {
+      fetchImpl: async (url) => {
+        seenUrls.push(String(url));
+        return { ok: true, status: 200 };
+      },
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.deepEqual(seenUrls, [
+    'https://alpha.example.com/v1/health',
+    'https://beta.example.com:8443/v1/health',
+  ]);
+  assert.equal(result.results.length, 2);
+  for (const entry of result.results) {
+    assert.equal(entry.ok, true);
+    assert.equal(typeof entry.latencyMs, 'number');
+  }
+  assert.equal(result.results[0].domain, 'alpha.example.com');
+  assert.equal(result.results[1].domain, 'beta.example.com');
+});
+
+test('checkPinnedPeersConnectivity reports partial failure when one peer returns 200 and another returns 503 or times out', async () => {
+  const result = await checkPinnedPeersConnectivity(
+    [
+      { domain: 'ok.example.com', relayUrl: 'https://ok.example.com' },
+      { domain: 'err.example.com', relayUrl: 'https://err.example.com' },
+      { domain: 'slow.example.com', relayUrl: 'https://slow.example.com' },
+    ],
+    {
+      timeoutMs: 25,
+      fetchImpl: async (url) => {
+        const href = String(url);
+        if (href.startsWith('https://ok.example.com')) return { ok: true, status: 200 };
+        if (href.startsWith('https://err.example.com')) return { ok: false, status: 503 };
+        return new Promise(() => {});
+      },
+    },
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.results.length, 3);
+  assert.equal(result.results[0].domain, 'ok.example.com');
+  assert.equal(result.results[0].ok, true);
+  assert.equal(typeof result.results[0].latencyMs, 'number');
+
+  assert.equal(result.results[1].domain, 'err.example.com');
+  assert.equal(result.results[1].ok, false);
+  assert.match(result.results[1].error, /503/);
+
+  assert.equal(result.results[2].domain, 'slow.example.com');
+  assert.equal(result.results[2].ok, false);
+  assert.match(result.results[2].error, /25ms/);
 });

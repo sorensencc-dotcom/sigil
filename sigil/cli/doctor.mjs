@@ -99,6 +99,30 @@ export async function checkRelayConnectivity(relayUrl, { timeoutMs = 5000, fetch
 }
 
 /**
+ * Checks `/v1/health` for every pinned peer relay concurrently with a bounded
+ * timeout, returning `{ ok, results: [{ domain, relayUrl, ok, latencyMs?, error? }] }`.
+ * Returns `ok: true` when `peers` is empty or all peers pass, and `ok: false`
+ * if any pinned peer is unreachable or returns non-2xx.
+ */
+export async function checkPinnedPeersConnectivity(peers = [], { timeoutMs = 5000, fetchImpl = fetch } = {}) {
+  const peerList = Array.isArray(peers) ? peers : [];
+  const results = await Promise.all(
+    peerList.map(async (peer) => {
+      const probe = await checkRelayConnectivity(peer.relayUrl, { timeoutMs, fetchImpl });
+      return {
+        domain: peer.domain,
+        relayUrl: peer.relayUrl,
+        ...probe,
+      };
+    }),
+  );
+  return {
+    ok: results.every((r) => r.ok),
+    results,
+  };
+}
+
+/**
  * Validates a Sigil service configuration file against the service schema,
  * checking port allocations and referenced files.
  */
@@ -138,6 +162,9 @@ export async function runDoctor({
   identityPath,
   relayUrl,
   serviceConfigPath,
+  checkPeers = false,
+  peers,
+  listPeersFn,
   timeoutMs,
   auditFns: { runJcsAudit = defaultRunJcsAudit, runDepAudit = defaultRunDepAudit } = {},
   loadIdentityFn = loadIdentity,
@@ -158,6 +185,21 @@ export async function runDoctor({
 
   if (relayUrl) {
     checks.relay = await checkRelayConnectivity(relayUrl, { timeoutMs, fetchImpl });
+  }
+
+  if (checkPeers || peers !== undefined) {
+    try {
+      const resolvedPeers = peers !== undefined
+        ? peers
+        : (typeof listPeersFn === 'function' ? await listPeersFn() : null);
+      if (resolvedPeers === null) {
+        checks.peers = { ok: false, results: [], error: 'peer repository or listPeersFn is required when checkPeers is enabled' };
+      } else {
+        checks.peers = await checkPinnedPeersConnectivity(resolvedPeers, { timeoutMs, fetchImpl });
+      }
+    } catch (err) {
+      checks.peers = { ok: false, results: [], error: err.message };
+    }
   }
 
   const effectiveConfigPath = serviceConfigPath !== undefined
