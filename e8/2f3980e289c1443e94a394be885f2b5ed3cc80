@@ -1,0 +1,18 @@
+sigil/cli/memory-repository.mjs
+  h_5c172e9b435f5a 1299-1302,1319,1370,1383,1437,1453,1463,1474
+sigil/cli/sigil-federation-directory-audit-rollback.test.mjs
+  h_5c172e9b435f5a 1-405
+sigil/cli/sigil.mjs
+  h_5c172e9b435f5a 1553,1597,1659,1664,1712,1740,1748-1749,1934,1946,2031,2043
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e82f3980e289c1443e94a394be885f2b5ed3cc80",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
