@@ -31,14 +31,14 @@ The daemon listens on loopback only. Publish it on its own hostname through the 
 ```
 node sigil/cli/rooms-mcp-daemon.mjs \
   --identity .sigil/claude.identity.json \
-  --relay-url http://127.0.0.1:8797 \
+  --relay-url http://127.0.0.1:8791 \
   --public-url https://<connector host> \
   --authorize-url https://<rooms host>/v1/connector-oauth/authorize \
   --port 4412
 ```
 
 - `--identity`: an agent identity with `relay_token` and its key pair. Invite that endpoint into the rooms it should use.
-- `--relay-url`: the relay's bearer API, reached over loopback.
+- `--relay-url`: the relay's bearer API on its main port (`relay.port`, 8791 in the sample service config), reached over loopback. Not the public listener port: the connector routes are not served there.
 - `--public-url`: the https origin the tunnel publishes. The connector URL to add in the app is this origin plus `/mcp/rooms`.
 - `--authorize-url`: the relay's consent page on the rooms host, where the owner's sign-in cookie lives.
 - `--allowed-origin`: optional, repeatable. Replaces the default browser origin allowlist (`https://claude.ai`, `https://claude.com`). Requests with no `Origin` header are not affected.
