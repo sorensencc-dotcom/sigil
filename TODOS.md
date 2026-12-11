@@ -175,3 +175,24 @@ Fixed in commit on `main` following the 2026-09-20 libp2p transport driver merge
 **Depends on:** None — widen the wait window (e.g. match the `m2` control-protocol test's 8s margin) or add a bounded retry.
 
 **Update 2026-10-07:** `6b1fe2e` widened the wait to 15s (`sigil/cli/relay-up-p2p.test.mjs:83`), but the test still times out (20s) under full-suite load via `npm run test:bounded`; it passes 4/4 standalone. Not closed.
+
+---
+
+## Google and X sign-in for rooms (GitHub is the only provider today)
+
+**What:** Add Google (OpenID Connect) and X (OAuth 2.0 with PKCE) as sign-in providers beside GitHub, Google first. Order of work:
+
+1. Shared groundwork: turn the GitHub-only spots into a provider list. `sigil/relay/v1/oauth/wiring.mjs` builds only `github` and requires its env vars; `packages/sigil-rooms-web/src/pages/startUrl.ts` pins `/v1/auth/oauth/github/start` for `LoginPage` and `InvitePage`, and `LoginPage` hard-codes the button and `provider_error` copy; `sigil/cli/oauth-commands.mjs` (`requireGitHub`, `resolveGitHubId`, `GITHUB_ISSUER`) limits `invite create` pins and `identity revoke` to GitHub; `login-tx.mjs` labels the attribute source `github`. Routes, flow store (already carries a nonce), sessions, and `oidc_identities` are provider-neutral.
+2. Google: follow "Deferred: Google" in `docs/superpowers/specs/2026-10-11-sigil-rooms-third-party-login-design.md`. Export `verifyRealIdToken` with `expectedNonce` and `issuerAliases` (it checks neither today), add `target_email` for `--self`/`--human --provider google --email` pins (needs a migration relaxing migration 034's `room_invites_target_all_or_none_check`), require `email_verified`, then record the token's `sub`.
+3. X: same shape as GitHub (code exchange, then `GET /2/users/me` with `users.read tweet.read`; no ID token). Subject is the numeric user id. Do not request or use `users.email`. Pins resolve a handle to its id at `invite create` time.
+4. Linking: a person can hold several sign-ins (`oidc_identities` is keyed by `(issuer, subject)` with a `human_id`). Link a second provider only through a targeted invite pinned to the new identity (`invite create --human <id> --provider <p> ...`). Never link or log in by matching email. A self-service "add a sign-in" while signed in is a later option.
+
+**Why:** Invitees without a GitHub account cannot sign in to rooms.
+
+**Pros:** The provider interface and callback logic were built for this, so each provider is an addition, not a rewrite. Google sign-in has no per-call cost.
+
+**Cons:** X needs a paid developer account (pay-per-use API credits, no free tier listed on docs.x.com as of 2026-12-11), and every X sign-in calls a billed user-lookup endpoint. Keep the existing startup refusal when a provider's issuer is in `oidc_issuer_allowlist` rather than building the spec's unproven-row cleanup, unless Google step-up login (`POST /v1/auth/login`) is needed.
+
+**Context:** Scoped 2026-12-11. Until linking lands, a second provider for an existing person creates a second human (v1 behavior in the login design). If the rooms MCP connector signs in through the relay's OAuth providers, it picks these up too; it stays on its own service config.
+
+**Depends on:** Shared groundwork before either provider. Google redirect URI on the public origin's hostname (confirm Google accepts it, as open item 1 did for GitHub).
