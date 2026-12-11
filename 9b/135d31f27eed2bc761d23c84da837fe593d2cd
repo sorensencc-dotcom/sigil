@@ -1,0 +1,20 @@
+sigil/cli/doctor-orchestration.test.mjs
+  h_5c172e9b435f5a 3-6,9-12,64-178
+sigil/cli/doctor.mjs
+  h_5c172e9b435f5a 101-124,165-167,190-204
+sigil/cli/doctor.test.mjs
+  h_5c172e9b435f5a 8,136-202
+sigil/cli/sigil.mjs
+  h_5c172e9b435f5a 140,142-143,1193,1214-1223,1227,1235-1236,1243,1247-1254
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9b135d31f27eed2bc761d23c84da837fe593d2cd",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
