@@ -34,7 +34,6 @@ const TOOL_SCHEMAS = Object.freeze({
 const DELEGATION_DENIED = -32003;
 const STEP_UP_REQUIRED = -32004;
 
-function reply(id, result) { process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, result })}\n`); }
 export function error(id, code, message) { process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } })}\n`); }
 
 // The token and step-up ride in params._meta, not arguments, so the model-written
@@ -51,24 +50,41 @@ function authorizeDelegatedCall(delegation, operation, params) {
   }
 }
 
-export function createMcpHandler(runtime, { delegation = null } = {}) {
+// Returns the JSON-RPC response object for a message, or undefined for a
+// notification. Transport-free: stdio writes the result to stdout, the rooms
+// HTTP server returns it as the response body. `tools` narrows the list.
+export function createMcpDispatcher(runtime, { delegation = null, tools = TOOLS, annotations = {}, serverInfo = { name: 'sigil', version: '1.0.0' } } = {}) {
+  const ok = (id, result) => ({ jsonrpc: '2.0', id, result });
+  const fail = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
   return async (message) => {
-    if (message.method === 'notifications/initialized') return;
-    if (message.method === 'initialize') return reply(message.id, { protocolVersion: message.params?.protocolVersion ?? '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'sigil', version: '1.0.0' } });
-    if (message.method === 'tools/list') return reply(message.id, { tools: TOOLS.map(([name, description]) => ({ name, description, inputSchema: TOOL_SCHEMAS[name] ?? { type: 'object', additionalProperties: true } })) });
-    if (message.method === 'tools/call') {
-      const tool = TOOLS.find(([name]) => name === message.params?.name);
-      if (!tool) return error(message.id, -32602, 'Unknown Sigil tool');
-      if (typeof runtime[tool[2]] !== 'function') return error(message.id, -32001, `${tool[2]} is unavailable for ${runtime.runtime}`);
+    if (message?.method === 'notifications/initialized') return undefined;
+    if (message?.method === 'initialize') return ok(message.id, { protocolVersion: message.params?.protocolVersion ?? '2025-03-26', capabilities: { tools: {} }, serverInfo });
+    if (message?.method === 'ping') return ok(message.id, {});
+    if (message?.method === 'tools/list') {
+      return ok(message.id, { tools: tools.map(([name, description]) => ({ name, description, inputSchema: TOOL_SCHEMAS[name] ?? { type: 'object', additionalProperties: true }, ...(annotations[name] ? { annotations: annotations[name] } : {}) })) });
+    }
+    if (message?.method === 'tools/call') {
+      const tool = tools.find(([name]) => name === message.params?.name);
+      if (!tool) return fail(message.id, -32602, 'Unknown Sigil tool');
+      if (typeof runtime[tool[2]] !== 'function') return fail(message.id, -32001, `${tool[2]} is unavailable for ${runtime.runtime}`);
       if (delegation) {
         const denied = authorizeDelegatedCall(delegation, tool[2], message.params);
-        if (denied) return error(message.id, ...denied);
+        if (denied) return fail(message.id, ...denied);
       }
       const args = message.params?.arguments ?? {};
       const input = tool[2] === 'checkInbox' ? (args.since ?? '') : tool[2] === 'getResult' ? (args.task_id ?? args) : args;
-      try { return reply(message.id, { content: [{ type: 'text', text: JSON.stringify(await runtime[tool[2]](input)) }] }); }
-      catch (cause) { return error(message.id, -32000, cause.message); }
+      try { return ok(message.id, { content: [{ type: 'text', text: JSON.stringify(await runtime[tool[2]](input)) }] }); }
+      catch (cause) { return fail(message.id, -32000, cause.message); }
     }
-    if (message.id !== undefined) return error(message.id, -32601, 'Method not found');
+    if (message?.id !== undefined) return fail(message.id, -32601, 'Method not found');
+    return undefined;
+  };
+}
+
+export function createMcpHandler(runtime, options = {}) {
+  const dispatch = createMcpDispatcher(runtime, options);
+  return async (message) => {
+    const response = await dispatch(message);
+    if (response) process.stdout.write(`${JSON.stringify(response)}\n`);
   };
 }
