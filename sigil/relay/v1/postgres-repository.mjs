@@ -6,6 +6,7 @@ import { withTransaction } from './with-transaction.mjs';
 import { generateInviteCode, hashMatchTarget } from './directory-trust.mjs';
 import { identityKeys } from '../../cli/identity.mjs';
 import { loadSessionRow } from './oauth/session-auth.mjs';
+import { buildSessionStatus } from './session-status.mjs';
 
 function rowToPeerRecord(row) {
   return {
@@ -242,6 +243,44 @@ export class PostgresRepository {
         value: row.signature_value,
       };
       return { streamSeq: BigInt(row.streamSeq), envelope };
+    });
+  }
+  async getSessionStatus(conversationId, client = this.pool) {
+    const [seqResult, envResult, jobResult] = await Promise.all([
+      client.query(
+        `SELECT sender_endpoint_id, next_seq, updated_at
+           FROM stream_sequences
+          WHERE conversation_id = $1
+          ORDER BY sender_endpoint_id`,
+        [conversationId],
+      ),
+      client.query(
+        `SELECT sender_endpoint_id, stream_seq, created_at
+           FROM envelopes
+          WHERE conversation_id = $1
+            AND stream_seq IS NOT NULL
+            AND envelope_status = 'accepted'
+          ORDER BY sender_endpoint_id, stream_seq`,
+        [conversationId],
+      ),
+      // Project metadata only: never select envelope, sender_key, claim_token, or directory_payload.
+      client.query(
+        `SELECT id, job_type, state, kind, message_id, idempotency_key,
+                recipient_domain, origin_domain, payload,
+                attempt_count, next_attempt_at, claimed_at,
+                last_reason_code, created_at, updated_at, completed_at
+           FROM relay_jobs
+          WHERE payload->>'conversation_id' = $1
+             OR (envelope IS NOT NULL AND envelope->>'conversation_id' = $1)
+          ORDER BY created_at, id`,
+        [conversationId],
+      ),
+    ]);
+    return buildSessionStatus({
+      conversationId,
+      streamSequences: seqResult.rows,
+      envelopeSequences: envResult.rows,
+      relayJobs: jobResult.rows,
     });
   }
   async lookupIdempotency(endpointId, idempotencyKey, client = this.pool) {

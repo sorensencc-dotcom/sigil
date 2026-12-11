@@ -9,6 +9,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { identityKeys } from './identity.mjs';
 import { withAfterCommitScope } from '../relay/v1/after-commit.mjs';
 import { entryFromRegistryRow } from '../relay/v1/trusted-endpoint.mjs';
+import { buildSessionStatus } from '../relay/v1/session-status.mjs';
 
 const SEEDED_CAPABILITIES = new Map([
   ['sigil.core/read_shared_context', { namespace: 'sigil.core', risk_tier: 'standard' }],
@@ -156,6 +157,48 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         .sort((a, b) => (a.streamSeq < b.streamSeq ? -1 : a.streamSeq > b.streamSeq ? 1 : 0))
         .map((row) => ({ streamSeq: row.streamSeq, envelope: row.envelope }));
     },
+    async getSessionStatus(conversationId) {
+      const streamSeqRows = [];
+      for (const [key, nextSeq] of streamSequences.entries()) {
+        const [senderEndpointId, convId] = JSON.parse(key);
+        if (convId === conversationId) {
+          streamSeqRows.push({ sender_endpoint_id: senderEndpointId, next_seq: nextSeq, updated_at: null });
+        }
+      }
+      const envelopeSeqRows = [...envelopes.values()]
+        .filter((row) => row.envelope.conversation_id === conversationId && row.streamSeq != null)
+        .map((row) => ({
+          sender_endpoint_id: row.envelope.sender.endpoint_id,
+          stream_seq: row.streamSeq,
+          created_at: row.envelope.created_at,
+        }));
+      const jobRows = [...relayJobs.values()]
+        .filter((job) => job.payload?.conversation_id === conversationId || job.envelope?.conversation_id === conversationId)
+        .map((job) => ({
+          id: job.id,
+          job_type: job.jobType,
+          state: job.state,
+          kind: job.kind ?? null,
+          message_id: job.messageId ?? null,
+          idempotency_key: job.idempotencyKey ?? null,
+          recipient_domain: job.recipientDomain ?? null,
+          origin_domain: job.originDomain ?? null,
+          payload: job.payload ?? null,
+          attempt_count: job.attemptCount,
+          next_attempt_at: job.nextAttemptAt ?? null,
+          claimed_at: job.claimedAt ?? null,
+          last_reason_code: job.lastReasonCode ?? null,
+          created_at: job.createdAt,
+          updated_at: job.updatedAt,
+          completed_at: job.completedAt ?? null,
+        }));
+      return buildSessionStatus({
+        conversationId,
+        streamSequences: streamSeqRows,
+        envelopeSequences: envelopeSeqRows,
+        relayJobs: jobRows,
+      });
+    },
     async isConversationMember(endpointId, conversationId) {
       return [...envelopes.values()].some((row) => row.envelope.conversation_id === conversationId
         && (row.envelope.sender.endpoint_id === endpointId || row.envelope.recipient?.endpoint_id === endpointId));
@@ -167,7 +210,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const job = {
         id: `job_${crypto.randomUUID()}`, jobType, idempotencyKey: row.idempotencyKey,
         payload: row.payload ?? null, state: 'pending', attemptCount: 0, nextAttemptAt: timestamp,
-        claimedAt: null, claimToken: null, lastReasonCode: null, createdAt: timestamp, updatedAt: timestamp,
+        claimedAt: null, claimToken: null, lastReasonCode: null, createdAt: timestamp, updatedAt: timestamp, completedAt: null,
       };
       relayJobs.set(job.id, job);
       return { row: job, inserted: true };
@@ -209,7 +252,9 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       if (attemptCount != null) job.attemptCount = attemptCount;
       if (nextAttemptAt != null) job.nextAttemptAt = (nextAttemptAt instanceof Date ? nextAttemptAt : new Date(nextAttemptAt)).toISOString();
       job.lastReasonCode = reasonCode;
-      job.updatedAt = new Date().toISOString();
+      const nowIso = new Date().toISOString();
+      job.updatedAt = nowIso;
+      job.completedAt = ['done', 'rejected', 'dead_letter'].includes(state) ? nowIso : null;
       return { updated: true };
     },
     async reserveRateLimit(scopeKind, scopeId, windowStart, limit) {
