@@ -23,12 +23,13 @@ export function matchPublicRoute(method, rawUrl) {
   if (b === 'auth' && c === 'logout' && segments.length === 3) return method === 'POST' ? 'oauth_session' : null;
   if (b === 'me' && c === 'contacts' && segments.length === 3) return method === 'GET' || method === 'POST' ? 'contacts' : null;
   if (b === 'me' && c === 'contacts' && d && segments.length === 4) return method === 'PUT' || method === 'DELETE' ? 'contacts' : null;
+  if (b === 'connector-oauth' && c === 'authorize' && segments.length === 3) return method === 'GET' || method === 'POST' ? 'connector_authorize' : null;
   if (b === 'rooms') return method === 'GET' || method === 'POST' ? 'rooms' : null;
   if (b === 'mentions' && segments.length === 2) return method === 'GET' ? 'rooms' : null;
   return null;
 }
 
-export function createPublicListener({ publicOrigin, authenticateCookie, handleOAuthPublicRoute, handleOAuthSessionRoute, handleRoomRoute, handleContactsRoute, roomRouteContext = () => ({}), logger = null }) {
+export function createPublicListener({ publicOrigin, authenticateCookie, handleOAuthPublicRoute, handleOAuthSessionRoute, handleRoomRoute, handleContactsRoute, handleConnectorAuthorizeRoute = null, roomRouteContext = () => ({}), logger = null }) {
   return http.createServer(async (request, response) => {
     try {
       const route = matchPublicRoute(request.method, request.url);
@@ -43,6 +44,13 @@ export function createPublicListener({ publicOrigin, authenticateCookie, handleO
       const parsedUrl = new URL(request.url, `http://${request.headers.host || '127.0.0.1'}`);
       if (route === 'oauth_public') {
         if (await handleOAuthPublicRoute({ request, response, parsedUrl })) return;
+        return notFound(response);
+      }
+      // The connector consent page works with or without a session: with none
+      // it offers sign-in. It checks its own form origin, since a plain HTML
+      // form cannot send the x-sigil-csrf header.
+      if (route === 'connector_authorize') {
+        if (handleConnectorAuthorizeRoute && await handleConnectorAuthorizeRoute({ request, response, parsedUrl, principal: await authenticateCookie(request) })) return;
         return notFound(response);
       }
       const principal = await authenticateCookie(request);

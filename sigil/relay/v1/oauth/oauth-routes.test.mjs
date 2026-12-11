@@ -251,3 +251,28 @@ test('callback sends join_requests to each room a login queued a request for (#2
   assert.equal(res.headers.location, '/');
   assert.deepEqual(frames, [['ep_owner', { room_id: 'room_a', changed: 'join_requests' }]]);
 });
+
+test('a return_to to the connector consent page brings the browser back there after sign-in', async (t) => {
+  const h = await harness(t);
+  const returnTo = '/v1/connector-oauth/authorize?client_id=coc_1&state=s%201';
+  const started = await h.send('POST', '/v1/auth/oauth/github/start', {
+    headers: { origin: O, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ return_to: returnTo }).toString(),
+  });
+  const cookie = cookieOf(started, FLOW_COOKIE);
+  const state = new URL(started.headers.location).searchParams.get('state');
+  const res = await h.send('GET', `/v1/auth/oauth/github/callback?state=${state}&code=c`, { headers: { cookie: `${FLOW_COOKIE}=${cookie}` } });
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.location, returnTo);
+});
+
+test('return_to anywhere other than the connector consent page is ignored', async (t) => {
+  for (const returnTo of ['https://evil.test/x', '//evil.test/v1/connector-oauth/authorize?x=1', '/rooms', '/v1/connector-oauth/authorize/../../x?y=1', '/v1/connector-oauth/authorize?a=\\evil']) {
+    const h = await harness(t);
+    const started = await h.send('POST', '/v1/auth/oauth/github/start', { headers: startHeaders, body: JSON.stringify({ return_to: returnTo }) });
+    const cookie = cookieOf(started, FLOW_COOKIE);
+    const state = new URL(started.headers.location).searchParams.get('state');
+    const res = await h.send('GET', `/v1/auth/oauth/github/callback?state=${state}&code=c`, { headers: { cookie: `${FLOW_COOKIE}=${cookie}` } });
+    assert.equal(res.headers.location, '/', `return_to ${returnTo} must not be followed`);
+  }
+});

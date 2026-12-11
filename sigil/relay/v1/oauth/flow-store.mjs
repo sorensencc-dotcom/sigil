@@ -9,7 +9,7 @@ export function createFlowStore({ now = () => new Date(), ttlMs = 600_000, maxEn
     for (const [key, entry] of entries) if (entry.expiresAt <= t) entries.delete(key);
   };
   return {
-    start({ provider, inviteId = null }) {
+    start({ provider, inviteId = null, returnTo = null }) {
       sweep();
       if (entries.size >= maxEntries) throw Object.assign(new Error('flow store full'), { code: 'FLOW_CAP' });
       const { value, hash } = newCookieSecret();
@@ -22,6 +22,7 @@ export function createFlowStore({ now = () => new Date(), ttlMs = 600_000, maxEn
         codeChallenge: crypto.createHash('sha256').update(pkceVerifier).digest('base64url'),
         provider,
         inviteId,
+        returnTo,
       };
       entries.set(hash, { flow, expiresAt: now().getTime() + ttlMs });
       return { cookieValue: value, flow };
