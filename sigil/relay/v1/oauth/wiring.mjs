@@ -6,6 +6,8 @@ import { createPublicListener } from './public-listener.mjs';
 import { handleRoomRoute } from '../room-routes.mjs';
 import { handleContactsRoute } from '../contacts.mjs';
 import { lookupTrustedEntry } from '../trusted-endpoint.mjs';
+import { createConnectorAuthorizeRoute } from '../connector-oauth.mjs';
+import { createConnectorOAuthStore } from '../connector-oauth-store.mjs';
 
 export function resolvePublicPort({ port, publicPort }) {
   return publicPort ?? (port ? port + 2 : 0);
@@ -68,6 +70,9 @@ export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHum
   const flowStore = createFlowStore();
   // completeLoginImpl is deliberately not passed: it is a test-only seam.
   const routes = createOAuthRoutes({ repository, providers, flowStore, ticketStore, stream, publicOrigin, wrapKey, operatorHumanId, readBody, logger });
+  const handleConnectorAuthorizeRoute = repository?.pool
+    ? createConnectorAuthorizeRoute({ store: createConnectorOAuthStore(repository), providers, publicOrigin, operatorHumanId, readBody, repository, logger })
+    : null;
   const listener = createPublicListener({
     publicOrigin,
     authenticateCookie: createCookieAuthenticator({ repository }),
@@ -75,6 +80,7 @@ export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHum
     handleOAuthSessionRoute: routes.handleOAuthSessionRoute,
     handleRoomRoute,
     handleContactsRoute,
+    handleConnectorAuthorizeRoute,
     roomRouteContext: () => {
       const context = roomRouteContext();
       return {

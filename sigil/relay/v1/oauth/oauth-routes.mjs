@@ -4,6 +4,7 @@ import { completeLogin, SESSION_ABSOLUTE_MS } from './login-tx.mjs';
 import { hashInviteToken } from './invites.mjs';
 import { json, notFound } from './public-listener.mjs';
 import { notifyRoomHumans } from '../room-notify.mjs';
+import { safeReturnTo } from '../connector-oauth.mjs';
 
 const LIMITS = { invite: 10, oauth_provider_subject: 10, oauth_start: 60 };
 const redirect = (response, location, headers = {}) => { response.writeHead(302, { location, ...headers }); response.end(); };
@@ -19,11 +20,15 @@ export function createOAuthRoutes({ repository, providers, flowStore, ticketStor
     const result = await repository.reserveRateLimit(scopeKind, scopeId, windowStart, LIMITS[scopeKind]);
     return result?.allowed !== false;
   };
-  const readInviteToken = async (request) => {
-    const raw = await readBody(request, 4096);
+  // The start form carries an optional invite token and an optional return_to
+  // (the connector consent page, so sign-in lands back on it).
+  const readStartForm = async (request) => {
+    const raw = await readBody(request, 8192);
     const type = request.headers['content-type'] ?? '';
-    if (type.includes('application/json')) { try { return JSON.parse(raw)?.invite ?? null; } catch { return null; } }
-    return new URLSearchParams(raw).get('invite');
+    let fields = {};
+    if (type.includes('application/json')) { try { fields = JSON.parse(raw) ?? {}; } catch { fields = {}; } }
+    else fields = Object.fromEntries(new URLSearchParams(raw));
+    return { token: typeof fields.invite === 'string' && fields.invite ? fields.invite : null, returnTo: safeReturnTo(fields.return_to, publicOrigin) };
   };
   const peekInvite = async (token) => {
     const { rows } = await repository.pool.query(
@@ -39,7 +44,7 @@ export function createOAuthRoutes({ repository, providers, flowStore, ticketStor
     if (!provider) return notFound(response);
     if (!repository?.withTransaction) return json(response, 501, { code: 'NOT_IMPLEMENTED' });
     if (!checkStartOrigin(request, publicOrigin)) return json(response, 403, { code: 'CSRF_REJECTED' });
-    const token = await readInviteToken(request);
+    const { token, returnTo } = await readStartForm(request);
     let invite = null;
     if (token) {
       invite = await peekInvite(token);
@@ -49,7 +54,7 @@ export function createOAuthRoutes({ repository, providers, flowStore, ticketStor
     const isSelf = invite?.target_human_id && invite.target_human_id === operatorHumanId;
     if (!isSelf && !(await quota('oauth_start', 'global'))) return json(response, 429, { code: 'RATE_LIMITED' });
     let started;
-    try { started = flowStore.start({ provider: providerName, inviteId: token }); }
+    try { started = flowStore.start({ provider: providerName, inviteId: token, returnTo }); }
     catch (error) { if (error.code === 'FLOW_CAP') return json(response, 503, { code: 'BUSY' }); throw error; }
     const { cookieValue, flow } = started;
     return redirect(response, provider.authorizeUrl({ state: flow.state, nonce: flow.nonce, codeChallenge: flow.codeChallenge, redirectUri: redirectUri(providerName) }),
@@ -90,7 +95,7 @@ export function createOAuthRoutes({ repository, providers, flowStore, ticketStor
     }
     const presented = cookies[SESSION_COOKIE];
     if (presented) await revokeSession(hashCookie(presented));
-    response.writeHead(302, { location: '/', 'set-cookie': [clearCookie(FLOW_COOKIE), setCookie(SESSION_COOKIE, session.value, { maxAge: SESSION_ABSOLUTE_MS / 1000 })] });
+    response.writeHead(302, { location: flow.returnTo ?? '/', 'set-cookie': [clearCookie(FLOW_COOKIE), setCookie(SESSION_COOKIE, session.value, { maxAge: SESSION_ABSOLUTE_MS / 1000 })] });
     return response.end();
   }
 
