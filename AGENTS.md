@@ -122,7 +122,9 @@ script; the audits and the web typecheck are the static gates.
 1. The test next to your change: `node --test path/to/file.test.mjs`, or
    `npx vitest run src/path/file.spec.tsx` inside `packages/sigil-rooms-web`.
 2. Your area's gate:
-   - core: `npm test` (runs `audit:deps` and `audit:jcs` first).
+   - core: `npm test` with `SIGIL_TEST_DATABASE_URL` unset (matching
+     `.githooks/pre-push`; running `npm test` with it set runs schema-resetting
+     live-DB suites concurrently across files and can race or hang).
    - web: `npm --prefix packages/sigil-rooms-web run typecheck` and
      `npm --prefix packages/sigil-rooms-web test`.
 3. Then, only if your change needs it, the items below.
