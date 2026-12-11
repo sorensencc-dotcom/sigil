@@ -137,9 +137,10 @@ Commands:
   service <install|start|stop|status|uninstall> [--service-config path] [--dry-run] [--json]
                                                             Manage supervisor service lifecycle (dry-run plan)
   secret <set|get|delete> <target> [options]               Manage secrets in OS credential store (Windows Credential Manager)
-  doctor [--identity path] [--relay-url url] [--service-config path]
+  doctor [--identity path] [--relay-url url] [--service-config path] [--peers [--database-url url]] [--json]
                                                             Conformance check: JCS/dependency audits, keypair check (if --identity),
-                                                            relay connectivity (if --relay-url), and service config validation (if provided or present)
+                                                            relay connectivity (if --relay-url), pinned peers health (if --peers),
+                                                            and service config validation (if provided or present)
 
 send/inbox resolve --identity/--relay-url/--stream-url from, in order: the flag, then
 SIGIL_IDENTITY/SIGIL_RELAY_URL/SIGIL_STREAM_URL env vars, then .sigil/config.json
@@ -1189,7 +1190,7 @@ async function cmdPeerRotate(argv) {
   }, { migrate: true });
 }
 
-function printDoctorReport(result) {
+export function printDoctorReport(result) {
   const printCheck = (label, check) => {
     if (!check) return console.log(`${label}: skipped`);
     const ok = check.pass ?? check.ok;
@@ -1210,10 +1211,20 @@ function printDoctorReport(result) {
   printCheck('Keypair', result.checks.keypair);
   printCheck('Relay connectivity', result.checks.relay);
   printCheck('Service config', result.checks.serviceConfig);
+  if (result.checks.peers) {
+    printCheck('Pinned peers', result.checks.peers);
+    for (const peer of result.checks.peers.results ?? []) {
+      const status = peer.ok ? 'PASS' : 'FAIL';
+      const detail = peer.ok
+        ? (typeof peer.latencyMs === 'number' ? ` (${peer.latencyMs}ms)` : '')
+        : ` (${peer.error ?? 'unreachable'})`;
+      console.log(`  ${peer.domain} (${peer.relayUrl}): ${status}${detail}`);
+    }
+  }
   console.log(result.pass ? 'sigil doctor: PASS' : 'sigil doctor: FAIL');
 }
 
-async function cmdDoctor(argv) {
+export async function cmdDoctor(argv) {
   const args = parseArgs({
     args: argv,
     options: {
@@ -1221,17 +1232,26 @@ async function cmdDoctor(argv) {
       'relay-url': { type: 'string' },
       config: { type: 'string' },
       'service-config': { type: 'string' },
+      peers: { type: 'boolean' },
+      'database-url': { type: 'string' },
       json: { type: 'boolean' },
     },
   });
   const config = loadConfigFile(opt(args, ['config']) ?? DEFAULT_CLI_CONFIG);
   const resolved = resolveConfig({ flags: { identity: opt(args, ['identity']) }, config });
   const { runDoctor } = await import('./doctor.mjs');
-  const result = await runDoctor({
+  const doctorOptions = {
     identityPath: resolved.identityPath ?? undefined,
     relayUrl: opt(args, ['relay-url']),
     serviceConfigPath: opt(args, ['service-config']),
-  });
+  };
+  const result = opt(args, ['peers'])
+    ? await withRepository(
+        args,
+        'sigil doctor --peers requires --database-url (or SIGIL_DATABASE_URL) -- in-memory relays have no durable peer directory',
+        (repository) => runDoctor({ ...doctorOptions, checkPeers: true, listPeersFn: () => repository.listPeers() }),
+      )
+    : await runDoctor(doctorOptions);
   if (opt(args, ['json'])) {
     console.log(JSON.stringify(result, null, 2));
   } else {
