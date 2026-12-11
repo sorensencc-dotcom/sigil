@@ -1550,7 +1550,7 @@ function parseInviteTtlMs(raw) {
 
 const INVITE_CREATE_USAGE = 'usage: sigil federation invite create --peer <domain> --endpoint <federated-id> --identity <path> [--ttl <duration>] [--domain <domain>] [--registry <path>] [--database-url url]';
 
-async function cmdFederationInviteCreate(rest) {
+export async function cmdFederationInviteCreate(rest, { withRepository: runWithRepository = withRepository } = {}) {
   const args = parseArgs({
     args: rest,
     options: {
@@ -1594,7 +1594,7 @@ async function cmdFederationInviteCreate(rest) {
 
   const ttlMs = parseInviteTtlMs(opt(args, ['ttl']));
   const requireMsg = 'sigil federation invite create requires --database-url (or SIGIL_DATABASE_URL) -- in-memory relays have no durable directory invites';
-  await withRepository(args, requireMsg, async (repository) => {
+  await runWithRepository(args, requireMsg, async (repository) => {
     const now = new Date();
 
     // (rate) Load-bearing invite-mint abuse scope, keyed per issuer endpoint+owner.
@@ -1656,12 +1656,12 @@ async function cmdFederationInviteList(rest) {
   }, { migrate: true });
 }
 
-async function cmdFederationInviteRevoke(rest) {
+export async function cmdFederationInviteRevoke(rest, { withRepository: runWithRepository = withRepository } = {}) {
   const args = parseArgs({ args: rest, options: { 'database-url': { type: 'string' } }, allowPositionals: true });
   const linkRef = args.positionals[0];
   if (!linkRef) throw new Error('usage: sigil federation invite revoke <link_ref> [--database-url url]');
   const requireMsg = 'sigil federation invite revoke requires --database-url (or SIGIL_DATABASE_URL) -- in-memory relays have no durable directory invites';
-  await withRepository(args, requireMsg, async (repository) => {
+  await runWithRepository(args, requireMsg, async (repository) => {
     const now = new Date();
     // The status change and its audit event commit together; a failed audit
     // write leaves the invite pending.
@@ -1709,7 +1709,7 @@ const INVITE_REDEEM_USAGE = 'usage: sigil federation invite redeem <code> --iden
 // outbox row would have to persist the plaintext invite code in
 // `directory_payload` (Q4). The operator re-runs the command instead. Do not
 // reintroduce the fallback -- it leaks the code at rest.
-async function cmdFederationInviteRedeem(rest) {
+export async function cmdFederationInviteRedeem(rest, { withRepository: runWithRepository = withRepository, postDirectory: postDirectoryOverride = null } = {}) {
   const args = parseArgs({
     args: rest,
     options: { identity: { type: 'string' }, endpoint: { type: 'string' }, 'database-url': { type: 'string' } },
@@ -1737,7 +1737,7 @@ async function cmdFederationInviteRedeem(rest) {
   const redeemerDomain = parseFederatedId(identity.endpoint_id).domain;
 
   const requireMsg = 'sigil federation invite redeem requires --database-url (or SIGIL_DATABASE_URL) -- in-memory relays have no durable directory links';
-  await withRepository(args, requireMsg, async (repository) => {
+  await runWithRepository(args, requireMsg, async (repository) => {
     const peer = await repository.getPeerByDomain(issuerDomain);
     if (!peer) {
       console.error(`pin the peer relay first: sigil peer resolve --domain ${issuerDomain}`);
@@ -1745,7 +1745,8 @@ async function cmdFederationInviteRedeem(rest) {
       return;
     }
 
-    const { buildRedemptionRequest, signRelayRequest, postDirectory, assertIssuerResponseIdentity } = await import('../relay/v1/federation-directory-client.mjs');
+    const { buildRedemptionRequest, signRelayRequest, postDirectory: defaultPostDirectory, assertIssuerResponseIdentity } = await import('../relay/v1/federation-directory-client.mjs');
+    const postDirectory = postDirectoryOverride ?? defaultPostDirectory;
     const now = new Date();
     const { canonicalBytes } = buildRedemptionRequest({ linkRef, code, redeemer, redeemerDomain, now });
     const signed = signRelayRequest(canonicalBytes, identity);
@@ -1930,7 +1931,7 @@ async function cmdFederationLinkShow(rest) {
 
 const LINK_CONFIRM_USAGE = 'usage: sigil federation link confirm <link_ref> --identity <path> [--database-url url]';
 
-async function cmdFederationLinkConfirm(rest) {
+export async function cmdFederationLinkConfirm(rest, { withRepository: runWithRepository = withRepository } = {}) {
   const args = parseArgs({
     args: rest,
     options: { identity: { type: 'string' }, 'database-url': { type: 'string' } },
@@ -1942,7 +1943,7 @@ async function cmdFederationLinkConfirm(rest) {
   const identity = loadIdentity(identityPath);
 
   const requireMsg = 'sigil federation link confirm requires --database-url (or SIGIL_DATABASE_URL) -- in-memory relays have no durable directory links';
-  await withRepository(args, requireMsg, async (repository) => {
+  await runWithRepository(args, requireMsg, async (repository) => {
     const row = await repository.getFederationDirectoryLinkByRef(linkRef);
     if (!row) {
       console.error(`No federation directory link for "${linkRef}".`);
@@ -2027,7 +2028,7 @@ async function cmdFederationLinkConfirm(rest) {
 
 const LINK_REVOKE_USAGE = 'usage: sigil federation link revoke <link_ref> --identity <path> [--database-url url]';
 
-async function cmdFederationLinkRevoke(rest) {
+export async function cmdFederationLinkRevoke(rest, { withRepository: runWithRepository = withRepository } = {}) {
   const args = parseArgs({
     args: rest,
     options: { identity: { type: 'string' }, 'database-url': { type: 'string' } },
@@ -2039,7 +2040,7 @@ async function cmdFederationLinkRevoke(rest) {
   const identity = loadIdentity(identityPath);
 
   const requireMsg = 'sigil federation link revoke requires --database-url (or SIGIL_DATABASE_URL) -- in-memory relays have no durable directory links';
-  await withRepository(args, requireMsg, async (repository) => {
+  await runWithRepository(args, requireMsg, async (repository) => {
     const row = await repository.getFederationDirectoryLinkByRef(linkRef);
     if (!row) {
       console.error(`No federation directory link for "${linkRef}".`);

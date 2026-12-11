@@ -1296,6 +1296,10 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const timestamp = (now instanceof Date ? now : new Date(now)).toISOString();
       const event = { event_id: eventId, event_type: eventType, subject_id: subjectId, actor_id: actorId, actor_human_id: actorHumanId, endpoint_id: endpointId, conversation_id: conversationId, object_type: objectType, object_id: objectId, action_hash: actionHash, outcome, reason, payload, metadata_redacted: metadataRedacted, created_at: timestamp };
       auditEvents.push(event);
+      onRollback(() => {
+        const index = auditEvents.lastIndexOf(event);
+        if (index !== -1) auditEvents.splice(index, 1);
+      });
       return event;
     },
     // Test-only: exposes recorded audit events (mirrors _debugGetDirectoryLink
@@ -1312,6 +1316,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
     async createFederationDirectoryInvite(row) {
       const inviteId = `fdinv_${crypto.randomUUID()}`;
       const iso = (v) => (v == null ? new Date() : (v instanceof Date ? v : new Date(v))).toISOString();
+      undoMapSet(federationDirectoryInvites, row.linkRef);
       federationDirectoryInvites.set(row.linkRef, {
         invite_id: inviteId,
         link_ref: row.linkRef,
@@ -1362,6 +1367,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
           // Defence-in-depth: only a still-`pending` invite can be redeemed
           // (mirrors the Postgres `AND status = 'pending'` WHERE guard).
           if (row.status !== 'pending') return { updated: 0 };
+          undoMapSet(federationDirectoryInvites, row.link_ref);
           row.status = 'redeemed';
           row.redeemed_by_owner_id = redeemer.owner_id;
           row.redeemed_by_endpoint_id = redeemer.endpoint_id;
@@ -1374,6 +1380,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
     async revokeFederationDirectoryInvite(linkRef) {
       const row = federationDirectoryInvites.get(linkRef);
       if (!row || row.status !== 'pending') return { updated: 0 };
+      undoMapSet(federationDirectoryInvites, linkRef);
       row.status = 'revoked';
       return { updated: 1 };
     },
@@ -1427,6 +1434,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         created_at: nowIso,
         updated_at: nowIso,
       };
+      undoMapSet(federationDirectoryLinks, row.linkRef);
       federationDirectoryLinks.set(row.linkRef, stored);
       return fdlRowView(stored);
     },
@@ -1442,6 +1450,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         return { updated: 0, activated: false };
       }
       const ts = (now instanceof Date ? now : new Date(now)).toISOString();
+      undoMapSet(federationDirectoryLinks, linkRef);
       row[col] = ts;
       row.status = row[otherCol] != null ? 'active' : 'pending';
       row.updated_at = ts;
@@ -1451,6 +1460,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const row = federationDirectoryLinks.get(linkRef);
       if (!row || (row.status !== 'pending' && row.status !== 'active')) return { updated: 0 };
       const ts = (now instanceof Date ? now : new Date(now)).toISOString();
+      undoMapSet(federationDirectoryLinks, linkRef);
       row.status = 'revoked';
       row.revoked_at = ts;
       row.revoked_by = by;
@@ -1461,6 +1471,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const row = federationDirectoryLinks.get(linkRef);
       if (!row || row.status !== 'pending') return { updated: 0 };
       const ts = (now instanceof Date ? now : new Date(now)).toISOString();
+      undoMapSet(federationDirectoryLinks, linkRef);
       row.status = 'expired';
       row.last_reason_code = reasonCode;
       row.updated_at = ts;
