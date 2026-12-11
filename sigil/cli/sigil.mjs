@@ -60,6 +60,7 @@ import { createAgentMailDeployment } from '../ingress/v1/agentmail-bootstrap.mjs
 import { cmdService } from './service-command.mjs';
 import { cmdSecret } from './secret-command.mjs';
 import { cmdSchema, cmdTemplate } from './schema-commands.mjs';
+import { cmdSessionStatus } from './session-status-command.mjs';
 
 const DEFAULT_CLI_CONFIG = path.join('.sigil', 'config.json');
 
@@ -134,6 +135,8 @@ Commands:
                                                             --wait-for-receipt: exits 0 on acknowledged/processed, 7 on processing_failed/dead_letter, 8 on timeout (message was sent; do not resend)
   inbox [--identity path] [--relay-url url] [--watch|--wait] [--loop] [--gaps] [--stream-url url] [--interval ms] [--timeout ms] [--local] [--ledger path]
   resend --identity path --relay-url url --conversation C --from N --to M --sender ep_X
+  session-status <conversation> [--database-url url] [--json]
+                                                            Show one conversation's stream_seq high-water marks, unrecovered gaps, outstanding resend requests, and relay_jobs
   service <install|start|stop|status|uninstall> [--service-config path] [--dry-run] [--json]
                                                             Manage supervisor service lifecycle (dry-run plan)
   secret <set|get|delete> <target> [options]               Manage secrets in OS credential store (Windows Credential Manager)
@@ -2262,6 +2265,9 @@ export async function main() {
     else if (command === 'secret') await cmdSecret(process.argv.slice(3));
     else if (command === 'send') await cmdSend(process.argv.slice(3));
     else if (command === 'resend') await cmdResend(process.argv.slice(3));
+    else if (command === 'session-status') await cmdSessionStatus(process.argv.slice(3), {
+      withRepository: (args, requireMsg, fn) => withRepository(args, requireMsg, fn),
+    });
     else if (command === 'inbox') await cmdInbox(process.argv.slice(3));
     else if (command === 'federation') await cmdFederation(process.argv.slice(3));
     else if (command === 'route') await cmdRoute(process.argv.slice(3));

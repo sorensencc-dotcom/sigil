@@ -48,7 +48,7 @@
 
 ---
 
-## `sigil session-status <conversation>` operator CLI
+## `sigil session-status <conversation>` operator CLI — CLOSED 2026-12-11
 
 **What:** A read-only CLI command that reports, for one conversation: each sender's `stream_seq` high-water mark, any known unrecovered gaps, outstanding `session.resend_request` entries, and `relay_jobs` rows scoped to that conversation.
 
@@ -63,6 +63,8 @@
 **Effort:** S (human ~half day / CC ~20min). **Priority:** P3.
 
 **Depends on:** Plan 1 shipped (needs `stream_sequences`, `relay_jobs`, and the resend-request records to query).
+
+**Closed 2026-12-11:** Added `sigil session-status <conversation> [--database-url url] [--json]` (`sigil/cli/session-status-command.mjs`, wired into `sigil/cli/sigil.mjs`), backed by the read-only `getSessionStatus(conversationId)` method on `PostgresRepository` (`sigil/relay/v1/postgres-repository.mjs`) and `createMemoryRepository` (`sigil/cli/memory-repository.mjs`) via the shared `buildSessionStatus` helper (`sigil/relay/v1/session-status.mjs`). Reports per-sender `stream_seq` high-water marks, unrecovered gaps (non-`done` `resend` jobs and unrequested sequence holes in `envelopes`), outstanding `session.resend_request` jobs (`pending`/`processing`), and conversation-scoped `relay_jobs` metadata (without envelope bodies, sender keys, claim tokens, or directory payloads). Regression tests in `sigil/relay/v1/session-status.test.mjs` and `sigil/cli/session-status-command.test.mjs`.
 
 ---
 
