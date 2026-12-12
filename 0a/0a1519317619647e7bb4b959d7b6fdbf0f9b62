@@ -1,0 +1,29 @@
+sigil/cli/agent-daemon.mjs
+  s_f440caa5880509::t_ba3eb6f187d32f 335,339,349-355,371-374
+sigil/cli/windows-supervisor.ps1
+  s_f440caa5880509::t_ba3eb6f187d32f 110-114
+sigil/relay/v1/http-server.mjs
+  s_f440caa5880509::t_ba3eb6f187d32f 309-323,452-464
+sigil/cli/agent-daemon.test.mjs
+  s_f440caa5880509::t_7b55da2763d79b 690-711
+sigil/cli/windows-supervisor.test.mjs
+  s_f440caa5880509::t_21e8248a2c4061 249-276
+sigil/relay/v1/http-server.test.mjs
+  s_f440caa5880509::t_f0a65b01fd5036 1036-1061
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0a0a1519317619647e7bb4b959d7b6fdbf0f9b62",
+  "prompts": {},
+  "sessions": {
+    "s_f440caa5880509": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "769a455a-c882-431f-a418-94bc9903bca2",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
