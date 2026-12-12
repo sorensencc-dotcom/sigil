@@ -246,3 +246,31 @@ function Unregister-ScheduledTask {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+realPs1('windows-supervisor.ps1 Start leaves an already running task alone', () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigil-start-test-'));
+  try {
+    const harness = path.join(tempDir, 'start-running.ps1');
+    const planBase64 = Buffer.from(JSON.stringify(realPlan())).toString('base64');
+    const scriptPath = path.resolve(import.meta.dirname, 'windows-supervisor.ps1');
+    fs.writeFileSync(harness, `
+function Get-ScheduledTask {
+  [CmdletBinding()]
+  param([string]$TaskName)
+  [pscustomobject]@{ State = 'Running' }
+}
+function Start-ScheduledTask {
+  [CmdletBinding()]
+  param([string]$TaskName)
+  throw 'A Running task should not be started.'
+}
+& ${JSON.stringify(scriptPath)} -Action Start -PlanBase64 '${planBase64}'
+`, 'utf8');
+
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', harness], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /AlreadyRunning/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});

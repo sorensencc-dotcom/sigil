@@ -306,6 +306,21 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
     if (request.method === 'GET' && parsedUrl.pathname === '/v1/health') {
       const health = { status: 'ok' };
       if (typeof registryRefreshAvailable === 'function') health.registry_refresh = Boolean(registryRefreshAvailable());
+      if (typeof repository?.query === 'function') {
+        try {
+          await Promise.race([
+            repository.query('SELECT 1'),
+            new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('Database health probe timed out'), { code: 'DB_PROBE_TIMEOUT' })), 2000).unref()),
+          ]);
+          health.db = 'ok';
+        } catch (error) {
+          logger?.error?.('health DB probe failed', error);
+          health.status = 'degraded';
+          health.db = 'unavailable';
+          response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
+          return response.end(JSON.stringify(health));
+        }
+      }
       response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
       return response.end(JSON.stringify(health));
     }
@@ -434,10 +449,19 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
     }
 
     if ((isBrowserRoute(parsedUrl.pathname) || parsedUrl.pathname === '/v1/ag-ui/runs') && applyBrowserCors(request, response, allowedOrigins) === 'preflight') return;
-    const principal = authenticateRequest ? await authenticateRequest(request) : null;
-    if (authenticateRequest && !principal) {
-      response.writeHead(401, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-      return response.end(JSON.stringify({ request_id: requestId, code: 'UNAUTHENTICATED', message: 'Authentication required', details: {} }));
+    let principal = null;
+    if (authenticateRequest) {
+      try {
+        principal = await authenticateRequest(request);
+      } catch (error) {
+        logger?.error?.('authentication check failed', error);
+        response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
+        return response.end(JSON.stringify({ request_id: requestId, code: 'SERVICE_UNAVAILABLE', message: 'Authentication service unavailable', details: {} }));
+      }
+      if (!principal) {
+        response.writeHead(401, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
+        return response.end(JSON.stringify({ request_id: requestId, code: 'UNAUTHENTICATED', message: 'Authentication required', details: {} }));
+      }
     }
 
     if (request.method === 'POST' && parsedUrl.pathname === '/v1/ag-ui/runs') {

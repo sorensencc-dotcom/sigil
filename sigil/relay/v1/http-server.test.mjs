@@ -1033,3 +1033,29 @@ test('approval challenge with an envelope stores the verified envelope and binds
   assert.deepEqual([notObject.status, notObject.body.code], [400, 'INVALID_ACTION']);
   assert.equal(challenges.size, 2, 'rejected requests create no challenge');
 });
+
+async function healthWith(repository) {
+  const server = createRelayServer({ registry: new Map(), repository, logger: { error: () => {}, warn: () => {}, info: () => {}, log: () => {} } });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const result = await request(server.address().port, { method: 'GET', path: '/v1/health' });
+  await new Promise((resolve) => server.close(resolve));
+  return result;
+}
+
+test('GET /v1/health reports whether the database answers', async () => {
+  const up = await healthWith({ async query() { return { rows: [] }; } });
+  assert.equal(up.status, 200);
+  assert.equal(up.body.db, 'ok');
+  const down = await healthWith({ async query() { throw new Error('connection refused'); } });
+  assert.equal(down.status, 503);
+  assert.deepEqual(down.body, { status: 'degraded', db: 'unavailable' });
+});
+
+test('an authentication check that throws answers 503, not 401', async () => {
+  const server = createRelayServer({ registry: new Map(), authenticate: async () => { throw new Error('db down'); }, logger: { error: () => {}, warn: () => {}, info: () => {}, log: () => {} } });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const result = await request(server.address().port, { method: 'GET', path: '/v1/inbox' });
+  await new Promise((resolve) => server.close(resolve));
+  assert.equal(result.status, 503);
+  assert.equal(result.body.code, 'SERVICE_UNAVAILABLE');
+});

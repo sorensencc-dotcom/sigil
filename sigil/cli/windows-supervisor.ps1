@@ -107,6 +107,11 @@ if ($Action -eq 'Start') {
     $taskName = $comp.supervisor_target.task_name
     if ($PSCmdlet.ShouldProcess($taskName, "Start scheduled task")) {
       try {
+        $existing = Get-ScheduledTaskIfPresent $taskName
+        if ($existing -and $existing.State -eq 'Running') {
+          $results += [pscustomobject]@{ Component = $comp.name; TaskName = $taskName; Status = 'AlreadyRunning' }
+          continue
+        }
         Start-ScheduledTask -TaskName $taskName -ErrorAction Stop
         $results += [pscustomobject]@{ Component = $comp.name; TaskName = $taskName; Status = 'Started' }
       } catch {
