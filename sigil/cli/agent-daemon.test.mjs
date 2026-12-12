@@ -687,3 +687,25 @@ test('agent daemon refuses an invalid task budget at startup', () => {
     taskBudgets: { gateway: { calls: 1.5 } }
   }), TypeError);
 });
+
+test('agent daemon backs off its inbox polls while the relay answers 503', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const originalFetch = globalThis.fetch;
+  let reads = 0;
+  globalThis.fetch = async () => { reads += 1; return { ok: false, status: 503, text: async () => '{"code":"SERVICE_UNAVAILABLE"}' }; };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const daemon = createAgentDaemon({
+    identity: createIdentity({ ownerId: 'usr_soren', endpointId: 'ep_chief', kind: 'agent' }),
+    relayUrl: 'http://127.0.0.1:8791',
+    pollIntervalMs: 100,
+    logger: { error: () => {}, warn: () => {}, info: () => {}, log: () => {} },
+  });
+  t.after(() => daemon.stop());
+  daemon.start();
+  await settle();
+  for (let i = 0; i < 10; i += 1) { t.mock.timers.tick(100); await settle(); }
+  assert.equal(reads, 2, 'one read at start and one at the first interval, then a backoff of at least 1s');
+  t.mock.timers.tick(100);
+  await settle();
+  assert.equal(reads, 3, 'polling resumes after the backoff');
+});

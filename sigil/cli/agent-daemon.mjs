@@ -332,9 +332,11 @@ export function createAgentDaemon({
     return polling;
   }
 
+  let consecutive503s = 0;
   async function pollOnce() {
     try {
       const page = await relay.reconcileInbox(since);
+      consecutive503s = 0;
       let leftUnacked = false;
       for (const item of page.items) {
         if ((await processItem(item))?.outcome === 'room_unacked') leftUnacked = true;
@@ -344,6 +346,13 @@ export function createAgentDaemon({
       if (!leftUnacked) since = page.nextSince ?? since;
       return page.items.length;
     } catch (err) {
+      if (err?.status === 503) {
+        consecutive503s += 1;
+        again = false;
+        logger.warn?.(`Daemon inbox poll deferred (503 Service Unavailable, attempt ${consecutive503s}): ${err.message}`);
+        return 0;
+      }
+      consecutive503s = 0;
       logger.error?.(`Daemon inbox poll error: ${err.message}`);
       return 0;
     }
@@ -359,7 +368,10 @@ export function createAgentDaemon({
   function schedulePoll() {
     if (pollTimer) clearTimeout(pollTimer);
     if (!running) return;
-    const interval = streamOpen ? safetyPollIntervalMs : pollIntervalMs;
+    const baseInterval = streamOpen ? safetyPollIntervalMs : pollIntervalMs;
+    const interval = consecutive503s > 0
+      ? Math.max(baseInterval, Math.min(60000, 1000 * (2 ** Math.min(consecutive503s - 1, 6))))
+      : baseInterval;
     pollTimer = setTimeout(() => {
       pollTimer = null;
       if (ready) poll();
