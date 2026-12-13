@@ -1,0 +1,25 @@
+tests/trm-card-20261209-ai-01.test.mjs
+  s_d256bc2f1c7f99::t_a7d85addad1155 3-7
+docs/superpowers/specs/2026-12-13-nano-banana-3-layered-visual-pipeline.md
+  s_d256bc2f1c7f99::t_a6d13ea3ed1fcb 1-35
+docs/superpowers/specs/visual-pipeline-registry.json
+  s_d256bc2f1c7f99::t_4786899f99997a 1
+docs/superpowers/specs/receipts/card-20261209-ai-01.json
+  s_d256bc2f1c7f99::t_c08f657020288f 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0f5eb06c12758150b2efb3c76190db2cd1c889c2",
+  "prompts": {},
+  "sessions": {
+    "s_d256bc2f1c7f99": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26e59-25a1-7ff3-9807-cddb4c9c9243",
+        "model": "gpt-5.6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
