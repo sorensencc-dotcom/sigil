@@ -93,10 +93,11 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
   // callback (e.g. consumeApprovalDecision) stayed committed even when the
   // callback later threw and the envelope was ultimately rejected -- a
   // human-approved, one-time decision was silently burned by an unrelated,
-  // retriable failure. Approval consumption and the room dispatch writes
-  // (envelope, invocations, turns, deliveries) register an undo here; this is
-  // not a general transaction log. Undos run newest first, so two writes to
-  // one key restore its original value.
+  // retriable failure. Approval consumption, the room dispatch writes
+  // (envelope, invocations, turns, deliveries), and the directory, capability,
+  // and peer mutations that commit with an audit event register an undo here;
+  // this is not a general transaction log. Undos run newest first, so two
+  // writes to one key restore its original value.
   const hookChallenge = (row) => ({ challengeId: row.challenge_id, endpointId: row.endpoint_id, conversationId: row.conversation_id ?? null, messageId: row.message_id ?? null, capabilities: row.capabilities ?? [] });
   const transactionRollbackStore = new AsyncLocalStorage(); // per-async-context undo stack
   const onRollback = (undo) => { transactionRollbackStore.getStore()?.push(undo); };
@@ -834,8 +835,16 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const code = crypto.randomBytes(24).toString('base64url');
       const timestamp = (now instanceof Date ? now : new Date(now)).toISOString();
       const expiry = boundedDirectoryExpiry({ now, expiresAt });
+      undoMapSet(directoryInvites, code);
       directoryInvites.set(code, { invite_id: inviteId, issuer_endpoint_id: issuerEndpointId, issuer_human_id: issuerHumanId, status: 'pending', expires_at: expiry.toISOString(), home_relay: homeRelay, created_at: timestamp });
       return { invite_id: inviteId, code, expires_at: expiry.toISOString() };
+    },
+    async createDirectoryInviteWithAudit({ issuerEndpointId, issuerHumanId, expiresAt, homeRelay, now = new Date(), actorHumanId = null, endpointId = null } = {}) {
+      return this.withTransaction(async () => {
+        const result = await this.createDirectoryInvite({ issuerEndpointId, issuerHumanId, expiresAt, homeRelay, now });
+        await this.recordAuditEvent({ eventType: 'directory_invite.created', subjectId: result.invite_id, actorHumanId, endpointId, objectType: 'directory_invite', objectId: result.invite_id, outcome: 'success', now });
+        return result;
+      });
     },
     async redeemDirectoryInvite({ code, redeemerEndpointId, redeemerHumanId, homeRelay, now = new Date() }) {
       const timestamp = (now instanceof Date ? now : new Date(now)).toISOString();
@@ -850,6 +859,12 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       if (invite.issuer_human_id === redeemerHumanId) {
         throw Object.assign(new Error('Invite code is invalid or expired'), { code: 'INVITE_UNAVAILABLE' });
       }
+      // Marked redeemed before the conflict check, so a DIRECTORY_LINK_CONFLICT
+      // (or a later audit failure in this transaction) must restore the invite.
+      // undoMapSet puts existing fields back; the extra undo drops keys the
+      // flip adds, which Object.assign does not remove.
+      undoMapSet(directoryInvites, code);
+      onRollback(() => { delete invite.redeemed_by_human_id; delete invite.redeemed_at; });
       invite.status = 'redeemed'; invite.redeemed_by_human_id = redeemerHumanId; invite.redeemed_at = timestamp;
       const [endpointA, endpointB] = [invite.issuer_endpoint_id, redeemerEndpointId].sort();
       const existing = [...directoryLinks.values()].find((l) => l.endpoint_a === endpointA && l.endpoint_b === endpointB && (l.status === 'pending' || l.status === 'active'));
@@ -864,8 +879,16 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         b_confirmed_by: endpointA === invite.issuer_endpoint_id ? redeemerHumanId : null,
         revoked_at: null, home_relay: homeRelay, created_at: timestamp
       };
+      undoMapSet(directoryLinks, linkId);
       directoryLinks.set(linkId, link);
       return { link_id: linkId, status: 'pending' };
+    },
+    async redeemDirectoryInviteWithAudit({ code, redeemerEndpointId, redeemerHumanId, homeRelay, now = new Date(), actorHumanId = null, endpointId = null } = {}) {
+      return this.withTransaction(async () => {
+        const result = await this.redeemDirectoryInvite({ code, redeemerEndpointId, redeemerHumanId, homeRelay, now });
+        await this.recordAuditEvent({ eventType: 'directory_link.created', subjectId: result.link_id, actorHumanId, endpointId, objectType: 'directory_link', objectId: result.link_id, outcome: 'success', now });
+        return result;
+      });
     },
     async createDirectoryMatchRequest({ issuerEndpointId, issuerHumanId, issuer, matchTarget, expiresAt, homeRelay, now = new Date() }) {
       const requestId = `dreq_${crypto.randomUUID()}`;
@@ -875,8 +898,16 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       // expiresAt.toISOString() directly, which would throw on an
       // undefined/string expiresAt.
       const expiry = boundedDirectoryExpiry({ now, expiresAt });
+      undoMapSet(directoryMatchRequests, requestId);
       directoryMatchRequests.set(requestId, { request_id: requestId, issuer_endpoint_id: issuerEndpointId, issuer_human_id: issuerHumanId, issuer, match_target: matchTarget, status: 'pending', expires_at: expiry.toISOString(), home_relay: homeRelay, created_at: timestamp });
       return { request_id: requestId };
+    },
+    async createDirectoryMatchRequestWithAudit({ issuerEndpointId, issuerHumanId, issuer, matchTarget, expiresAt, homeRelay, now = new Date(), actorHumanId = null, endpointId = null } = {}) {
+      return this.withTransaction(async () => {
+        const result = await this.createDirectoryMatchRequest({ issuerEndpointId, issuerHumanId, issuer, matchTarget, expiresAt, homeRelay, now });
+        await this.recordAuditEvent({ eventType: 'directory_match_request.created', subjectId: result.request_id, actorHumanId, endpointId, objectType: 'directory_match_request', objectId: result.request_id, outcome: 'success', now });
+        return result;
+      });
     },
     // Single-process, no real client/connection -- "concurrency" here
     // reduces to first-write-wins on a synchronous find + mutation, with no
@@ -904,21 +935,33 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       if (request.issuer_human_id === nominatedHumanId) {
         throw Object.assign(new Error('Match request is invalid or already consumed'), { code: 'MATCH_UNAVAILABLE' });
       }
+      // Consumed before the conflict check, same ordering hazard as redeemDirectoryInvite.
+      undoMapSet(directoryMatchRequests, requestId);
+      onRollback(() => { delete request.consumed_at; });
       request.status = 'consumed'; request.consumed_at = timestamp;
       const [endpointA, endpointB] = [request.issuer_endpoint_id, nominatedEndpointId].sort();
       const existing = [...directoryLinks.values()].find((l) => l.endpoint_a === endpointA && l.endpoint_b === endpointB && (l.status === 'pending' || l.status === 'active'));
       if (existing) throw Object.assign(new Error('A directory link already exists or is pending between these endpoints'), { code: 'DIRECTORY_LINK_CONFLICT' });
       const linkId = `link_${crypto.randomUUID()}`;
       const [humanA, humanB] = endpointA === request.issuer_endpoint_id ? [request.issuer_human_id, nominatedHumanId] : [nominatedHumanId, request.issuer_human_id];
-      directoryLinks.set(linkId, {
+      const link = {
         link_id: linkId, endpoint_a: endpointA, endpoint_b: endpointB, human_a: humanA, human_b: humanB, status: 'pending', initiated_via: 'oidc_match',
         a_confirmed_at: endpointA === request.issuer_endpoint_id ? null : timestamp,
         b_confirmed_at: endpointA === request.issuer_endpoint_id ? timestamp : null,
         a_confirmed_by: endpointA === request.issuer_endpoint_id ? null : nominatedHumanId,
         b_confirmed_by: endpointA === request.issuer_endpoint_id ? nominatedHumanId : null,
         revoked_at: null, home_relay: homeRelay, created_at: timestamp
-      });
+      };
+      undoMapSet(directoryLinks, linkId);
+      directoryLinks.set(linkId, link);
       return { link_id: linkId, status: 'pending' };
+    },
+    async nominateDirectoryLinkEndpointWithAudit({ requestId, nominatedEndpointId, nominatedHumanId, homeRelay, now = new Date(), actorHumanId = null, endpointId = null } = {}) {
+      return this.withTransaction(async () => {
+        const result = await this.nominateDirectoryLinkEndpoint({ requestId, nominatedEndpointId, nominatedHumanId, homeRelay, now });
+        await this.recordAuditEvent({ eventType: 'directory_link.created', subjectId: result.link_id, actorHumanId, endpointId, objectType: 'directory_link', objectId: result.link_id, outcome: 'success', now });
+        return result;
+      });
     },
     async confirmDirectoryLink({ linkId, confirmingHumanId, now = new Date() }) {
       const timestamp = (now instanceof Date ? now : new Date(now)).toISOString();
@@ -931,9 +974,18 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const isA = confirmingHumanId === link.human_a;
       if (isA && link.a_confirmed_at) return { link_id: linkId, status: link.status };
       if (!isA && link.b_confirmed_at) return { link_id: linkId, status: link.status };
+      undoMapSet(directoryLinks, linkId);
       if (isA) { link.a_confirmed_at = timestamp; link.a_confirmed_by = confirmingHumanId; } else { link.b_confirmed_at = timestamp; link.b_confirmed_by = confirmingHumanId; }
       link.status = (link.a_confirmed_at && link.b_confirmed_at) ? 'active' : 'pending';
       return { link_id: linkId, status: link.status };
+    },
+    async confirmDirectoryLinkWithAudit({ linkId, confirmingHumanId, now = new Date(), actorHumanId = null, endpointId = null } = {}) {
+      return this.withTransaction(async () => {
+        const result = await this.confirmDirectoryLink({ linkId, confirmingHumanId, now });
+        const eventType = result.status === 'active' ? 'directory_link.activated' : 'directory_link.confirmed';
+        await this.recordAuditEvent({ eventType, subjectId: linkId, actorHumanId, endpointId, objectType: 'directory_link', objectId: linkId, outcome: 'success', now });
+        return result;
+      });
     },
     async revokeDirectoryLink({ linkId, revokingHumanId, now = new Date() }) {
       const link = directoryLinks.get(linkId);
@@ -942,8 +994,19 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       if (revokingHumanId !== link.human_a && revokingHumanId !== link.human_b) {
         throw Object.assign(new Error('Revoking human is not a party to this link'), { code: 'CONFIRMATION_ACTOR_MISMATCH' });
       }
+      undoMapSet(directoryLinks, linkId);
+      onRollback(() => { delete link.revoked_by; });
       link.status = 'revoked'; link.revoked_at = (now instanceof Date ? now : new Date(now)).toISOString(); link.revoked_by = revokingHumanId;
       return { link_id: linkId, status: 'revoked', duplicate: false };
+    },
+    async revokeDirectoryLinkWithAudit({ linkId, revokingHumanId, now = new Date(), actorHumanId = null, endpointId = null } = {}) {
+      return this.withTransaction(async () => {
+        const result = await this.revokeDirectoryLink({ linkId, revokingHumanId, now });
+        if (!result.duplicate) {
+          await this.recordAuditEvent({ eventType: 'directory_link.revoked', subjectId: linkId, actorHumanId, endpointId, objectType: 'directory_link', objectId: linkId, outcome: 'success', now });
+        }
+        return result;
+      });
     },
     async lookupActiveDirectoryLink(endpointIdA, endpointIdB) {
       const found = [...directoryLinks.values()].find((l) => l.status === 'active' && ((l.endpoint_a === endpointIdA && l.endpoint_b === endpointIdB) || (l.endpoint_a === endpointIdB && l.endpoint_b === endpointIdA)));
@@ -1030,14 +1093,38 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
     async createCapabilityGrant({ grantId, capability, scope, grantedTo, expiresAt, now = new Date() }) {
       const grant = { grant_id: grantId, capability, scope, granted_to: grantedTo, expires_at: expiresAt, revoked_at: null, granted_at: (now instanceof Date ? now : new Date(now)).toISOString() };
       grants.push(grant);
+      onRollback(() => {
+        const index = grants.lastIndexOf(grant);
+        if (index !== -1) grants.splice(index, 1);
+      });
       return grant;
+    },
+    // The route passes the Postgres grant fields plus actorHumanId/endpointId.
+    // This store only persists grantId, capability, scope, grantedTo, expiresAt, and now.
+    async createCapabilityGrantWithAudit({ grantId, capability, scope, grantedTo, expiresAt, now = new Date(), actorHumanId = null, endpointId = null } = {}) {
+      return this.withTransaction(async () => {
+        const result = await this.createCapabilityGrant({ grantId, capability, scope, grantedTo, expiresAt, now });
+        await this.recordAuditEvent({ eventType: 'capability_grant.created', subjectId: grantId, actorHumanId, endpointId, objectType: 'capability_grant', objectId: grantId, outcome: 'success', now });
+        return result;
+      });
     },
     async revokeCapabilityGrant(grantId, { now = new Date() } = {}) {
       const grant = grants.find((g) => g.grant_id === grantId);
       if (!grant) throw Object.assign(new Error('Capability grant not found'), { code: 'GRANT_UNAVAILABLE' });
       if (grant.revoked_at) return { ...grant, duplicate: true };
+      const previousRevokedAt = grant.revoked_at;
+      onRollback(() => { grant.revoked_at = previousRevokedAt; });
       grant.revoked_at = (now instanceof Date ? now : new Date(now)).toISOString();
       return { ...grant, duplicate: false };
+    },
+    async revokeCapabilityGrantWithAudit(grantId, { reason, now = new Date(), actorHumanId = null, endpointId = null } = {}) {
+      return this.withTransaction(async () => {
+        const result = await this.revokeCapabilityGrant(grantId, { now });
+        if (!result.duplicate) {
+          await this.recordAuditEvent({ eventType: 'capability_grant.revoked', subjectId: grantId, actorHumanId, endpointId, objectType: 'capability_grant', objectId: grantId, outcome: 'success', reason: reason ?? null, now });
+        }
+        return result;
+      });
     },
     async createApprovalChallenge(challenge, { onChange = null, now = new Date() } = {}) {
       const timestamp = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
@@ -1310,8 +1397,16 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         updatedAt: timestamp,
         lastResolvedAt: timestamp,
       };
+      undoMapSet(peerRelays, domain);
       peerRelays.set(domain, record);
       return record;
+    },
+    async upsertPeerWithAudit({ domain, relayUrl, wsUrl = null, keys, trustMode, now = new Date(), eventType, actorHumanId = null, endpointId = null, payload = {} } = {}) {
+      return this.withTransaction(async () => {
+        const record = await this.upsertPeer({ domain, relayUrl, wsUrl, keys, trustMode, now });
+        await this.recordAuditEvent({ eventType, subjectId: domain, actorHumanId, endpointId, objectType: 'peer_relay', objectId: domain, outcome: 'accepted', payload, now });
+        return record;
+      });
     },
     async getPeerByDomain(domain) {
       return peerRelays.get(domain) ?? null;
@@ -1326,7 +1421,17 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       return [...peerRelays.values()].sort((a, b) => a.domain.localeCompare(b.domain));
     },
     async removePeer(domain) {
+      undoMapSet(peerRelays, domain);
       return peerRelays.delete(domain);
+    },
+    async removePeerWithAudit(domain, { now = new Date(), actorHumanId = null, endpointId = null } = {}) {
+      return this.withTransaction(async () => {
+        const removed = await this.removePeer(domain);
+        if (removed) {
+          await this.recordAuditEvent({ eventType: 'peer.removed', subjectId: domain, actorHumanId, endpointId, objectType: 'peer_relay', objectId: domain, outcome: 'accepted', payload: {}, now });
+        }
+        return removed;
+      });
     },
     // Test-only: memory-repository has no admin/migration path, so tests
     // that exercise the real-login route seed allow-list rows directly,
