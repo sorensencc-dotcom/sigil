@@ -4,7 +4,7 @@
 //
 //   node sigil/cli/rooms-mcp-daemon.mjs \
 //     --identity .sigil/claude.identity.json \
-//     --relay-url http://127.0.0.1:8797 \
+//     --relay-url http://127.0.0.1:8791 \
 //     --public-url https://rooms-mcp.example.com \
 //     --authorize-url https://rooms.example.com/v1/connector-oauth/authorize
 import { parseArgs } from 'node:util';
