@@ -1,0 +1,22 @@
+sigil/relay/v1/federation-directory.mjs
+  s_dad9b88980af35::t_c9ac3af8118fc4 48,169-170,173-175,251-252,254,314
+  s_dad9b88980af35::t_f014f4e6893b9e 40-47,49,255
+sigil/relay/v1/federation-directory.test.mjs
+  s_dad9b88980af35::t_162546884f6e86 76-78,231-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "225509e8c0c834cf269fed5eb63d5cc9b56c155c",
+  "prompts": {},
+  "sessions": {
+    "s_dad9b88980af35": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27b94-7fc4-7950-8a79-df2b907bb104",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
