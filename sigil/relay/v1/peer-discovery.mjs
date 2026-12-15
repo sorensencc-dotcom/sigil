@@ -1,4 +1,8 @@
+import crypto from 'node:crypto';
+import { canonicalJsonBytes } from './jcs.mjs';
 import { outboundFetchOptions } from './outbound-fetch.mjs';
+
+export const CLOCK_SKEW_TOLERANCE_MS = 300 * 1000;
 
 function peerError(message, code, extra = {}) {
   return Object.assign(new Error(message), { code, ...extra });
@@ -33,7 +37,7 @@ export function isValidKeyEntry(key) {
   return typeof key?.kid === 'string' && key.kid.length > 0 && key.alg === 'Ed25519' && typeof key.publicKey === 'string' && key.publicKey.length > 0;
 }
 
-export function validatePeerDocument(data, { expectedDomain } = {}) {
+export function validatePeerDocument(data, { expectedDomain, requireSigned = false, now = new Date() } = {}) {
   if (data === null || typeof data !== 'object') {
     throw peerError('Malformed .well-known/sigil document: not an object', 'PEER_MALFORMED_RESPONSE', {});
   }
@@ -54,10 +58,67 @@ export function validatePeerDocument(data, { expectedDomain } = {}) {
       throw peerError(`.well-known/sigil document for "${data.domain}" has an invalid key entry`, 'PEER_INVALID_KEY', { domain: data.domain });
     }
   }
-  return { domain: data.domain, relayUrl: data.relay.endpoint, wsUrl: data.relay.ws_endpoint ?? null, keys: data.keys };
+  if (data.recovery_keys !== undefined) {
+    if (!Array.isArray(data.recovery_keys)) {
+      throw peerError(`.well-known/sigil document for "${data.domain}" has invalid recovery_keys`, 'PEER_INVALID_KEY', { domain: data.domain });
+    }
+    for (const key of data.recovery_keys) {
+      if (!isValidKeyEntry(key)) {
+        throw peerError(`.well-known/sigil document for "${data.domain}" has an invalid recovery_keys entry`, 'PEER_INVALID_KEY', { domain: data.domain });
+      }
+    }
+  }
+
+  const hasEnvelopeFields = data.sig !== undefined || data.signing_kid !== undefined || data.issued_at !== undefined || data.expires_at !== undefined;
+  if (requireSigned && data.sig === undefined) {
+    throw peerError(`.well-known/sigil document for "${data.domain}" is unsigned`, 'PEER_SIGNATURE_REQUIRED', { domain: data.domain });
+  }
+  if (hasEnvelopeFields) {
+    if (typeof data.sig !== 'string' || data.sig.length === 0 || typeof data.signing_kid !== 'string' || data.signing_kid.length === 0) {
+      throw peerError(`.well-known/sigil document for "${data.domain}" has malformed signature envelope`, 'PEER_INVALID_SIGNATURE', { domain: data.domain });
+    }
+    if (typeof data.issued_at !== 'string' || typeof data.expires_at !== 'string') {
+      throw peerError(`.well-known/sigil document for "${data.domain}" is missing issued_at/expires_at`, 'PEER_INVALID_TIMESTAMP', { domain: data.domain });
+    }
+    const issuedAtMs = Date.parse(data.issued_at);
+    const expiresAtMs = Date.parse(data.expires_at);
+    if (Number.isNaN(issuedAtMs) || Number.isNaN(expiresAtMs) || expiresAtMs <= issuedAtMs) {
+      throw peerError(`.well-known/sigil document for "${data.domain}" has invalid issued_at/expires_at`, 'PEER_INVALID_TIMESTAMP', { domain: data.domain });
+    }
+    const nowMs = (now instanceof Date ? now : new Date(now)).getTime();
+    if (issuedAtMs > nowMs + CLOCK_SKEW_TOLERANCE_MS) {
+      throw peerError(`.well-known/sigil document for "${data.domain}" is not yet valid`, 'PEER_NOT_YET_VALID', { domain: data.domain, issuedAt: data.issued_at });
+    }
+    if (expiresAtMs <= nowMs) {
+      throw peerError(`.well-known/sigil document for "${data.domain}" has expired`, 'PEER_EXPIRED', { domain: data.domain, expiresAt: data.expires_at });
+    }
+    const signingKey = data.keys.find((k) => k.kid === data.signing_kid);
+    if (!signingKey) {
+      throw peerError(`.well-known/sigil document for "${data.domain}" references unknown signing_kid "${data.signing_kid}"`, 'PEER_UNKNOWN_SIGNING_KEY', { domain: data.domain, signingKid: data.signing_kid });
+    }
+    const { sig, ...unsignedPayload } = data;
+    let verified = false;
+    try {
+      const publicKey = crypto.createPublicKey({ key: Buffer.from(signingKey.publicKey, 'base64url'), format: 'der', type: 'spki' });
+      verified = crypto.verify(null, canonicalJsonBytes(unsignedPayload), publicKey, Buffer.from(sig, 'base64url'));
+    } catch {
+      verified = false;
+    }
+    if (!verified) {
+      throw peerError(`.well-known/sigil document for "${data.domain}" failed Ed25519 signature verification`, 'PEER_INVALID_SIGNATURE', { domain: data.domain, signingKid: data.signing_kid });
+    }
+  }
+
+  return {
+    domain: data.domain,
+    relayUrl: data.relay.endpoint,
+    wsUrl: data.relay.ws_endpoint ?? null,
+    keys: data.keys,
+    ...(data.recovery_keys ? { recoveryKeys: data.recovery_keys } : {}),
+  };
 }
 
-export async function discoverPeer(domain, { fetchImpl = fetch } = {}) {
+export async function discoverPeer(domain, { fetchImpl = fetch, requireSigned = false, now = new Date() } = {}) {
   const { parseDomain } = await import('./federated-id.mjs');
   parseDomain(domain); // throws INVALID_DOMAIN_SYNTAX / INVALID_PORT before any fetch or repository call
   let response;
@@ -79,7 +140,7 @@ export async function discoverPeer(domain, { fetchImpl = fetch } = {}) {
   if (typeof data !== 'object' || data === null) {
     throw peerError(`Malformed .well-known/sigil response for "${domain}"`, 'PEER_MALFORMED_RESPONSE', { domain });
   }
-  return validatePeerDocument(data, { expectedDomain: domain });
+  return validatePeerDocument(data, { expectedDomain: domain, requireSigned, now });
 }
 
 // Structured comparison, not a delimiter-joined string -- kid/publicKey are
@@ -98,13 +159,13 @@ function auditPayload(discovered, extra = {}) {
   return { relayUrl: discovered.relayUrl, keys: discovered.keys, ...extra };
 }
 
-export async function resolvePeer(domain, repository, { fetchImpl = fetch, now = new Date() } = {}) {
+export async function resolvePeer(domain, repository, { fetchImpl = fetch, now = new Date(), requireSigned = false } = {}) {
   const { parseDomain } = await import('./federated-id.mjs');
   parseDomain(domain);
   const existing = await repository.getPeerByDomain(domain);
   if (existing && existing.trustMode === 'static') return existing;
 
-  const discovered = await discoverPeer(domain, { fetchImpl });
+  const discovered = await discoverPeer(domain, { fetchImpl, requireSigned, now });
 
   if (!existing) {
     if (repository.upsertPeerWithAudit) {

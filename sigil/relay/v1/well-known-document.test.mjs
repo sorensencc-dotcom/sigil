@@ -114,3 +114,38 @@ test('buildPeerDocument throws when endpoint is missing', () => {
     /endpoint/i,
   );
 });
+
+test('buildPeerDocument emits JCS-signed envelope with signing_kid, TTL, and optional recovery_keys', () => {
+  const identity = fixtureIdentity({ endpointId: 'relay' });
+  const recovery = fixtureIdentity({ endpointId: 'recovery' });
+  const recoveryPub = crypto.createPublicKey(recovery.public_key_pem).export({ type: 'spki', format: 'der' }).toString('base64url');
+  const now = new Date('2026-12-15T12:00:00.000Z');
+  const doc = buildPeerDocument({
+    identity,
+    domain: 'relay.example.com',
+    endpoint: 'https://relay.example.com/v1',
+    recoveryKeys: [{ kid: recovery.key_id, alg: 'Ed25519', publicKey: recoveryPub }],
+    now,
+    ttlSeconds: 3600,
+  });
+
+  assert.equal(doc.signing_kid, identity.key_id);
+  assert.equal(doc.issued_at, '2026-12-15T12:00:00.000Z');
+  assert.equal(doc.expires_at, '2026-12-15T13:00:00.000Z');
+  assert.equal(typeof doc.sig, 'string');
+  assert.equal(doc.recovery_keys.length, 1);
+  assert.doesNotThrow(() => validatePeerDocument(doc, { expectedDomain: 'relay.example.com', requireSigned: true, now }));
+});
+
+test('buildPeerDocument supports sign: false for unsigned legacy output', () => {
+  const identity = fixtureIdentity();
+  delete identity.private_key_pem;
+  const doc = buildPeerDocument({
+    identity,
+    domain: 'relay.example.com',
+    endpoint: 'https://relay.example.com/v1',
+    sign: false,
+  });
+  assert.equal('sig' in doc, false);
+  assert.doesNotThrow(() => validatePeerDocument(doc, { expectedDomain: 'relay.example.com' }));
+});

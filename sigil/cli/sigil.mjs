@@ -1008,9 +1008,9 @@ async function requireValidPeerDomain(domain) {
 }
 
 async function cmdPeerValidateDocument(argv) {
-  const args = parseArgs({ args: argv, options: { domain: { type: 'string' } }, allowPositionals: true });
+  const args = parseArgs({ args: argv, options: { domain: { type: 'string' }, 'require-signed': { type: 'boolean' } }, allowPositionals: true });
   const filePath = args.positionals[0];
-  if (!filePath) throw new Error('usage: sigil peer validate-document <path> [--domain <domain>]');
+  if (!filePath) throw new Error('usage: sigil peer validate-document <path> [--domain <domain>] [--require-signed]');
   const expectedDomain = opt(args, ['domain']);
   if (expectedDomain !== undefined) await requireValidPeerDomain(expectedDomain); // keeps "every sigil peer subcommand validates domain input" true with no exception (/plan-ceo-review outside-voice finding OV2)
   const { validatePeerDocument } = await import('../relay/v1/peer-discovery.mjs');
@@ -1031,7 +1031,7 @@ async function cmdPeerValidateDocument(argv) {
     return;
   }
   try {
-    const record = validatePeerDocument(data, { expectedDomain });
+    const record = validatePeerDocument(data, { expectedDomain, requireSigned: Boolean(args.values['require-signed']) });
     console.log(`Valid .well-known/sigil document for "${record.domain}".`);
     console.log(JSON.stringify(record, null, 2));
   } catch (error) {
