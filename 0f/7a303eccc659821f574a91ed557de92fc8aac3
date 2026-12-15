@@ -1,0 +1,22 @@
+sigil/cli/sigil.mjs
+  h_5c172e9b435f5a 1011,1013,1034
+sigil/relay/v1/peer-discovery.mjs
+  h_5c172e9b435f5a 1-2,5-6,40,61-118,121,143,162,168
+sigil/relay/v1/peer-discovery.test.mjs
+  h_5c172e9b435f5a 3,8,260-309
+sigil/relay/v1/well-known-document.mjs
+  h_5c172e9b435f5a 2,14-23,50,55-94
+sigil/relay/v1/well-known-document.test.mjs
+  h_5c172e9b435f5a 117-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0f7a303eccc659821f574a91ed557de92fc8aac3",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
