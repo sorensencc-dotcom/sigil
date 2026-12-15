@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { PostgresRepository } from './postgres-repository.mjs';
+import { createMemoryRepository } from '../../cli/memory-repository.mjs';
 import { assertDisposableTestDatabase } from '../../scripts/assert-disposable-test-db.mjs';
 
 const connectionString = process.env.SIGIL_TEST_DATABASE_URL;
@@ -151,4 +152,81 @@ test('removePeerWithAudit commits the delete and the audit row together, rolls b
   assert.equal(removedAgain, false);
   const auditAfterNoOp = await pool.query(`SELECT count(*) FROM audit_events WHERE event_type = 'peer.removed' AND subject_id = $1`, [domain]);
   assert.equal(Number(auditAfterNoOp.rows[0].count), 1, 'no second audit row when removePeerWithAudit finds nothing to delete');
+});
+
+test('staged trustMode and peer_key_tombstones reject revoked kid or publicKey while allowing partial rotation in Postgres', { skip: !connectionString }, async (t) => {
+  const { repository } = await bootstrap(t);
+  const suffix = crypto.randomUUID().replaceAll('-', '_');
+  const domain = `staged-${suffix}.example.com`;
+  const oldKey = { kid: `old-${suffix}`, alg: 'Ed25519', publicKey: `pub-old-${suffix}` };
+  const newKey = { kid: `new-${suffix}`, alg: 'Ed25519', publicKey: `pub-new-${suffix}` };
+
+  const staged = await repository.upsertPeer({ domain, relayUrl: `https://${domain}/v1`, keys: [oldKey, newKey], trustMode: 'staged' });
+  assert.equal(staged.trustMode, 'staged');
+
+  const inserted = await repository.recordPeerKeyTombstone({
+    kid: oldKey.kid,
+    domain,
+    publicKey: oldKey.publicKey,
+    revokedByKid: newKey.kid,
+    revocationSig: 'sig-bytes',
+  });
+  assert.equal(inserted?.kid, oldKey.kid);
+  assert.equal(await repository.recordPeerKeyTombstone({ kid: oldKey.kid, domain, publicKey: oldKey.publicKey, revokedByKid: newKey.kid, revocationSig: 'sig-bytes' }), null);
+  assert.equal(await repository.isPeerKeyRevoked({ kid: oldKey.kid }), true);
+  assert.equal(await repository.isPeerKeyRevoked({ publicKey: oldKey.publicKey }), true);
+  assert.equal(await repository.isPeerKeyRevoked({ kid: newKey.kid }), false);
+
+  await assert.rejects(
+    () => repository.upsertPeer({ domain, relayUrl: `https://${domain}/v1`, keys: [oldKey], trustMode: 'tofu' }),
+    { code: 'PEER_KEY_REVOKED' }
+  );
+  await assert.rejects(
+    () => repository.upsertPeerWithAudit({
+      domain,
+      relayUrl: `https://${domain}/v1`,
+      keys: [{ kid: `reused-${suffix}`, alg: 'Ed25519', publicKey: oldKey.publicKey }],
+      trustMode: 'tofu',
+      eventType: 'peer.tofu_pinned',
+    }),
+    { code: 'PEER_KEY_REVOKED' }
+  );
+
+  // Partial key revocation: keeping only the non-revoked newKey succeeds
+  const active = await repository.upsertPeer({ domain, relayUrl: `https://${domain}/v1`, keys: [newKey], trustMode: 'tofu' });
+  assert.equal(active.trustMode, 'tofu');
+  assert.deepEqual(active.keys, [newKey]);
+});
+
+test('memory repository mirrors peer_key_tombstones rejection and staged trustMode', async () => {
+  const repository = createMemoryRepository();
+  const domain = 'mem.example.com';
+  const oldKey = { kid: 'k-old', alg: 'Ed25519', publicKey: 'pub-old' };
+  const newKey = { kid: 'k-new', alg: 'Ed25519', publicKey: 'pub-new' };
+
+  const staged = await repository.upsertPeer({ domain, relayUrl: 'https://mem.example.com/v1', keys: [oldKey], trustMode: 'staged' });
+  assert.equal(staged.trustMode, 'staged');
+
+  assert.ok(await repository.recordPeerKeyTombstone({ kid: oldKey.kid, domain, publicKey: oldKey.publicKey, revokedByKid: newKey.kid, revocationSig: 'sig' }));
+  assert.equal(await repository.recordPeerKeyTombstone({ kid: oldKey.kid, domain, publicKey: oldKey.publicKey, revokedByKid: newKey.kid, revocationSig: 'sig' }), null);
+  assert.equal(await repository.isPeerKeyRevoked({ kid: oldKey.kid }), true);
+  assert.equal(await repository.isPeerKeyRevoked({ publicKey: oldKey.publicKey }), true);
+
+  await assert.rejects(
+    () => repository.upsertPeer({ domain, relayUrl: 'https://mem.example.com/v1', keys: [oldKey], trustMode: 'tofu' }),
+    { code: 'PEER_KEY_REVOKED' }
+  );
+  await assert.rejects(
+    () => repository.upsertPeerWithAudit({
+      domain,
+      relayUrl: 'https://mem.example.com/v1',
+      keys: [{ kid: 'k-other', alg: 'Ed25519', publicKey: oldKey.publicKey }],
+      trustMode: 'tofu',
+      eventType: 'peer.tofu_pinned',
+    }),
+    { code: 'PEER_KEY_REVOKED' }
+  );
+
+  const promoted = await repository.upsertPeer({ domain, relayUrl: 'https://mem.example.com/v1', keys: [newKey], trustMode: 'tofu' });
+  assert.equal(promoted.trustMode, 'tofu');
 });

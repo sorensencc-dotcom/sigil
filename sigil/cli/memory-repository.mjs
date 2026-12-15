@@ -66,6 +66,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
   const consumedLoginJtis = new Map();
   const oidcIssuerAllowlist = new Map();
   const peerRelays = new Map();
+  const peerKeyTombstones = new Map();
   const streamSequences = new Map();
   const relayJobs = new Map();
   const auditEvents = [];
@@ -1388,7 +1389,32 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const entry = oidcIssuerAllowlist.get(issuer);
       if (entry) entry.enabled = false;
     },
+    async recordPeerKeyTombstone({ kid, domain, publicKey, revokedAt = new Date(), revokedByKid, revocationSig }) {
+      if (peerKeyTombstones.has(kid)) return null;
+      const timestamp = (revokedAt instanceof Date ? revokedAt : new Date(revokedAt)).toISOString();
+      const record = { kid, domain, publicKey, revokedAt: timestamp, revokedByKid, revocationSig };
+      undoMapSet(peerKeyTombstones, kid);
+      peerKeyTombstones.set(kid, record);
+      return record;
+    },
+    async isPeerKeyRevoked({ kid = null, publicKey = null } = {}) {
+      if (kid && peerKeyTombstones.has(kid)) return true;
+      if (publicKey) {
+        for (const t of peerKeyTombstones.values()) {
+          if (t.publicKey === publicKey) return true;
+        }
+      }
+      return false;
+    },
     async upsertPeer({ domain, relayUrl, wsUrl = null, keys, trustMode, now = new Date() }) {
+      for (const k of keys ?? []) {
+        if ((k?.kid && peerKeyTombstones.has(k.kid)) || (k?.publicKey && [...peerKeyTombstones.values()].some((t) => t.publicKey === k.publicKey))) {
+          throw Object.assign(
+            new Error(`Peer key "${k.kid}" for "${domain}" has been revoked`),
+            { code: 'PEER_KEY_REVOKED', domain, kid: k.kid, publicKey: k.publicKey }
+          );
+        }
+      }
       const timestamp = (now instanceof Date ? now : new Date(now)).toISOString();
       const existing = peerRelays.get(domain);
       const record = {
