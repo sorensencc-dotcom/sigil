@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { discoverPeer } from './peer-discovery.mjs';
 import { createMemoryRepository } from '../../cli/memory-repository.mjs';
 import { resolvePeer, rotatePeer } from './peer-discovery.mjs';
 import { validatePeerDocument } from './peer-discovery.mjs';
+import { buildPeerDocument } from './well-known-document.mjs';
 
 function jsonResponse(body, { ok = true, status = 200 } = {}) {
   return { ok, status, json: async () => body };
@@ -254,4 +256,54 @@ test('validatePeerDocument rejects an invalid key entry, same as discoverPeer', 
 
 test('validatePeerDocument rejects a non-object/null input', () => {
   assert.throws(() => validatePeerDocument(null), { code: 'PEER_MALFORMED_RESPONSE' });
+});
+
+function signedFixture(now = new Date('2026-12-15T12:00:00.000Z')) {
+  const pair = crypto.generateKeyPairSync('ed25519');
+  const identity = {
+    key_id: 'key_sig_1',
+    public_key_pem: pair.publicKey.export({ type: 'spki', format: 'pem' }),
+    private_key_pem: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  };
+  return buildPeerDocument({
+    identity,
+    domain: 'relay.example.com',
+    endpoint: 'https://relay.example.com/v1',
+    now,
+    ttlSeconds: 3600,
+  });
+}
+
+test('validatePeerDocument enforces requireSigned for unsigned documents while keeping tofu default', () => {
+  assert.doesNotThrow(() => validatePeerDocument(VALID_BODY));
+  assert.throws(() => validatePeerDocument(VALID_BODY, { requireSigned: true }), { code: 'PEER_SIGNATURE_REQUIRED' });
+});
+
+test('validatePeerDocument rejects tampered signed document and unknown signing_kid', () => {
+  const now = new Date('2026-12-15T12:00:00.000Z');
+  const doc = signedFixture(now);
+  assert.doesNotThrow(() => validatePeerDocument(doc, { expectedDomain: 'relay.example.com', requireSigned: true, now }));
+
+  const tampered = { ...doc, relay: { endpoint: 'https://evil.example.com/v1' } };
+  assert.throws(() => validatePeerDocument(tampered, { expectedDomain: 'relay.example.com', now }), { code: 'PEER_INVALID_SIGNATURE' });
+
+  const unknownKid = { ...doc, signing_kid: 'missing-kid' };
+  assert.throws(() => validatePeerDocument(unknownKid, { expectedDomain: 'relay.example.com', now }), { code: 'PEER_UNKNOWN_SIGNING_KEY' });
+});
+
+test('validatePeerDocument enforces TTL and +/-300s clock skew on issued_at', () => {
+  const issuedAt = new Date('2026-12-15T12:00:00.000Z');
+  const doc = signedFixture(issuedAt);
+
+  // 299s behind issued_at is within ±300s tolerance
+  const withinSkew = new Date('2026-12-15T11:55:01.000Z');
+  assert.doesNotThrow(() => validatePeerDocument(doc, { now: withinSkew }));
+
+  // 301s behind issued_at is rejected
+  const tooEarly = new Date('2026-12-15T11:54:59.000Z');
+  assert.throws(() => validatePeerDocument(doc, { now: tooEarly }), { code: 'PEER_NOT_YET_VALID' });
+
+  // At or after expires_at (13:00:00Z) is rejected
+  const expired = new Date('2026-12-15T13:00:00.000Z');
+  assert.throws(() => validatePeerDocument(doc, { now: expired }), { code: 'PEER_EXPIRED' });
 });
