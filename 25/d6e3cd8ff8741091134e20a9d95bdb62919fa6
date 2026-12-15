@@ -1,0 +1,16 @@
+sigil/relay/v1/transport-libp2p/p2p-control-protocol.mjs
+  h_5c172e9b435f5a 18,21,26-153,156-159,167-168,183-196
+sigil/relay/v1/transport-libp2p/p2p-control-protocol.test.mjs
+  h_5c172e9b435f5a 5-6,52-172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "25d6e3cd8ff8741091134e20a9d95bdb62919fa6",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
