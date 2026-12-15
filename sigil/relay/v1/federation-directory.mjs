@@ -37,6 +37,16 @@ export function verifyDirectoryPayload(signedPayload, publicKeyPem) {
   }
 }
 
+export function publicKeySetFromPem(publicKeyPem, preferredKid = null) {
+  const keyObject = crypto.createPublicKey(publicKeyPem);
+  const spkiDer = keyObject.export({ type: 'spki', format: 'der' });
+  const publicKey = spkiDer.toString('base64url');
+  const kid = (typeof preferredKid === 'string' && preferredKid.length > 0)
+    ? preferredKid
+    : 'key_' + crypto.createHash('sha256').update(spkiDer).digest('hex').slice(0, 16);
+  return [{ kid, alg: 'Ed25519', publicKey }];
+}
+
 export class FederationDirectoryService {
   constructor({
     db,
@@ -156,14 +166,13 @@ export class FederationDirectoryService {
     const { link_id, issuer_owner_id, issuer_endpoint_id, issuer_public_key_pem, allowed_capabilities } = responseBody;
     await this.db.withTransaction(async (tx) => {
       await tx.query(
-        'INSERT INTO peer_relays (domain, relay_url, public_key_pem, status, created_at, updated_at) ' +
-        'VALUES ($1, $2, $3, \'active\', NOW(), NOW()) ' +
+        'INSERT INTO peer_relays (domain, relay_url, keys, trust_mode, discovered_at, updated_at, last_resolved_at) ' +
+        'VALUES ($1, $2, $3::jsonb, \'static\', NOW(), NOW(), NOW()) ' +
         'ON CONFLICT (domain) DO UPDATE ' +
         'SET relay_url = EXCLUDED.relay_url, ' +
-        '    public_key_pem = EXCLUDED.public_key_pem, ' +
-        '    status = \'active\', ' +
-        '    updated_at = NOW()',
-        [responseBody.issuer_domain || new URL(targetRelayUrl).hostname, targetRelayUrl, issuer_public_key_pem]
+        '    keys = EXCLUDED.keys, trust_mode = EXCLUDED.trust_mode, ' +
+        '    updated_at = NOW(), last_resolved_at = NOW()',
+        [responseBody.issuer_domain || new URL(targetRelayUrl).hostname, targetRelayUrl, JSON.stringify(publicKeySetFromPem(issuer_public_key_pem))]
       );
       await tx.query(
         'INSERT INTO directory_links ( ' +
@@ -239,11 +248,11 @@ export class FederationDirectoryService {
         ? JSON.parse(invite.allowed_capabilities_json)
         : invite.allowed_capabilities_json;
       await tx.query(
-        'INSERT INTO peer_relays (domain, relay_url, public_key_pem, status, created_at, updated_at) ' +
-        'VALUES ($1, $2, $3, \'active\', NOW(), NOW()) ' +
+        'INSERT INTO peer_relays (domain, relay_url, keys, trust_mode, discovered_at, updated_at, last_resolved_at) ' +
+        'VALUES ($1, $2, $3::jsonb, \'static\', NOW(), NOW(), NOW()) ' +
         'ON CONFLICT (domain) DO UPDATE ' +
-        'SET public_key_pem = EXCLUDED.public_key_pem, status = \'active\', updated_at = NOW()',
-        [redeemer_domain, 'https://' + redeemer_domain, redeemer_public_key_pem]
+        'SET keys = EXCLUDED.keys, trust_mode = EXCLUDED.trust_mode, updated_at = NOW(), last_resolved_at = NOW()',
+        [redeemer_domain, 'https://' + redeemer_domain, JSON.stringify(publicKeySetFromPem(redeemer_public_key_pem, signedRequest.signature?.key_id))]
       );
       await tx.query(
         'INSERT INTO directory_links ( ' +

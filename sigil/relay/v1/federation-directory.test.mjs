@@ -73,8 +73,9 @@ function createMockDb() {
       }
 
       if (normalizedSql.startsWith('INSERT INTO peer_relays')) {
-        const [domain, relay_url, public_key_pem] = params;
-        const record = { domain, relay_url, public_key_pem, status: 'active', updated_at: new Date() };
+        const [domain, relay_url, keysJson] = params;
+        const keys = typeof keysJson === 'string' ? JSON.parse(keysJson) : keysJson;
+        const record = { domain, relay_url, keys, trust_mode: 'static', updated_at: new Date() };
         peerRelays.set(domain, record);
         return { rows: [record], rowCount: 1 };
       }
@@ -227,8 +228,14 @@ test('handleLinkRedemption accepts valid signed redemption request and transitio
   assert.equal(inv.uses_count, 1);
   assert.equal(inv.state, 'exhausted');
 
-  // Peer relay registered
-  assert.ok(dbA.peerRelays.has('relay-b.test'));
+  // Peer relay registered with 016_peer_relays.sql schema
+  const peer = dbA.peerRelays.get('relay-b.test');
+  assert.ok(peer);
+  assert.equal(peer.trust_mode, 'static');
+  assert.ok(Array.isArray(peer.keys) && peer.keys.length === 1);
+  assert.equal(peer.keys[0].kid, 'key_b');
+  assert.equal(peer.keys[0].alg, 'Ed25519');
+  assert.equal(typeof peer.keys[0].publicKey, 'string');
 
   // Link created
   assert.ok(dbA.directoryLinks.has(result.link_id));
