@@ -1,0 +1,14 @@
+docs/superpowers/specs/2026-12-15-sigil-peer-gossip-directory-brokers-design.md
+  h_5c172e9b435f5a 1-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "412f9face2a77e2ef0dcc370ef9f7862a8d71eaa",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
