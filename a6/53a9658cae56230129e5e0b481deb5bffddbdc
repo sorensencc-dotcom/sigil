@@ -1,0 +1,20 @@
+sigil/cli/memory-repository.mjs
+  h_5c172e9b435f5a 69,1392-1408,1410-1417
+sigil/migrations/048_peer_tombstones_and_staging.sql
+  h_5c172e9b435f5a 1-25
+sigil/relay/v1/postgres-repository.mjs
+  h_5c172e9b435f5a 2140-2189,2191,2231
+sigil/relay/v1/postgres-repository.peer.test.mjs
+  h_5c172e9b435f5a 10,156-232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a653a9658cae56230129e5e0b481deb5bffddbdc",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
