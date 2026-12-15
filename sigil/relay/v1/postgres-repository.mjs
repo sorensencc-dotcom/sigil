@@ -2137,7 +2137,58 @@ export class PostgresRepository {
   async disableOidcIssuerAllowlist(issuer) {
     await this.pool.query('UPDATE oidc_issuer_allowlist SET enabled = FALSE WHERE issuer = $1', [issuer]);
   }
+  async assertNoRevokedPeerKeys(keys, domain, client = this.pool) {
+    if (!Array.isArray(keys) || keys.length === 0) return;
+    const kids = keys.map((k) => k?.kid).filter((v) => typeof v === 'string' && v.length > 0);
+    const pubKeys = keys.map((k) => k?.publicKey).filter((v) => typeof v === 'string' && v.length > 0);
+    if (kids.length === 0 && pubKeys.length === 0) return;
+    const result = await client.query(
+      `SELECT kid, public_key FROM peer_key_tombstones
+       WHERE kid = ANY($1::text[]) OR public_key = ANY($2::text[])
+       LIMIT 1`,
+      [kids, pubKeys]
+    );
+    if (result.rows[0]) {
+      const hit = result.rows[0];
+      throw Object.assign(
+        new Error(`Peer key "${hit.kid}" for "${domain}" has been revoked`),
+        { code: 'PEER_KEY_REVOKED', domain, kid: hit.kid, publicKey: hit.public_key }
+      );
+    }
+  }
+  async recordPeerKeyTombstone({ kid, domain, publicKey, revokedAt = new Date(), revokedByKid, revocationSig }, client = this.pool) {
+    const timestamp = revokedAt instanceof Date ? revokedAt.toISOString() : new Date(revokedAt).toISOString();
+    const result = await client.query(
+      `INSERT INTO peer_key_tombstones (kid, domain, public_key, revoked_at, revoked_by_kid, revocation_sig)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (kid) DO NOTHING
+       RETURNING kid, domain, public_key, revoked_at, revoked_by_kid, revocation_sig`,
+      [kid, domain, publicKey, timestamp, revokedByKid, revocationSig]
+    );
+    if (!result.rows[0]) return null;
+    const row = result.rows[0];
+    return {
+      kid: row.kid,
+      domain: row.domain,
+      publicKey: row.public_key,
+      revokedAt: row.revoked_at instanceof Date ? row.revoked_at.toISOString() : row.revoked_at,
+      revokedByKid: row.revoked_by_kid,
+      revocationSig: row.revocation_sig,
+    };
+  }
+  async isPeerKeyRevoked({ kid = null, publicKey = null } = {}, client = this.pool) {
+    if (!kid && !publicKey) return false;
+    const result = await client.query(
+      `SELECT 1 FROM peer_key_tombstones
+       WHERE ($1::text IS NOT NULL AND kid = $1)
+          OR ($2::text IS NOT NULL AND public_key = $2)
+       LIMIT 1`,
+      [kid, publicKey]
+    );
+    return result.rowCount > 0;
+  }
   async upsertPeer({ domain, relayUrl, wsUrl = null, keys, trustMode, now = new Date() } = {}) {
+    await this.assertNoRevokedPeerKeys(keys, domain, this.pool);
     const timestamp = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
     const result = await this.pool.query(
       `INSERT INTO peer_relays (domain, relay_url, ws_url, keys, trust_mode, discovered_at, updated_at, last_resolved_at)
@@ -2177,6 +2228,7 @@ export class PostgresRepository {
   async upsertPeerWithAudit({ domain, relayUrl, wsUrl = null, keys, trustMode, now = new Date(), eventType, actorHumanId = null, endpointId = null, payload = {} } = {}) {
     const timestamp = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
     return this.withTransaction(async (client) => {
+      await this.assertNoRevokedPeerKeys(keys, domain, client);
       const result = await client.query(
         `INSERT INTO peer_relays (domain, relay_url, ws_url, keys, trust_mode, discovered_at, updated_at, last_resolved_at)
          VALUES ($1, $2, $3, $4, $5, $6, $6, $6)
