@@ -615,6 +615,7 @@ Each layer must prove:
 ## Reason Network comparison
 
 This section compares the design with Reason Network using the public page at https://reasonmachines.com/network and the README.md, DESIGN.md and SECURITY.md files of github.com/reason-machines/reason-network on branch main, both read on 2026-10-18 (America/New_York). Nothing was run, and the Rust source was not read. This section replaces the earlier "no public spec" note.
+Note (2026-12-16): Reason Network's public page moved to https://reason.bot/network, and https://reasonmachines.com/network now redirects there.
 
 ### What overlaps
 
