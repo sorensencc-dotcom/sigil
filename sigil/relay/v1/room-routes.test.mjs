@@ -361,6 +361,60 @@ test('history items carry canonical_bytes unchanged from the repository', async 
   });
 });
 
+test('view=compact projects history and the default page stays the repository row', async () => {
+  await withServer(async (port, repository) => {
+    const roomId = (await call(port, 'POST', '/v1/rooms', 'Bearer chris-web', { name: 'compact' })).body.room.conversation_id;
+    const message = {
+      message_id: 'msg_compact_1', conversation_id: roomId, message_type: 'room.message',
+      sender: { endpoint_id: 'ep_web', owner_id: 'usr_chris' }, broadcast_scope: { conversation_id: roomId },
+      body: { text: 'hello compact', thread_root_id: 'msg_root', mentions: ['ep_claude'] },
+      idempotency_key: 'idem_compact_1', created_at: '2026-10-02T12:00:00.000Z', expires_at: '2026-10-02T13:00:00.000Z',
+      signature: { algorithm: 'Ed25519', key_id: 'key_1', value: 'sig_value' },
+    };
+    const event = {
+      message_id: 'msg_compact_2', conversation_id: roomId, message_type: 'room.event',
+      sender: { endpoint_id: 'ep_web', owner_id: 'usr_chris' }, broadcast_scope: { conversation_id: roomId },
+      body: { kind: 'router_failed', endpoint_ids: [] },
+      idempotency_key: 'idem_compact_2', created_at: '2026-10-02T12:00:01.000Z', expires_at: '2026-10-02T13:00:00.000Z',
+    };
+    await repository.persistAcceptedEnvelope({ envelope: message, message_id: message.message_id, canonical_hash: 'h1', canonical_bytes: Buffer.from('stored-signed-bytes'), roomSeq: 1n, roomFanout: [] });
+    await repository.persistAcceptedEnvelope({ envelope: event, message_id: event.message_id, canonical_hash: 'h2', canonical_bytes: Buffer.from('stored-event-bytes'), roomSeq: 2n, roomFanout: [] });
+    const stored = JSON.parse(JSON.stringify(await repository.listRoomMessages(roomId, 0n, 100)));
+    const plain = await call(port, 'GET', `/v1/rooms/${roomId}/messages?after_seq=0`, 'Bearer chris-web');
+    const full = await call(port, 'GET', `/v1/rooms/${roomId}/messages?after_seq=0&view=full`, 'Bearer chris-web');
+    assert.equal(plain.status, 200);
+    assert.deepEqual(plain.body.items, stored);
+    assert.deepEqual(full.body.items, stored);
+    assert.equal(plain.body.has_more, false);
+    assert.equal(plain.body.next_after_seq, '2');
+    const compact = await call(port, 'GET', `/v1/rooms/${roomId}/messages?after_seq=0&view=compact`, 'Bearer chris-web');
+    assert.equal(compact.status, 200);
+    assert.equal(compact.body.code, 'OK');
+    assert.equal(compact.body.has_more, false);
+    assert.equal(compact.body.next_after_seq, '2');
+    assert.deepEqual(compact.body.items, [
+      {
+        room_seq: '1', message_id: 'msg_compact_1', message_type: 'room.message',
+        sender: { endpoint_id: 'ep_web', display_name: 'ep_web' }, text: 'hello compact',
+        thread_root_id: 'msg_root', mentions: ['ep_claude'], created_at: '2026-10-02T12:00:00.000Z',
+      },
+      {
+        room_seq: '2', message_id: 'msg_compact_2', message_type: 'room.event',
+        sender: { endpoint_id: 'ep_web', display_name: 'ep_web' }, text: null,
+        mentions: [], created_at: '2026-10-02T12:00:01.000Z',
+      },
+    ]);
+    assert.equal(JSON.stringify(compact.body.items).includes('canonical_bytes'), false);
+    assert.equal(JSON.stringify(compact.body.items).includes('signature'), false);
+    const bad = await call(port, 'GET', `/v1/rooms/${roomId}/messages?after_seq=0&view=brief`, 'Bearer chris-web');
+    assert.equal(bad.status, 400);
+    assert.equal(bad.body.code, 'INVALID_REQUEST');
+    const older = await call(port, 'GET', `/v1/rooms/${roomId}/messages?before_seq=latest&view=compact`, 'Bearer chris-web');
+    assert.equal(older.status, 200);
+    assert.equal(older.body.items.at(-1).canonical_bytes, Buffer.from('stored-event-bytes').toString('base64url'));
+  });
+});
+
 test('bounded history and search pages are room-scoped and use exclusive cursors', async () => {
   await withServer(async (port, repository) => {
     const roomId = (await call(port, 'POST', '/v1/rooms', 'Bearer chris-web', { name: 'searchable' })).body.room.conversation_id;

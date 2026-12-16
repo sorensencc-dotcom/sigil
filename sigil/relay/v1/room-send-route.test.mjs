@@ -128,6 +128,19 @@ test('an invalid body answers 400 INVALID_ENVELOPE and a body sender cannot chan
   });
 });
 
+test('a human post may include a handoff object and rejects an unknown field inside it', async () => {
+  await withWorld(async (w) => {
+    const ok = await send(w, 'room_1', { text: 'pausing', idempotency_key: 'k_handoff', handoff: { summary: 'Paused after the send path.', remaining: ['compact read'] } });
+    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    const row = await w.repository.lookupRoomMessage('room_1', ok.body.message_id);
+    assert.deepEqual(row.envelope.body.handoff, { summary: 'Paused after the send path.', remaining: ['compact read'] });
+    const bad = await send(w, 'room_1', { text: 'pausing', idempotency_key: 'k_handoff_bad', handoff: { summary: 'x', note: 'no' } });
+    assert.equal(bad.status, 400);
+    assert.equal(bad.body.code, 'INVALID_ENVELOPE');
+    assert.match(bad.body.message, /unknown field/);
+  });
+});
+
 test('the send route refuses attachment references with no matching upload (#276)', async () => {
   await withWorld(async (w) => {
     const attachments = [{ attachment_id: 'att_1', media_type: 'image/png', bytes: 10, sha256: 'a'.repeat(64) }];

@@ -65,6 +65,23 @@ test('room methods call the room routes', async () => {
   ]);
 });
 
+test('listRoomMessages appends view=compact only when compact is true', async () => {
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url.replace('http://relay', ''));
+    return { ok: true, status: 200, text: async () => JSON.stringify({ items: [], next_after_seq: '0' }) };
+  };
+  const client = new RelayClient({ baseUrl: 'http://relay', token: 't', fetchImpl });
+  await client.listRoomMessages('room_1', '5', 20);
+  await client.listRoomMessages('room_1', '5', 20, false);
+  await client.listRoomMessages('room_1', '5', 20, true);
+  assert.deepEqual(calls, [
+    '/v1/rooms/room_1/messages?after_seq=5&limit=20',
+    '/v1/rooms/room_1/messages?after_seq=5&limit=20',
+    '/v1/rooms/room_1/messages?after_seq=5&limit=20&view=compact',
+  ]);
+});
+
 test('failRoomInvocation sends invocation_id in body when provided', async () => {
   const calls = [];
   const fetchImpl = async (url, options = {}) => {
