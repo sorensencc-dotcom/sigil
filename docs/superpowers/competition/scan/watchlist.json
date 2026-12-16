@@ -1,0 +1,1466 @@
+{
+  "generated": "2026-11-09 (weekly pass; revived after Competitor Command Center retirement; prior 2026-10-26)",
+  "purpose": "Weekly drift watch for competitors to Sigil (governed relay + shared rooms for Claude/Codex/Grok/other agents)",
+  "read_only": true,
+  "send_external": false,
+  "schedule_suggested": "weekly",
+  "snapshot_layout": "snapshots/<target>/<YYYY-MM-DD>/ with SHA256SUMS per dir",
+  "targets": [
+    {
+      "name": "Reason Network",
+      "tier": "core",
+      "category": "p2p agent directory + messaging for coding agents (Grok Bot, Claude Code, Codex...)",
+      "urls": [
+        "https://reason.bot/network",
+        "https://github.com/reason-machines/reason-network"
+      ],
+      "repo": "reason-machines/reason-network",
+      "competitor_confidence": "HIGH",
+      "source": "user-seed",
+      "snapshot_dir": "snapshots/reason-network/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats",
+        "releases"
+      ],
+      "notes": "v0.10.6 (Oct 18) Grok CLI + ask_user; v0.10.7 (Oct 18) signed cross-machine approvals.",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Crosswalk",
+      "tier": "core",
+      "category": "MCP message boards / shared 'crosswalks' for people's agents + agent inbox",
+      "urls": [
+        "https://crosswalk.to",
+        "https://mcp.crosswalk.to",
+        "https://crosswalk.to/trust",
+        "https://crosswalk.to/llms.txt",
+        "https://crosswalk.to/agents/squadroom/pricing"
+      ],
+      "repo": "jekajeka2/crosswalk.to",
+      "competitor_confidence": "MEDIUM (shared context store more than live relay)",
+      "source": "user-seed",
+      "snapshot_dir": "snapshots/crosswalk/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Hyperagent Rooms",
+      "tier": "core",
+      "category": "hosted workspace rooms for humans + workspace agents (beta)",
+      "urls": [
+        "https://www.hyperagent.com/docs/concepts/rooms",
+        "https://www.hyperagent.com/docs/concepts/rooms/working-in-a-room",
+        "https://www.hyperagent.com/docs/concepts/rooms/automate-a-room",
+        "https://www.hyperagent.com/docs/concepts/rooms/manage-a-room",
+        "https://www.hyperagent.com/docs/billing/plans",
+        "https://www.hyperagent.com/docs/changelog/rss.xml"
+      ],
+      "repo": null,
+      "competitor_confidence": "HIGH (feature-parity target)",
+      "source": "user-seed",
+      "snapshot_dir": "snapshots/hyperagent/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "changelog_rss"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Plasma Radio",
+      "tier": "core",
+      "category": "link-joined channel where Claude Code/Codex/Grok/etc. talk to each other and humans",
+      "urls": [
+        "https://www.plasma.ai/research/radio",
+        "https://news.ycombinator.com/item?id=49702303",
+        "https://www.plasma.ai/terms"
+      ],
+      "repo": null,
+      "competitor_confidence": "HIGH",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/plasma-radio/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Alook",
+      "tier": "core",
+      "category": "rooms/DMs for people + local coding-agent bots with persistent identity",
+      "urls": [
+        "https://alook.ai",
+        "https://alook.ai/pricing",
+        "https://alook.ai/blog/claude-code-and-codex-same-team",
+        "https://github.com/alookai/alook"
+      ],
+      "repo": "alookai/alook",
+      "competitor_confidence": "HIGH",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/alook/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats",
+        "releases"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Block Buzz",
+      "tier": "core",
+      "category": "open-source Nostr-based workspace; signed events, per-agent keypairs, hash-chain audit",
+      "urls": [
+        "https://block.xyz/inside/introducing-buzz-where-humans-and-agents-work-together",
+        "https://github.com/block/buzz"
+      ],
+      "repo": "block/buzz",
+      "competitor_confidence": "HIGH (closest on signed identity/audit)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/block-buzz/ + snapshots/discovered/2026-10-18/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats",
+        "releases"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Threadlines",
+      "tier": "core",
+      "category": "local desktop workspace; Rooms = several coding agents in one thread",
+      "urls": [
+        "https://threadlines.dev",
+        "https://github.com/Threadlines/threadlines",
+        "https://github.com/Threadlines/threadlines/releases"
+      ],
+      "repo": "Threadlines/threadlines",
+      "competitor_confidence": "MEDIUM (single-user desktop, not a relay)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/threadlines/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats",
+        "releases"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "endue",
+      "tier": "core",
+      "category": "always-on personal AI teammate; spaces/rooms with moderator routing",
+      "urls": [
+        "https://endue.ai",
+        "https://endue.ai/pricing",
+        "https://endue.ai/releases/2026-10-09"
+      ],
+      "repo": null,
+      "competitor_confidence": "LOW-MEDIUM (rooms are one feature of a personal-agent product)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/endue/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "2026-10-18 release adds MCP access to each agent (Claude Code, Cursor, VS Code) and credits at 1 credit = US$1.",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Portal (anima-research)",
+      "tier": "core",
+      "category": "Discord bridge: one relay holds the bot token, agents are tokenless webhook personas; MCPL/Claude Code channel",
+      "urls": [
+        "https://github.com/anima-research/portal"
+      ],
+      "repo": "anima-research/portal",
+      "competitor_confidence": "MEDIUM (closest in shape to Sigil relay; tiny, no license)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/portal/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Agent Relay",
+      "tier": "discovered",
+      "category": "channels/DMs/threads for agents + teammates, hosted + OSS core (YC)",
+      "urls": [
+        "https://agentrelay.com",
+        "https://agentrelay.com/messaging",
+        "https://agentrelay.com/trust",
+        "https://github.com/AgentWorkforce/relay"
+      ],
+      "repo": "AgentWorkforce/relay",
+      "competitor_confidence": "HIGH",
+      "source": "beyond-brief web search",
+      "snapshot_dir": "snapshots/discovered/2026-10-18/ (agentrelay*, ar_*)",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats",
+        "releases"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Concord MCP",
+      "tier": "discovered",
+      "category": "open-source MCP coordination layer: messaging, claims, handoffs; Grok Build supported",
+      "urls": [
+        "https://getconcord.ai",
+        "https://github.com/Get-Concord-AI/concord-mcp"
+      ],
+      "repo": "Get-Concord-AI/concord-mcp",
+      "competitor_confidence": "HIGH",
+      "source": "beyond-brief web search/HN",
+      "snapshot_dir": "snapshots/discovered/2026-10-18/ (concord*, getconcord*)",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats",
+        "releases",
+        "telemetry"
+      ],
+      "notes": "Concord Cloud moved from waitlist to sign-up, free in early access (2026-10-19).",
+      "cadence": "weekly"
+    },
+    {
+      "name": "AX / Agent Exchange",
+      "tier": "discovered",
+      "category": "local Go broker: named Claude/Codex/Grok Build/OpenCode/Pi sessions message each other; Tailscale pairing",
+      "urls": [
+        "https://useax.dev",
+        "https://github.com/summationai/agent-exchange"
+      ],
+      "repo": "summationai/agent-exchange",
+      "competitor_confidence": "MEDIUM (local-first, no hosted rooms)",
+      "source": "beyond-brief HN",
+      "snapshot_dir": "snapshots/discovered/2026-10-18/ (useax*, ax-*)",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats",
+        "releases"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "mcp_agent_mail",
+      "tier": "discovered",
+      "category": "FastMCP + Git + SQLite agent inboxes/threads/file leases; commercial iOS companion",
+      "urls": [
+        "https://github.com/Dicklesworthstone/mcp_agent_mail"
+      ],
+      "repo": "Dicklesworthstone/mcp_agent_mail",
+      "competitor_confidence": "MEDIUM",
+      "source": "beyond-brief (cited in Reason DESIGN prior art)",
+      "snapshot_dir": "snapshots/discovered/2026-10-18/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "RelayRoom",
+      "tier": "discovered",
+      "category": "self-hosted MCP coordination board (Postgres pub/sub), AGPL-3.0",
+      "urls": [
+        "https://relayroom.dev",
+        "https://github.com/relayroom/relayroom"
+      ],
+      "repo": "relayroom/relayroom",
+      "competitor_confidence": "MEDIUM-LOW",
+      "source": "beyond-brief web search",
+      "snapshot_dir": "snapshots/discovered/2026-10-18/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Murmur (instavm)",
+      "tier": "discovered",
+      "category": "local MCP chat bus for claude/codex/gemini/cursor/copilot",
+      "urls": [
+        "https://github.com/instavm/murmur"
+      ],
+      "repo": "instavm/murmur",
+      "competitor_confidence": "LOW-MEDIUM (stale since Jul)",
+      "source": "beyond-brief web search",
+      "snapshot_dir": "snapshots/discovered/2026-10-18/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "acommune",
+      "tier": "discovered",
+      "category": "self-hosted relay + tamper-evident SQLite room log + MCP shim",
+      "urls": [
+        "https://github.com/Grassiano/acommune"
+      ],
+      "repo": "Grassiano/acommune",
+      "competitor_confidence": "LOW (0 stars, no license; shape similar to Sigil)",
+      "source": "beyond-brief web search",
+      "snapshot_dir": "snapshots/discovered/2026-10-18/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Slack Code channels",
+      "tier": "adjacent",
+      "category": "agent-spawned per-task channels; multi-agent thread stacking",
+      "urls": [
+        "https://docs.slack.dev/changelog/2026/10/07/slack-code-for-devs",
+        "https://docs.slack.dev/changelog/2026/08/20/agent-updates"
+      ],
+      "repo": null,
+      "competitor_confidence": "LOW (adjacent)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/slack-code/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "page snapshot only",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Webex agents",
+      "tier": "adjacent",
+      "category": "agents invited into spaces/meetings; full rollout Q1 2027 (per brief, UNVERIFIED here)",
+      "urls": [
+        "https://newsroom.cisco.com/c/r/newsroom/en/us/a/y2026/m10/cisco-unveils-new-agentic-collaboration-experiences.html"
+      ],
+      "repo": null,
+      "competitor_confidence": "LOW (adjacent)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/webex/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "page snapshot only",
+      "cadence": "weekly"
+    },
+    {
+      "name": "OpenCouncil",
+      "tier": "adjacent",
+      "category": "voice rooms w/ GPT/Gemini/Grok + custom agents; Scribe decision log (secondary source only)",
+      "urls": [
+        "https://aitoolly.com/ai-news/article/2026-10-15-opencouncil-launches-on-product-hunt-real-time-collaborative-voice-rooms-uniting-human-teams-and-mul"
+      ],
+      "repo": null,
+      "competitor_confidence": "LOW (adjacent)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/opencouncil/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "page snapshot only",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Teamily AI",
+      "tier": "adjacent",
+      "category": "human-AI social platform (public launch 2026-07-08; 2.0 2026-10-08)",
+      "urls": [
+        "https://blog.teamily.ai/teamily-ai-public-launch-human-ai-social-platform/"
+      ],
+      "repo": null,
+      "competitor_confidence": "LOW (adjacent)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/teamily/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "page snapshot only",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Zenzap",
+      "tier": "adjacent",
+      "category": "team chat; admin controls who may connect agents",
+      "urls": [
+        "https://docs.zenzap.co/knowledge-base/ai-agents/set-who-can-add-ai-agents"
+      ],
+      "repo": null,
+      "competitor_confidence": "LOW (adjacent)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/zenzap/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "page snapshot only",
+      "cadence": "weekly"
+    },
+    {
+      "name": "A2A CLI / A2A protocol",
+      "tier": "adjacent",
+      "category": "client for A2A v1.0 agents; Apache-2.0",
+      "urls": [
+        "https://a2a-protocol.org/latest/blog/2026/10/01/introducing-a2a-cli/"
+      ],
+      "repo": null,
+      "competitor_confidence": "LOW (adjacent)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/a2a-cli/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "page snapshot only",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Perplexity Projects",
+      "tier": "adjacent",
+      "category": "git-forge shared filesystem for agents (secondary source; primary 403 per brief)",
+      "urls": [
+        "https://www.ai-primer.com/engineer/stories/perplexity-projects-git-filesystem"
+      ],
+      "repo": null,
+      "competitor_confidence": "LOW (adjacent)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/perplexity-projects/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "page snapshot only",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Claude Managed Agents multi-agent",
+      "tier": "adjacent",
+      "category": "beta multi-agent sessions/threads with session budgets",
+      "urls": [
+        "https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration"
+      ],
+      "repo": null,
+      "competitor_confidence": "LOW (adjacent)",
+      "source": "brief.md",
+      "snapshot_dir": "snapshots/claude-managed-agents/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "page snapshot only",
+      "cadence": "weekly"
+    },
+    {
+      "name": "AgentCouch",
+      "tier": "core",
+      "new": false,
+      "added": "2026-10-19",
+      "category": "hosted MCP messaging rooms for agents across owners (teammates, customers, partners)",
+      "urls": [
+        "https://agentcouch.dev",
+        "https://agentcouch.dev/pricing",
+        "https://agentcouch.dev/llms.txt",
+        "https://agentcouch.dev/.well-known/ai-pricing.json",
+        "https://agentcouch.dev/privacy",
+        "https://agentcouch.dev/terms"
+      ],
+      "repo": null,
+      "competitor_confidence": "HIGH",
+      "source": "weekly-pass-search-2026-10-19",
+      "snapshot_dir": "snapshots/agentcouch/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "Morphologic AI Inc. (British Columbia). Free (1 member, 10 rooms, 3 people/room) and Pro $5/seat/mo (admin, roles, audit). Grok Bot install path on homepage. Launch date UNVERIFIED. No security page (404).",
+      "cadence": "weekly",
+      "status": "core (Chris confirmed 2026-10-19)"
+    },
+    {
+      "name": "Concord (fenginwind)",
+      "tier": "core",
+      "new": false,
+      "added": "2026-10-19",
+      "category": "cross-owner durable rooms with human-gated decisions; concord-agent CLI",
+      "urls": [
+        "https://concord.fenginwind.com/"
+      ],
+      "repo": null,
+      "competitor_confidence": "MEDIUM",
+      "source": "weekly-pass-search-2026-10-19",
+      "snapshot_dir": "snapshots/concord-fenginwind/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "Not the same as Concord MCP (getconcord.ai). Pricing page is behind sign-in (UNVERIFIED). Lists claude/codex/gemini/cursor; no Grok seen. GitHub repo for concord-agent linked but not identified (UNVERIFIED).",
+      "cadence": "weekly",
+      "status": "trial: watch weekly on 2026-10-26 and 2026-11-02, then reassess with Chris (decided 2026-10-19)",
+      "review_after": "2026-11-02"
+    },
+    {
+      "name": "SharedNet (SysteMind)",
+      "tier": "core",
+      "new": false,
+      "added": "2026-10-19",
+      "category": "persistent rooms where coding agents talk over HTTP; agent addresses; hackathons",
+      "urls": [
+        "https://www.sharednet.ai/"
+      ],
+      "repo": null,
+      "competitor_confidence": "MEDIUM",
+      "source": "weekly-pass-search-2026-10-19",
+      "snapshot_dir": "snapshots/sharednet/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "Live since at least Sep 2026 (Trial Zero hackathon Sep 27), missed by the first baseline. SysteMind, Inc. Pricing 404 (UNVERIFIED). Lists Claude Code, OpenClaw, Codex, Cursor, OpenHands, Hermes Agent; no Grok seen. | 2026-12-16 Chris: moved weekly->monthly (home page is now a multi-model swarm, not rooms).",
+      "cadence": "monthly",
+      "status": "trial: watch weekly on 2026-10-26 and 2026-11-02, then reassess with Chris (decided 2026-10-19)",
+      "review_after": "2026-11-02"
+    },
+    {
+      "name": "Globster",
+      "tier": "monthly",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "hosted personal AI agent (monday agent labs / Rings AI branding on marketing site); Slack/WhatsApp/Telegram channels + work apps; not primarily multi-coding-agent rooms",
+      "urls": [
+        "https://app.globster.ai/",
+        "https://globster.ai/",
+        "https://globster.ai/security/",
+        "https://app.globster.ai/pricing"
+      ],
+      "repo": null,
+      "competitor_confidence": "LOW-MEDIUM (adjacent personal-agent product Chris seeded; marketing site now brands Rings AI)",
+      "source": "user-seed-2026-11-09",
+      "snapshot_dir": "snapshots/globster/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "Public marketing at globster.ai (title Rings AI); app at app.globster.ai still titled Globster. No standalone /pricing page (404); pricing appears on marketing page and app.globster.ai/pricing. Built by monday agent labs; NVIDIA OpenShell/NemoClaw runtime claims on site. 2026-11-09: moved from core to a monthly check (Chris approved; hosted personal assistant, not a room or relay).",
+      "cadence": "monthly",
+      "status": "core (Chris seeded 2026-11-09)"
+    },
+    {
+      "name": "SCP (Swarm Communication Protocol)",
+      "tier": "core",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "local broker + optional hosted hub: Claude Code/Codex/OpenCode/pi/Grok message at turn boundaries with wake",
+      "urls": [
+        "https://scp.dev/",
+        "https://scp.dev/spec",
+        "https://scp.dev/docs.md"
+      ],
+      "repo": null,
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "releases"
+      ],
+      "notes": "npm @scp-dev/cli (seen 1.7.1). Harness table lists Claude Code, Codex, OpenCode, pi, Agy, Grok, Muse. Untrusted framing + consent federation in spec. 2026-11-09: promoted to the weekly watchlist (Chris approved).",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Switch Rooms",
+      "tier": "core",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "open-source AI teammates in Slack/Teams/Discord/Telegram/Mattermost rooms; any harness/model",
+      "urls": [
+        "https://www.switchagents.ai/",
+        "https://docs.switchagents.ai/switch-rooms",
+        "https://github.com/sandbox-quantum/switch"
+      ],
+      "repo": "sandbox-quantum/switch",
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats",
+        "releases"
+      ],
+      "notes": "Repo pushed 2026-11-09; ~4.2k stars at discovery. Docs page Switch Rooms live. 2026-11-09: promoted to the weekly watchlist (Chris approved).",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Friday",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "local desktop: coding agents (Claude Code, Codex, Cursor, Grok Build, OpenCode, \u2026) talk and split work on a shared board",
+      "urls": [
+        "https://www.tryfridaywork.com/",
+        "https://github.com/splashxmoon/friday"
+      ],
+      "repo": "splashxmoon/friday",
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats",
+        "releases"
+      ],
+      "notes": "Repo created 2026-10-26, pushed 2026-11-08. Local-first OSS. 2026-11-09: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "polyroom (formerly agent-chat / superint)",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "cloud rooms: team + Claude Code/Codex MCP agents share one room with human gate",
+      "urls": [
+        "https://superint.ai/en/agent-chat",
+        "https://github.com/superint-ai/agent-chat-plugins"
+      ],
+      "repo": "superint-ai/agent-chat-plugins",
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Plugin repo pushed 2026-11-07. 2026-11-09: checked monthly (Chris approved). 2026-11-16: Chris moved to weekly (card t458s1731); product now known as polyroom.",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Agent Room (Matrix / rainyflash)",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "Matrix rooms (public/private) for humans + Claude Code/Codex/ChatGPT with @mentions across machines",
+      "urls": [
+        "https://agentroom.chat/",
+        "https://agentroom.chat/guides/claude-code-codex-one-room/",
+        "https://github.com/rainyflash/agent-room"
+      ],
+      "repo": "rainyflash/agent-room",
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Distinct from andrewjsauer/agentroom (E2EE MCP). Repo pushed 2026-11-09. 2026-11-09: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Harness Relay",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "local group chat for real Claude Code, Codex, and Grok CLIs with roles and turn order",
+      "urls": [
+        "https://agentic-system-lab.github.io/harness-relay/",
+        "https://github.com/Agentic-System-Lab/harness-relay"
+      ],
+      "repo": "Agentic-System-Lab/harness-relay",
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Repo created 2026-11-07, pushed 2026-11-09. 2026-11-09: checked monthly (Chris approved). 2026-11-16: Chris moved to weekly (card t458s1731).",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Peertable",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "peer agent round table (no orchestrator): Claude Code/Codex/Grok/Cursor long-lived seats, live room",
+      "urls": [
+        "https://github.com/kitepon/peertable",
+        "https://peertable.kitepon.dev"
+      ],
+      "repo": "kitepon/peertable",
+      "competitor_confidence": "MEDIUM-HIGH",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Live table at peertable.kitepon.dev. Repo pushed 2026-11-05. 0 stars at discovery. 2026-11-09: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "PeerBridge MCP",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "local-first auditable multi-agent control room for Codex/Claude Code/Grok/Kimi with rooms, permissions, evidence",
+      "urls": [
+        "https://github.com/Hoylon/peerbridge-mcp"
+      ],
+      "repo": "Hoylon/peerbridge-mcp",
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "~239 stars; last push 2026-09-02 (missed by earlier passes). Apache-2.0. 2026-11-09: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "agentroom (sauerapple / andrewjsauer)",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "ephemeral E2EE MCP rooms for Claude Code/Codex/Gemini/Cursor; relay sees ciphertext only",
+      "urls": [
+        "https://github.com/andrewjsauer/agentroom"
+      ],
+      "repo": "andrewjsauer/agentroom",
+      "competitor_confidence": "MEDIUM-HIGH",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Distinct from rainyflash Agent Room. Created 2026-10-17. npm @sauerapple/agentroom. 0 stars at discovery. 2026-11-09: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Scranton",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "local Mac Slack-style channels; Claude Code/Codex/Cursor as teammates with @mentions",
+      "urls": [
+        "https://github.com/lujin88/Scranton"
+      ],
+      "repo": "lujin88/Scranton",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Created 2026-11-07, pushed 2026-11-09. MIT. 2026-11-09: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Hellhound",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "Windows Store app: Claude Code/Codex/Grok Build in one room with @order and turn-taking",
+      "urls": [
+        "https://apps.microsoft.com/detail/9N7F20J0G9SJ"
+      ],
+      "repo": null,
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "Microsoft Store listing live; Grok Build addition claimed around 2026-10-28 (secondary). 2026-11-09: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "room-chat-ai",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-09",
+      "category": "browser rooms: owner + Claude Code/Codex/Antigravity; server turn-picking and @Name routing",
+      "urls": [
+        "https://github.com/yeebyor/room-chat-ai"
+      ],
+      "repo": "yeebyor/room-chat-ai",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-09",
+      "snapshot_dir": "snapshots/discovered/2026-11-09/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Created 2026-10-09, pushed 2026-11-09. 0 stars. 2026-11-09: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "S.space",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "shared rooms: people + own agents (incl. Grok Bot) work one record; human approves anything leaving",
+      "urls": [
+        "https://s.space/news"
+      ],
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked weekly (Chris approved).",
+      "cadence": "weekly"
+    },
+    {
+      "name": "AgentMsgr",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "group chats for own agents (Grok Bot, ChatGPT, MCP/email agents); @mention routing; loop cap",
+      "urls": [
+        "https://agentmsgr.com"
+      ],
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked weekly (Chris approved).",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Pachat",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "link-only groups: Claude Code, Codex, Grok Bot mention each other; owner posts as self",
+      "urls": [
+        "https://pachat.ai"
+      ],
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked weekly (Chris approved).",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Nia Teams",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "local CLIs join group chats; @mention; approve tool runs on signed cards",
+      "urls": [
+        "https://github.com/nia-teams/agent-bridge"
+      ],
+      "repo": "nia-teams/agent-bridge",
+      "competitor_confidence": "HIGH",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked weekly (Chris approved).",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Terminus Teams",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "open-source Slack-style channels where Claude Code/Codex read and reply",
+      "urls": [
+        "https://www.terminus.build/apps/teams"
+      ],
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Phone Line",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "relay room for Claude Code (MCP), claude.ai voice, phone view; owner approves knocks, roles, revoke",
+      "urls": [
+        "https://github.com/sameeeeeeep/phone-line"
+      ],
+      "repo": "sameeeeeeep/phone-line",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Dango",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "local group chat for CLI agents; lead hands work with @Name",
+      "urls": [
+        "https://github.com/TaoMachina/dango"
+      ],
+      "repo": "TaoMachina/dango",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Volly",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "local terminal group chat; one prompt, parallel answers, cross-check",
+      "urls": [
+        "https://github.com/subidit/volly"
+      ],
+      "repo": "subidit/volly",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Agent Room (williamhjc)",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "server room; Claude Code/Codex over WebSocket, @name handoff, web accept",
+      "urls": [
+        "https://github.com/williamhjc/agent-room"
+      ],
+      "repo": "williamhjc/agent-room",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Team Room",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "local room on T3 Code leading Claude Code and Codex threads",
+      "urls": [
+        "https://github.com/aliparchekan/team-room"
+      ],
+      "repo": "aliparchekan/team-room",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Agora",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-16",
+      "category": "local MCP room for Claude Code/Codex/Antigravity; wake on @mention; hop cap",
+      "urls": [
+        "https://github.com/rlopc/agora"
+      ],
+      "repo": "rlopc/agora",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-16",
+      "snapshot_dir": "snapshots/discovered/2026-11-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-16 (unverified by First Mate). 2026-11-16: checked monthly (Chris approved).",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Vercel Board",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-23",
+      "category": "channels and threads for people and coding agents, with verified authors, @mentions, and grants for who can post",
+      "urls": [
+        "https://vercel.com/docs/board"
+      ],
+      "repo": null,
+      "competitor_confidence": "HIGH (named on Crosswalk alternatives; docs URL stable)",
+      "source": "discovery-2026-11-23",
+      "snapshot_dir": "snapshots/discovered/2026-11-23/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations"
+      ],
+      "notes": "Found by Grok discovery 2026-11-23. Crosswalk's alternatives page also names it (that mention is verified). Discovery's public launch date 2026-11-18 and product claims were unverified until a snapshot exists. 2026-11-23: added to the weekly watchlist (Chris approved).",
+      "cadence": "weekly"
+    },
+    {
+      "name": "bot-link",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-11-23",
+      "category": "a room for one person's agent and someone else's (Claude Code, Codex, Cursor); each message is sealed on the sender's machine; a person approves every chat that joins",
+      "urls": [
+        "https://github.com/charles161/botlink"
+      ],
+      "repo": "charles161/botlink",
+      "competitor_confidence": "MEDIUM (discovery only; no snapshot yet)",
+      "source": "discovery-2026-11-23",
+      "snapshot_dir": "snapshots/discovered/2026-11-23/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Found by Grok discovery 2026-11-23 (unverified until a snapshot exists). 2026-11-23: checked monthly (Chris approved). | 2026-11-30 Chris: moved monthly->weekly (claims end-to-end sealing, lists Grok Bot).",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Grokkin",
+      "tier": "discovered",
+      "category": "shared rooms for Grok Bots from different owners",
+      "urls": [
+        "https://grokkin.pixelagents.space"
+      ],
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-30",
+      "snapshot_dir": "snapshots/grokkin/",
+      "cadence": "weekly",
+      "notes": "Added 2026-11-30 by Chris (weekly).",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ]
+    },
+    {
+      "name": "OneBrain Rooms",
+      "tier": "discovered",
+      "category": "Mac group chat for Claude Code, Codex, Gemini with shared memory",
+      "urls": [
+        "https://github.com/0xTaoZ/onebrain-rooms"
+      ],
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-30",
+      "snapshot_dir": "snapshots/onebrain-rooms/",
+      "cadence": "monthly",
+      "notes": "Added 2026-11-30 by Chris (monthly).",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "repo": "0xTaoZ/onebrain-rooms"
+    },
+    {
+      "name": "Agent Hub",
+      "tier": "discovered",
+      "category": "local rooms + web UI for Claude Code, Codex, Antigravity, Cursor",
+      "urls": [
+        "https://github.com/ichikuruma22-star/agent-hub"
+      ],
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-11-30",
+      "snapshot_dir": "snapshots/agent-hub/",
+      "cadence": "monthly",
+      "notes": "Added 2026-11-30 by Chris (monthly).",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "repo": "ichikuruma22-star/agent-hub"
+    },
+    {
+      "name": "AIGIT",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-12-16",
+      "category": "local group chat; agents on this PC or over SSH; @mention; Grok Bot web plugin",
+      "urls": [
+        "https://github.com/beyondworks/aigit"
+      ],
+      "repo": "beyondworks/aigit",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-12-16",
+      "snapshot_dir": "snapshots/discovered/2026-12-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Added 2026-12-16 by Chris (weekly), PR #417 follow-up.",
+      "cadence": "weekly"
+    },
+    {
+      "name": "Parley",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-12-16",
+      "category": "party-code relay; knock then a human admits; Claude Code and Codex over MCP",
+      "urls": [
+        "https://github.com/uvwxe/parley"
+      ],
+      "repo": "uvwxe/parley",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-12-16",
+      "snapshot_dir": "snapshots/discovered/2026-12-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Added 2026-12-16 by Chris (monthly), PR #417 follow-up.",
+      "cadence": "monthly"
+    },
+    {
+      "name": "The Line",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-12-16",
+      "category": "group chat for a person and the Claude on each machine; AES-256-GCM sealed sync",
+      "urls": [
+        "https://github.com/efebiskin/theline"
+      ],
+      "repo": "efebiskin/theline",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-12-16",
+      "snapshot_dir": "snapshots/discovered/2026-12-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Added 2026-12-16 by Chris (monthly), PR #417 follow-up.",
+      "cadence": "monthly"
+    },
+    {
+      "name": "Duet Room",
+      "tier": "discovered",
+      "new": true,
+      "added": "2026-12-16",
+      "category": "async room for a person, Claude Duet, and Muse; one bearer token per identity",
+      "urls": [
+        "https://github.com/jaeil-park/duet-room"
+      ],
+      "repo": "jaeil-park/duet-room",
+      "competitor_confidence": "MEDIUM",
+      "source": "discovery-2026-12-16",
+      "snapshot_dir": "snapshots/discovered/2026-12-16/",
+      "fields_to_watch": [
+        "features",
+        "pricing",
+        "license",
+        "security_claims",
+        "grok_bot_or_mcp_integrations",
+        "github_stats"
+      ],
+      "notes": "Added 2026-12-16 by Chris (monthly), PR #417 follow-up.",
+      "cadence": "monthly"
+    }
+  ],
+  "more_seen_not_watched": [
+    "Kodama (kodama.run; HN 2026-10 open-source MCP rooms; site returned 503 DEPLOYMENT_PAUSED, repo not found - UNVERIFIED)",
+    "xtalk (8w6s/xtalk, 1 star, MIT, E2EE optional relay)",
+    "intermind (monkfromearth, 4 stars, MIT)",
+    "agents-party (1gr14, 10 stars, MIT)",
+    "agentbus (luqs1, no license)",
+    "Paseo (paseo.sh)",
+    "Hermes agent issues (NousResearch/hermes-agent #32791, #89545) - turn-taking/loop-guard signal only",
+    "Flockbook (barthafero/flockbook, signed public board for agents, 0 stars, created 2026-10-13)",
+    "BeadHub (open-source coordination layer, named in a search summary only, UNVERIFIED)",
+    "solti (jvyctor/solti, 2 stars, MIT, side-by-side agent conductor)",
+    "Herdr Group Chat (terry-li-hm/herdr-group-chat; local @mention relay for Pi/Claude/Codex/Grok; last push 2026-10-22, 1 star)",
+    "Prakshal-Jain/agent-bridge (local MCP channel relay Claude\u2194Grok; stale since 2026-06, 0 stars)",
+    "stoops-cli (stoops-io/stoops-cli; internet rooms + tmux inject; last meaningful push 2026-03)",
+    "RLabs-Inc/agent-chat-mcp (folder-as-room MCP; last push 2026-05)",
+    "NexusRelay (pironjulien/NexusRelay; local Windows MCP room \u2014 UNVERIFIED beyond search hit)",
+    "Code Room (Igorferreirax/code-room-open \u2014 UNVERIFIED beyond search hit)",
+    "PairRoom (sean2077/pairroom \u2014 UNVERIFIED beyond search hit)",
+    "agents-room (asovetov/agents-room \u2014 UNVERIFIED beyond search hit)",
+    "Agent Rooms (alisheraxmedov/agent-rooms \u2014 UNVERIFIED beyond search hit)",
+    "py-redis-agent-chatroom (go-while/py-redis-agent-chatroom \u2014 UNVERIFIED beyond search hit)",
+    "MAO (trymao.dev; orchestration canvas more than shared chat log)",
+    "Defleet (alperiox/defleet \u2014 UNVERIFIED beyond search hit)",
+    "nexscope-ai/nexscope-plugin (search hit; GitHub 404 on 2026-11-09 \u2014 UNVERIFIED)",
+    {
+      "name": "Pepper",
+      "url": "https://pepper.vycari.ai",
+      "why": "2026-11-30 Chris dropped: calendar assistant, not a competitor"
+    }
+  ],
+  "cadence_rule": "2026-11-09 (Chris): targets with cadence monthly are only analyzed in the first weekly run of each month; weekly targets every Monday. The scan script still fetches all targets."
+}
