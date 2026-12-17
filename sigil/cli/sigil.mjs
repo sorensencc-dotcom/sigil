@@ -80,7 +80,7 @@ Commands:
   agentmail provision --identity path --installation-id id [--registry path] [--audit-output path]
                                                             Explicitly provision non-mailbox ep_ingress; creates no grants or inbox mapping
   relay up [--registry path] [--port N] [--enable-mock-oidc] [--oidc-issuer-refresh-interval-ms N] [--domain domain] [--federation-mode sync|queue] [--federation-identity path] [--relay-request-freshness-ms N] [--room-system-identity path] [--browser-origin origin]... [--approval-origin origin]... [--rp-id host] [--room-human-identity path] [--public-origin origin] [--public-port N] [--enable-mock-oauth] [--room-key-wrap-key env_var] [--floor-warden-reply-token-env env_var [--floor-warden-reply-token-next-env env_var]] [--room-bot-key-wrap-key env_var] [--ingress-origin https_origin] [--ingress-port N] [--ingress-rate-per-minute N] [--ingress-allow-global-token] [--reconcile-kind endpoint_id=kind]... [--p2p [--p2p-identity path] [--p2p-listen multiaddr] [--p2p-no-mdns]] Run a local relay; --room-system-identity is a dedicated identity file (endpoint ep_relay_system, owner relay_system) that signs room.event envelopes, without it rooms emit no events and the router route answers 503 --browser-origin is an exact origin a browser may call from (repeatable; default none); --approval-origin is an exact origin whose page may complete a WebAuthn approval (repeatable, or SIGIL_APPROVAL_ORIGINS comma-separated; default the relay's own origin; a set list replaces that default, so list the relay's origin too if /approve should keep working);--rp-id is the WebAuthn rpId approvals are signed for (or SIGIL_RP_ID; default the relay's hostname);--room-human-identity is the human identity file the relay signs POST /v1/rooms/{id}/messages with (its key must match the registry key; without it the route answers 503); --public-origin requires --room-human-identity; --room-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps provisioned humans' signing keys (pass the same name to "human add"); --floor-warden-reply-token-env names the environment variable holding the Floor Warden reply token (at least 32 characters; the reply route POST /v1/rooms/{id}/replies exists only when this is set; --floor-warden-reply-token-next-env names a second variable accepted during rotation); --room-bot-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps room bots' signing keys; --ingress-origin enables the loopback reply ingress; --ingress-port overrides the relay port plus 5; --ingress-rate-per-minute defaults to 120; --ingress-allow-global-token enables the legacy global token on the ingress; --reconcile-kind sets one endpoint's Postgres kind to the registry file's kind after a REGISTRY_CONFLICT. If you front the relay with a proxy, do not log request URLs for /v1/stream: they carry single-use tickets (blocks; Ctrl+C to stop; set SIGIL_STREAM_SEQ_ENABLED=1 to stamp stream sequences)
-  relay well-known generate --identity path --domain domain --endpoint url [--ws-endpoint url] [--output path]
+  relay well-known generate --identity path --domain domain --endpoint url [--ws-endpoint url] [--sign [--ttl seconds]] [--output path]
                                                             Emit this relay's .well-known/sigil discovery document from a designated endpoint identity
   oidc-issuer add <issuer> --client-id id [--label text] [--assurance level] [--database-url url]
                                                             Provision a real OIDC issuer for /v1/auth/login (requires --database-url or SIGIL_DATABASE_URL; restart the relay, or wait for the next poll, to pick it up)
@@ -730,7 +730,7 @@ async function cmdRelayUp(argv) {
 }
 
 const RELAY_WELL_KNOWN_USAGE =
-  'usage: sigil relay well-known generate --identity path --domain domain --endpoint url [--ws-endpoint url] [--output path]';
+  'usage: sigil relay well-known generate --identity path --domain domain --endpoint url [--ws-endpoint url] [--sign [--ttl seconds]] [--output path]';
 
 async function cmdRelayWellKnown(argv) {
   if (argv[0] !== 'generate') throw new Error(RELAY_WELL_KNOWN_USAGE);
@@ -741,6 +741,8 @@ async function cmdRelayWellKnown(argv) {
       domain: { type: 'string' },
       endpoint: { type: 'string' },
       'ws-endpoint': { type: 'string' },
+      sign: { type: 'boolean' },
+      ttl: { type: 'string' },
       output: { type: 'string' },
     },
   });
@@ -750,6 +752,15 @@ async function cmdRelayWellKnown(argv) {
   const wsEndpoint = opt(args, ['ws-endpoint']);
   const outputPath = opt(args, ['output']);
   if (!identityPath || !domain || !endpoint) throw new Error(RELAY_WELL_KNOWN_USAGE);
+  // A signed document expires (issued_at + ttl) and every consumer enforces
+  // expires_at, so a static file generated once would break discovery for all
+  // peers after the TTL. Signing is opt-in until the relay serves and re-signs
+  // the document itself; the default stays the unsigned, non-expiring shape.
+  const sign = Boolean(args.values.sign);
+  const ttlRaw = opt(args, ['ttl']);
+  if (ttlRaw !== undefined && !sign) throw new Error('sigil relay well-known generate: --ttl requires --sign');
+  if (ttlRaw !== undefined && !/^[1-9]\d*$/.test(ttlRaw)) throw new Error('sigil relay well-known generate: --ttl must be a positive whole number of seconds');
+  const ttlSeconds = ttlRaw === undefined ? undefined : Number(ttlRaw);
 
   await requireValidPeerDomain(domain); // throws INVALID_DOMAIN_SYNTAX / INVALID_PORT before anything else
 
@@ -758,7 +769,10 @@ async function cmdRelayWellKnown(argv) {
   const { validatePeerDocument } = await import('../relay/v1/peer-discovery.mjs');
   const { isLocalDomain } = await import('../relay/v1/federated-id.mjs');
 
-  const doc = buildPeerDocument({ identity, domain, endpoint, wsEndpoint });
+  const doc = buildPeerDocument({ identity, domain, endpoint, wsEndpoint, sign, ...(ttlSeconds !== undefined ? { ttlSeconds } : {}) });
+  if (doc.expires_at) {
+    console.error(`signed document expires at ${doc.expires_at}; peers reject it after that, so regenerate and republish before then`);
+  }
 
   // Non-blocking consistency warnings -- the consumer's validatePeerDocument
   // checks none of these cross-field relationships, so a document that routes
