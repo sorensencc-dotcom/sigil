@@ -57,10 +57,14 @@ export function createBearerAuthenticator(tokenHashes, registry, { repository = 
   const cache = new Map();
   // Bumped by every clear, so a read that started before a clear is neither
   // served nor cached: it may have seen the pre-revocation row. Endpoint-only
-  // clears bump only that endpoint's generation so unrelated endpoints don't retry.
+  // clears stamp only that endpoint so unrelated endpoints don't retry. Every
+  // clear takes the next value of one counter, so an endpoint's generation only
+  // ever grows: clearAll can drop the per-endpoint stamps without a later value
+  // matching one a read already captured.
+  let clearSeq = 0;
   let globalGeneration = 0;
   const endpointGenerations = new Map();
-  const generationFor = (endpointId) => globalGeneration + (endpointGenerations.get(endpointId) ?? 0);
+  const generationFor = (endpointId) => Math.max(globalGeneration, endpointGenerations.get(endpointId) ?? 0);
   const MAX_ATTEMPTS = 3;
   const authenticate = async (request) => {
     if (!isAvailable()) return null;
@@ -88,13 +92,15 @@ export function createBearerAuthenticator(tokenHashes, registry, { repository = 
     return null;
   };
   authenticate.clear = ({ humanId, endpointId } = {}) => {
-    if (humanId || !endpointId) globalGeneration += 1;
-    else endpointGenerations.set(endpointId, (endpointGenerations.get(endpointId) ?? 0) + 1);
+    clearSeq += 1;
+    if (humanId || !endpointId) globalGeneration = clearSeq;
+    else endpointGenerations.set(endpointId, clearSeq);
     if (endpointId) cache.delete(endpointId);
     if (humanId) for (const [id, entry] of cache) if (entry.ownerId === humanId) cache.delete(id);
   };
   authenticate.clearAll = () => {
-    globalGeneration += 1;
+    clearSeq += 1;
+    globalGeneration = clearSeq;
     endpointGenerations.clear();
     cache.clear();
   };

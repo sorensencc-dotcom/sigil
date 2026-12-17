@@ -221,3 +221,26 @@ test('clear({ endpointId }) for another endpoint does not retry or fail an in-fl
   assert.deepEqual(await auth(bearer('w')), { endpoint_id: 'ep_web', owner_id: 'hum_a', human_id: 'hum_a' });
   assert.equal(reads, 1);
 });
+
+test('a read in flight when clearAll runs after an endpoint clear is not served or cached', async () => {
+  // An earlier endpoint-only clear followed by clearAll (the admin listener's
+  // reconnect) must still invalidate a read that started between them.
+  const { repository, auth } = setup();
+  auth.clear({ endpointId: 'ep_web' });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const original = repository.livenessSnapshot;
+  let first = true;
+  repository.livenessSnapshot = async (arg) => {
+    const snapshot = await original(arg);
+    if (first) { first = false; await gate; }
+    return snapshot;
+  };
+  const pending = auth(bearer('w'));
+  await new Promise((resolve) => setImmediate(resolve));
+  repository.rows.get('ep_web').human_status = 'suspended';
+  auth.clearAll();
+  release();
+  assert.equal(await pending, null);
+  assert.equal(await auth(bearer('w')), null);
+});
