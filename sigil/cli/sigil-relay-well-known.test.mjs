@@ -137,3 +137,52 @@ test('sigil relay well-known generate rejects an --endpoint that is not a valid 
   assert.equal(exitCode, 1);
   assert.match(stderr, /endpoint/i);
 });
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const baseArgs = (file) => [
+  'relay', 'well-known', 'generate',
+  '--identity', file,
+  '--domain', 'relay.example.com',
+  '--endpoint', 'https://relay.example.com/v1',
+];
+
+test('sigil relay well-known generate is unsigned by default so a published file does not expire', async () => {
+  const { file } = await writeIdentity();
+  const { stdout, exitCode } = await run(baseArgs(file));
+  assert.equal(exitCode, 0);
+  const doc = JSON.parse(stdout);
+  for (const field of ['sig', 'signing_kid', 'issued_at', 'expires_at']) assert.equal(doc[field], undefined, `${field} absent`);
+  const aYearLater = new Date(Date.now() + 365 * DAY_MS);
+  assert.doesNotThrow(() => validatePeerDocument(doc, { expectedDomain: 'relay.example.com', now: aYearLater }));
+});
+
+test('sigil relay well-known generate --sign emits a signed document and names its expiry', async () => {
+  const { file, identity } = await writeIdentity();
+  const { stdout, stderr, exitCode } = await run([...baseArgs(file), '--sign']);
+  assert.equal(exitCode, 0);
+  const doc = JSON.parse(stdout);
+  assert.equal(doc.signing_kid, identity.key_id);
+  assert.equal(Date.parse(doc.expires_at) - Date.parse(doc.issued_at), DAY_MS);
+  assert.match(stderr, new RegExp(`expires at ${doc.expires_at.replace(/[.]/g, '\\.')}`));
+  assert.doesNotThrow(() => validatePeerDocument(doc, { expectedDomain: 'relay.example.com', requireSigned: true }));
+});
+
+test('sigil relay well-known generate --sign --ttl sets the document lifetime', async () => {
+  const { file } = await writeIdentity();
+  const { stdout, exitCode } = await run([...baseArgs(file), '--sign', '--ttl', '604800']);
+  assert.equal(exitCode, 0);
+  const doc = JSON.parse(stdout);
+  assert.equal(Date.parse(doc.expires_at) - Date.parse(doc.issued_at), 7 * DAY_MS);
+});
+
+test('sigil relay well-known generate rejects --ttl without --sign and a non-positive --ttl', async () => {
+  const { file } = await writeIdentity();
+  const unsigned = await run([...baseArgs(file), '--ttl', '3600']);
+  assert.equal(unsigned.exitCode, 1);
+  assert.match(unsigned.stderr, /--ttl requires --sign/);
+  for (const bad of ['0', '1.5', 'week']) {
+    const result = await run([...baseArgs(file), '--sign', '--ttl', bad]);
+    assert.equal(result.exitCode, 1, `--ttl ${bad} rejected`);
+    assert.match(result.stderr, /--ttl must be a positive whole number/);
+  }
+});
