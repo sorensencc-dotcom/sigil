@@ -170,6 +170,30 @@ test('refuses a signed room.message with attachments until the relay checks uplo
   assert.throws(() => validateEnvelope(candidate, { ...options, broadcastAuthorizer: () => true }), (error) => error.code === 'INVALID_ENVELOPE' && error.details.field === 'attachments');
 });
 
+function sign(candidate) {
+  candidate.signature = { ...candidate.signature, value: crypto.sign(null, signedBytes(candidate), privateKey).toString('base64url') };
+  return candidate;
+}
+
+test('a task.result without a handoff still accepts an extra field', () => {
+  const candidate = sign({ ...base, message_type: 'task.result', body: { task_id: 'task_1', status: 'completed', summary: 'done', note: 'not a handoff' } });
+  assert.equal(validateEnvelope(candidate, options).accepted, true);
+});
+
+test('a declared handoff on task.result is checked and a valid one is accepted', () => {
+  const bad = sign({ ...base, message_type: 'task.result', body: { task_id: 'task_1', status: 'completed', summary: 'done', handoff: { decisions: ['x'] } } });
+  assert.throws(() => validateEnvelope(bad, options), (error) => error.code === 'INVALID_ENVELOPE' && error.details.field === 'handoff.summary');
+  const good = sign({ ...base, message_type: 'task.result', body: { task_id: 'task_1', status: 'completed', summary: 'done', handoff: { summary: 'Left the rest in the room.' } } });
+  assert.equal(validateEnvelope(good, options).accepted, true);
+  const top = sign({ ...base, message_type: 'task.result', body: { task_id: 'task_1', status: 'completed', summary: 'done', kind: 'handoff', remaining: ['none'] } });
+  assert.equal(validateEnvelope(top, options).accepted, true);
+});
+
+test('a room.message may carry a handoff object', () => {
+  const candidate = sign({ ...base, message_type: 'room.message', body: { text: 'hello room', handoff: { summary: 'Stop after this note.' } }, recipient: undefined, signature: { ...base.signature }, broadcast_scope: { conversation_id: base.conversation_id } });
+  assert.equal(validateEnvelope(candidate, { ...options, broadcastAuthorizer: () => true }).accepted, true);
+});
+
 test('accepts a well-formed room.message broadcast', () => {
   const candidate = { ...base, message_type: 'room.message', body: { text: 'hello room' }, recipient: undefined, signature: { ...base.signature }, broadcast_scope: { conversation_id: base.conversation_id } };
   candidate.signature.value = crypto.sign(null, signedBytes(candidate), privateKey).toString('base64url');

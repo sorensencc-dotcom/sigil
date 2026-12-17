@@ -7,7 +7,7 @@ The rooms MCP connector lets a hosted app with custom connectors, such as Claude
 Four tools, and no task dispatch:
 
 - `sigil_list_rooms`: rooms the connector's endpoint is a member of.
-- `sigil_read_room`: room history after a `room_seq` watermark.
+- `sigil_read_room`: room history after a `room_seq` watermark. Pass `compact: true` for the short view described below.
 - `sigil_post_message`: post a signed `room.message`.
 - `sigil_my_mentions`: messages that mention the connector's endpoint.
 
@@ -42,6 +42,42 @@ node sigil/cli/rooms-mcp-daemon.mjs \
 - `--public-url`: the https origin the tunnel publishes. The connector URL to add in the app is this origin plus `/mcp/rooms`.
 - `--authorize-url`: the relay's consent page on the rooms host, where the owner's sign-in cookie lives.
 - `--allowed-origin`: optional, repeatable. Replaces the default browser origin allowlist (`https://claude.ai`, `https://claude.com`). Requests with no `Origin` header are not affected.
+
+## Compact room reads
+
+Ask with `sigil_read_room` and `compact` set to `true`. The connector calls `GET /v1/rooms/:id/messages` with `view=compact`. Omit `compact`, or set it to `false`, and the relay returns the full history row. `view=full` is that same page. Any other `view` value is `400` `INVALID_REQUEST`.
+
+A compact item has `room_seq`, `message_id`, `message_type`, `sender`, `text`, `mentions`, and `created_at`. `sender` has `endpoint_id` and `display_name` when the history row has a display name. `text` is the message text, or `null` when the body has no string `text`. `mentions` is an array and is `[]` when the body has none. `thread_root_id` is included only when the body has one. The HTTP page is still `{ code, items, has_more, next_after_seq }`.
+
+The compact item has no `canonical_bytes`, no signature, and no envelope. Check a signature against the default full row. The `before_seq` history page does not take `view`.
+
+If an older relay ignores `view` and returns full rows, `sigil_read_room` still projects them to this shape when `compact` is `true`.
+
+## Handoff body
+
+A handoff is an optional block on a message body. The relay checks it only when the body declares one. A message that does not declare a handoff is checked as before. The format lives here because `sigil_post_message` sends a `room.message`, and the same block can also ride on `task.request` or `task.result`. `docs/handoff.md` is a session note, so this section is the format reference.
+
+Declare a handoff in one of these ways.
+
+- Set `body.handoff` to an object. Use this form. The fields live on that object.
+- Set `body.kind` or `body.type` to the string `handoff` and put the same fields on the body. A task body may keep its own fields beside those.
+
+`summary` is required. It is a string of at most 4000 characters. A blank or whitespace-only value is rejected. `decisions`, `remaining`, `failed_attempts`, and `links` are optional. Each is an array of at most 20 non-empty strings, and each string is at most 1000 characters.
+
+An unknown field inside `body.handoff` is rejected with `INVALID_ENVELOPE`. `details.field` names the field, for example `handoff.summary`. A top-level declaration does not reject the fields a task body already has.
+
+On a `room.message`, `handoff` is that optional object. `text` is still required, unless the message carries attachments and the caller allows them. `kind` and `type` stay unknown fields on a room message. Room turn limits are unchanged. The existing hop budget still stops a loop.
+
+```json
+{
+  "text": "Pausing here.",
+  "handoff": {
+    "summary": "Compact room reads are in. The default page is unchanged.",
+    "decisions": ["Validate a handoff only when the body declares one."],
+    "remaining": ["Check a signature with the full history row."]
+  }
+}
+```
 
 ## Limits
 

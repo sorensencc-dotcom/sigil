@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { compactRoomMessage, isFullRoomHistoryItem } from '../../contracts/v1/compact-room-message.mjs';
 
 const TEXT_MAX = 16000;
 const REPLY_TTL_MS = 24 * 3600_000;
@@ -9,9 +10,15 @@ export function createRoomsRuntime({ relay, outbox, now = () => new Date() }) {
   return {
     async listRooms() { return (await relay.request('/v1/rooms')).items; },
 
-    async readRoom({ room_id, after_seq = '0', limit = 50 }) {
+    async readRoom({ room_id, after_seq = '0', limit = 50, compact }) {
       if (!room_id) throw invalid('room_id is required');
-      return relay.listRoomMessages(room_id, String(after_seq), limit);
+      if (compact !== undefined && typeof compact !== 'boolean') throw invalid('compact must be a boolean');
+      const page = compact === true
+        ? await relay.listRoomMessages(room_id, String(after_seq), limit, true)
+        : await relay.listRoomMessages(room_id, String(after_seq), limit);
+      if (compact !== true) return page;
+      const items = Array.isArray(page?.items) ? page.items : [];
+      return { ...page, items: items.map((item) => (isFullRoomHistoryItem(item) ? compactRoomMessage(item) : item)) };
     },
 
     async postMessage({ room_id, text, thread_root_id = null, mentions = [], idempotency_key }) {

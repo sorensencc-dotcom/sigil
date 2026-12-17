@@ -58,6 +58,13 @@ test('old text-only bodies validate the same with attachments allowed', () => {
   assert.throws(() => withAttachments({}), (error) => error.details.field === 'text');
 });
 
+test('accepts an optional handoff object and still rejects other unknown fields', () => {
+  assert.doesNotThrow(() => validateRoomMessageBody({ text: 'hello', handoff: { summary: 'Paused here.', remaining: ['wire compact'] } }));
+  assert.throws(() => validateRoomMessageBody({ text: 'a', handoff: { summary: '' } }), (error) => error.code === 'INVALID_ENVELOPE' && error.details.field === 'handoff.summary');
+  assert.throws(() => validateRoomMessageBody({ text: 'a', handoff: 'later' }), (error) => error.code === 'INVALID_ENVELOPE' && error.details.field === 'handoff' && error.message.startsWith('Invalid room.message body:'));
+  assert.throws(() => validateRoomMessageBody({ text: 'a', kind: 'handoff', summary: 'x' }), (error) => error.details.field === 'kind');
+});
+
 test('a verifier that has not opted in still refuses attachments as an unknown field', () => {
   assert.throws(() => validateRoomMessageBody({ text: 'a', attachments: [attachment()] }), (error) => error.code === 'INVALID_ENVELOPE' && error.details.field === 'attachments');
 });

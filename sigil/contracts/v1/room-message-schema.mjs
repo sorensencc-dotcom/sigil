@@ -1,3 +1,5 @@
+import { validateHandoffBody } from './handoff-body-schema.mjs';
+
 // Pure body-shape validation for message_type: 'room.message' (rooms design, phase 1).
 export const ROOM_MESSAGE_TEXT_MAX = 20000;
 export const ROOM_MESSAGE_MENTIONS_MAX = 50;
@@ -11,7 +13,7 @@ const ATTACHMENT_FIELDS = ['attachment_id', 'media_type', 'bytes', 'sha256'];
 const ATTACHMENT_ID = /^att_[A-Za-z0-9_-]{1,124}$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
-const ALLOWED_FIELDS = new Set(['text', 'thread_root_id', 'mentions']);
+const ALLOWED_FIELDS = new Set(['text', 'thread_root_id', 'mentions', 'handoff']);
 
 function fail(field, reason) {
   throw Object.assign(new Error(`Invalid room.message body: ${reason}`), {
@@ -55,5 +57,9 @@ export function validateRoomMessageBody(body, { allowAttachments = false } = {})
     if (!Array.isArray(body.mentions)) fail('mentions', 'must be an array');
     if (body.mentions.length > ROOM_MESSAGE_MENTIONS_MAX) fail('mentions', `must have at most ${ROOM_MESSAGE_MENTIONS_MAX} entries`);
     if (body.mentions.some((id) => typeof id !== 'string' || !id)) fail('mentions', 'entries must be non-empty strings');
+  }
+  if ('handoff' in body) {
+    if (!body.handoff || typeof body.handoff !== 'object' || Array.isArray(body.handoff)) fail('handoff', 'must be an object');
+    validateHandoffBody(body);
   }
 }

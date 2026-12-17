@@ -10,6 +10,7 @@ import { sendReceiptFrame } from './receipt-notify.mjs';
 import { LocalOutbox } from '../../connectors/v1/local-outbox.mjs';
 import { acceptEnvelopeAsync } from './accept-envelope.mjs';
 import { validateRoomMessageBody } from '../../contracts/v1/room-message-schema.mjs';
+import { compactRoomMessage } from '../../contracts/v1/compact-room-message.mjs';
 import { createInvite, listRoomInvites, revokeRoomInvite } from './oauth/invites.mjs';
 import { listRoomJoinRequests, listOwnJoinRequests, decideJoinRequestTx, withdrawJoinRequestTx } from './join-requests.mjs';
 import { readAttachmentUpload, newAttachmentId, isAttachmentId, ROOM_ATTACHMENT_ROOM_BYTES_MAX } from './room-attachments.mjs';
@@ -521,8 +522,8 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
   if (request.method === 'POST' && resource === 'messages' && !segment) {
     const body = await readJson(request, readBody);
     return postHumanMessage({ response, requestId, now, principal, repository, registry, humanSigner, buildAcceptOptions, roomId, keyPrefix: `room:${roomId}:`, body, prepare: (clientBody) => {
-      // Only the client's text, thread, and mentions survive: idempotency_key is
-      // transport, and a client `sender` is dropped because the relay chooses it.
+      // idempotency_key is transport. A client sender is dropped because the relay chooses it.
+      // text, thread_root_id, mentions, handoff, and attachments stay for validateRoomMessageBody.
       const { idempotency_key: _key, sender: _ignoredSender, ...messageBody } = clientBody;
       // Attachments need a repository that can claim them (#276); accept-envelope checks each one.
       const allowAttachments = typeof repository.claimRoomAttachments === 'function';
@@ -719,12 +720,15 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
     }
     const afterRaw = parsedUrl.searchParams.get('after_seq') ?? '0';
     const limitRaw = parsedUrl.searchParams.get('limit') ?? '100';
+    const view = parsedUrl.searchParams.get('view');
+    if (view !== null && view !== 'compact' && view !== 'full') return fail(response, requestId, 400, 'INVALID_REQUEST', 'view must be compact or full');
     if (!/^\d+$/.test(afterRaw) || !/^\d+$/.test(limitRaw)) return fail(response, requestId, 400, 'INVALID_REQUEST', 'after_seq and limit must be non-negative integers');
     if (BigInt(afterRaw) > ROOM_SEQ_MAX) return fail(response, requestId, 400, 'INVALID_REQUEST', 'after_seq is out of range');
     const limit = Math.min(Math.max(Number(limitRaw), 1), HISTORY_LIMIT_MAX);
     const found = await repository.listRoomMessages(roomId, BigInt(afterRaw), limit + 1);
     const hasMore = found.length > limit;
-    const items = found.slice(0, limit);
+    const page = found.slice(0, limit);
+    const items = view === 'compact' ? page.map(compactRoomMessage) : page;
     return send(response, requestId, 200, { code: 'OK', items, has_more: hasMore, next_after_seq: items.at(-1)?.room_seq ?? afterRaw });
   }
 

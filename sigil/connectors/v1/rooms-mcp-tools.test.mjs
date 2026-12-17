@@ -29,6 +29,54 @@ test('readRoom defaults to after_seq 0 and limit 50', async () => {
   assert.deepEqual(page._args, ['room_1', '0', 50]);
 });
 
+test('readRoom compact asks for the compact view and projects a full item from an older relay', async () => {
+  const full = {
+    room_seq: '4',
+    message_id: 'msg_4',
+    display_name: 'Ada',
+    canonical_bytes: 'abc',
+    envelope: {
+      message_type: 'room.message',
+      sender: { endpoint_id: 'ep_ada' },
+      created_at: '2026-12-16T12:00:00.000Z',
+      body: { text: 'ship it', thread_root_id: 'msg_root', mentions: ['ep_bob'] },
+      signature: { value: 'sig' },
+    },
+  };
+  const seen = [];
+  const relay = {
+    listRoomMessages: async (...args) => { seen.push(args); return { items: [full], next_after_seq: '4', has_more: false }; },
+  };
+  const page = await createRoomsRuntime({ relay, outbox: { queue() { return { envelope: {} }; } } }).readRoom({ room_id: 'room_1', after_seq: '3', limit: 10, compact: true });
+  assert.deepEqual(seen[0], ['room_1', '3', 10, true]);
+  assert.equal(page.next_after_seq, '4');
+  assert.equal(page.has_more, false);
+  assert.deepEqual(page.items, [{
+    room_seq: '4',
+    message_id: 'msg_4',
+    message_type: 'room.message',
+    sender: { endpoint_id: 'ep_ada', display_name: 'Ada' },
+    text: 'ship it',
+    thread_root_id: 'msg_root',
+    mentions: ['ep_bob'],
+    created_at: '2026-12-16T12:00:00.000Z',
+  }]);
+  assert.equal(JSON.stringify(page.items[0]).includes('canonical_bytes'), false);
+  assert.equal(JSON.stringify(page.items[0]).includes('signature'), false);
+});
+
+test('readRoom compact keeps an item the relay already compacted', async () => {
+  const compact = { room_seq: '1', message_id: 'msg_1', message_type: 'room.message', sender: { endpoint_id: 'ep_ada' }, text: 'hi', mentions: [], created_at: '2026-12-16T12:00:00.000Z' };
+  const relay = { listRoomMessages: async () => ({ items: [compact], next_after_seq: '1' }) };
+  const page = await createRoomsRuntime({ relay, outbox: { queue() { return { envelope: {} }; } } }).readRoom({ room_id: 'room_1', compact: true });
+  assert.deepEqual(page.items, [compact]);
+});
+
+test('readRoom rejects a non-boolean compact flag', async () => {
+  const { relay, outbox } = fakes();
+  await assert.rejects(createRoomsRuntime({ relay, outbox }).readRoom({ room_id: 'room_1', compact: 'yes' }), { code: 'INVALID_REQUEST' });
+});
+
 test('postMessage sends a signed room.message broadcast with a stable idempotency key', async () => {
   const { relay, outbox, sent } = fakes();
   const runtime = createRoomsRuntime({ relay, outbox, now: () => new Date('2026-10-09T12:00:00Z') });
