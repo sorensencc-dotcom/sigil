@@ -1,0 +1,29 @@
+sigil/bridges/v1/stronger-model-leads.test.mjs
+  s_3daa975333263d::t_f0bd328203a193 1-52,55-57
+  s_3daa975333263d::t_2dd7e3ef494b86 53-54
+sigil/bridges/v1/stronger-model-leads.mjs
+  s_3daa975333263d::t_197a8653487c07 1-91,93-127
+  s_3daa975333263d::t_a2ebf34187174c 92
+index.js
+  s_3daa975333263d::t_2659941279e9a2 33-38
+docs/meta/stronger-model-orchestration-code-proof.md
+  s_3daa975333263d::t_d2e715eb4b9bf7 47-59
+  s_3daa975333263d::t_2e6fe6e707014c 1-20
+  s_3daa975333263d::t_cb7f2c3391844a 21-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6e6cc84494dc062acef114fe039274d0505eedb9",
+  "prompts": {},
+  "sessions": {
+    "s_3daa975333263d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28a3a-939e-7903-be9b-ca3cac8375f7",
+        "model": "gpt-5.6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
