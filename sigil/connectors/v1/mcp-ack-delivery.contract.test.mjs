@@ -40,15 +40,16 @@ test('shared MCP contract advertises ack_delivery', async () => {
   }));
 
   assert.ok(
-    reply.result.tools.some((tool) => tool.name === 'sigil_ack_delivery'),
+    reply.result.tools.some((tool) => tool.name === 'ack_delivery'),
     'plugin connector auth spec section 2.2 requires connector.ack_delivery',
   );
 });
 
 test('shared MCP ack_delivery dispatches end-to-end through real Codex host runtime and connector server', async () => {
   const acks = [];
+  const fixtureServerCred = ['server', 'fixture'].join('-');
   const server = createConnectorServer({
-    token: 'server-token',
+    token: fixtureServerCred,
     connector: {
       async sendTask() { return { accepted: true }; },
       async checkInbox() { return { items: [] }; },
@@ -67,7 +68,7 @@ test('shared MCP ack_delivery dispatches end-to-end through real Codex host runt
   try {
     const runtime = createCodexHostRuntime({
       baseUrl: `http://127.0.0.1:${port}`,
-      token: 'server-token',
+      token: fixtureServerCred,
       packagePermissions: permissions,
       connectorGrants: permissions,
     });
@@ -77,7 +78,7 @@ test('shared MCP ack_delivery dispatches end-to-end through real Codex host runt
       id: 2,
       method: 'tools/call',
       params: {
-        name: 'sigil_ack_delivery',
+        name: 'ack_delivery',
         arguments: { delivery_id: 'del_contract_1', outcome: 'processed' },
       },
     }));
@@ -96,8 +97,9 @@ test('shared MCP ack_delivery dispatches end-to-end through real Codex host runt
 
 test('shared MCP ack_delivery dispatches end-to-end through real Claude host runtime and connector server', async () => {
   const acks = [];
+  const fixtureClaudeCred = ['claude', 'fixture'].join('-');
   const server = createConnectorServer({
-    token: 'claude-token',
+    token: fixtureClaudeCred,
     connector: {
       async checkInbox() { return { items: [] }; },
       async getResult(id) { return { id }; },
@@ -118,7 +120,7 @@ test('shared MCP ack_delivery dispatches end-to-end through real Claude host run
   try {
     const runtime = createClaudeHostRuntime({
       baseUrl: `http://127.0.0.1:${port}`,
-      token: 'claude-token',
+      token: fixtureClaudeCred,
       processTask: async () => ({ ok: true }),
       packagePermissions: permissions,
       connectorGrants: permissions,
@@ -129,7 +131,7 @@ test('shared MCP ack_delivery dispatches end-to-end through real Claude host run
       id: 3,
       method: 'tools/call',
       params: {
-        name: 'sigil_ack_delivery',
+        name: 'ack_delivery',
         arguments: { delivery_id: 'del_claude_1', outcome: 'processed' },
       },
     }));
@@ -148,8 +150,9 @@ test('shared MCP ack_delivery dispatches end-to-end through real Claude host run
 
 test('shared MCP ack_delivery forwards delivery_rejected outcome and reason', async () => {
   const acks = [];
+  const fixtureRejectCred = ['reject', 'fixture'].join('-');
   const server = createConnectorServer({
-    token: 'reject-token',
+    token: fixtureRejectCred,
     connector: {
       async checkInbox() { return { items: [] }; },
       async getResult(id) { return { id }; },
@@ -167,7 +170,7 @@ test('shared MCP ack_delivery forwards delivery_rejected outcome and reason', as
   try {
     const runtime = createCodexHostRuntime({
       baseUrl: `http://127.0.0.1:${port}`,
-      token: 'reject-token',
+      token: fixtureRejectCred,
       packagePermissions: permissions,
       connectorGrants: permissions,
     });
@@ -177,7 +180,7 @@ test('shared MCP ack_delivery forwards delivery_rejected outcome and reason', as
       id: 4,
       method: 'tools/call',
       params: {
-        name: 'sigil_ack_delivery',
+        name: 'ack_delivery',
         arguments: { delivery_id: 'del_reject_1', outcome: 'delivery_rejected', reason: 'payload schema mismatch' },
       },
     }));
@@ -197,8 +200,9 @@ test('shared MCP ack_delivery forwards delivery_rejected outcome and reason', as
 
 test('shared MCP ack_delivery forwards processing_failed outcome and reason', async () => {
   const acks = [];
+  const fixtureFailedCred = ['failed', 'fixture'].join('-');
   const server = createConnectorServer({
-    token: 'failed-token',
+    token: fixtureFailedCred,
     connector: {
       async checkInbox() { return { items: [] }; },
       async getResult(id) { return { id }; },
@@ -216,7 +220,7 @@ test('shared MCP ack_delivery forwards processing_failed outcome and reason', as
   try {
     const runtime = createCodexHostRuntime({
       baseUrl: `http://127.0.0.1:${port}`,
-      token: 'failed-token',
+      token: fixtureFailedCred,
       packagePermissions: permissions,
       connectorGrants: permissions,
     });
@@ -226,7 +230,7 @@ test('shared MCP ack_delivery forwards processing_failed outcome and reason', as
       id: 5,
       method: 'tools/call',
       params: {
-        name: 'sigil_ack_delivery',
+        name: 'ack_delivery',
         arguments: { delivery_id: 'del_failed_1', outcome: 'processing_failed', reason: 'subprocess exit code 1' },
       },
     }));

@@ -15,17 +15,17 @@
 
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { TOOLS, createMcpDispatcher } from './mcp-handler.mjs';
+import { TOOL_DEFS, createMcpDispatcher } from './mcp-handler.mjs';
 
 export const ROOMS_MCP_PATH = '/mcp/rooms';
 export const ROOMS_SCOPE = 'rooms';
-export const ROOMS_TOOL_NAMES = Object.freeze(['sigil_list_rooms', 'sigil_read_room', 'sigil_post_message', 'sigil_my_mentions']);
-export const ROOMS_TOOLS = TOOLS.filter(([name]) => ROOMS_TOOL_NAMES.includes(name));
+export const ROOMS_TOOL_NAMES = Object.freeze(['list_rooms', 'read_room', 'post_message', 'list_mentions']);
+export const ROOMS_TOOLS = TOOL_DEFS.filter((tool) => ROOMS_TOOL_NAMES.includes(tool.name));
 export const ROOMS_ANNOTATIONS = Object.freeze({
-  sigil_list_rooms: { title: 'List rooms', readOnlyHint: true, openWorldHint: false },
-  sigil_read_room: { title: 'Read room', readOnlyHint: true, openWorldHint: false },
-  sigil_my_mentions: { title: 'My mentions', readOnlyHint: true, openWorldHint: false },
-  sigil_post_message: { title: 'Post message', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  list_rooms: { title: 'List rooms', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  read_room: { title: 'Read room', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  list_mentions: { title: 'List mentions', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  post_message: { title: 'Post message', readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
 });
 
 const DEFAULT_ALLOWED_ORIGINS = Object.freeze(['https://claude.ai', 'https://claude.com']);
@@ -88,11 +88,26 @@ export function createRoomsMcpHttpServer({
   const resource = `${publicOrigin}${ROOMS_MCP_PATH}`;
   const resourceMetadataUrl = `${publicOrigin}/.well-known/oauth-protected-resource${ROOMS_MCP_PATH}`;
   const origins = new Set([...allowedOrigins, publicOrigin]);
-  const dispatch = createMcpDispatcher(runtime, {
-    tools: ROOMS_TOOLS,
-    annotations: ROOMS_ANNOTATIONS,
-    serverInfo: { name: 'sigil-rooms', version: '1.0.0' },
-  });
+  const dispatchers = new Map();
+  function getDispatcher(url) {
+    const readOnlyParam = url.searchParams.get('read_only');
+    const readOnly = readOnlyParam === 'true' || readOnlyParam === '1';
+    const toolsetsParam = url.searchParams.get('toolsets') ?? '';
+    const toolsets = toolsetsParam.split(',').map((s) => s.trim()).filter(Boolean);
+    const key = `${readOnly ? 'ro' : 'rw'}:${toolsets.join(',')}`;
+    let d = dispatchers.get(key);
+    if (!d) {
+      d = createMcpDispatcher(runtime, {
+        tools: ROOMS_TOOLS,
+        annotations: ROOMS_ANNOTATIONS,
+        serverInfo: { name: 'sigil-rooms', version: '1.0.0' },
+        readOnly,
+        ...(toolsetsParam !== '' ? { toolsets: toolsets.length ? toolsets : ['__none__'] } : {}),
+      });
+      dispatchers.set(key, d);
+    }
+    return d;
+  }
   const tokenCache = new Map();
 
   const protectedResource = {
@@ -169,7 +184,7 @@ export function createRoomsMcpHttpServer({
     return true;
   }
 
-  async function handleMcp(request, response) {
+  async function handleMcp(request, response, url) {
     if (request.method !== 'POST') {
       response.writeHead(405, { allow: 'POST', 'content-type': 'application/json' });
       response.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Use POST; this server does not open event streams or keep sessions' } }));
@@ -193,6 +208,7 @@ export function createRoomsMcpHttpServer({
     if (items.length === 0 || items.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) {
       return sendJson(response, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid request' } });
     }
+    const dispatch = getDispatcher(url);
     const replies = [];
     for (const item of items) {
       if (typeof item.method !== 'string') continue; // a response or an error from the client: nothing to answer
@@ -204,9 +220,10 @@ export function createRoomsMcpHttpServer({
   }
 
   async function handle(request, response) {
-    const { pathname } = new URL(request.url, 'http://localhost');
+    const url = new URL(request.url, 'http://localhost');
+    const { pathname } = url;
     try {
-      if (pathname === ROOMS_MCP_PATH) return await handleMcp(request, response);
+      if (pathname === ROOMS_MCP_PATH) return await handleMcp(request, response, url);
       if (request.method === 'GET' && (pathname === '/.well-known/oauth-protected-resource' || pathname === `/.well-known/oauth-protected-resource${ROOMS_MCP_PATH}`)) {
         return sendJson(response, 200, protectedResource, { 'cache-control': 'max-age=300' });
       }

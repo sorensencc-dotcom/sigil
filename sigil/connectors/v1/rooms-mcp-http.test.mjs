@@ -131,11 +131,11 @@ test('tools/list offers only the four room tools, with read-only hints', async (
   const s = await start(); t.after(s.close);
   const body = await (await rpc(s.base, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).json();
   const names = body.result.tools.map((tool) => tool.name).sort();
-  assert.deepEqual(names, ['sigil_list_rooms', 'sigil_my_mentions', 'sigil_post_message', 'sigil_read_room']);
+  assert.deepEqual(names, ['list_mentions', 'list_rooms', 'post_message', 'read_room']);
   const byName = Object.fromEntries(body.result.tools.map((tool) => [tool.name, tool]));
-  assert.equal(byName.sigil_read_room.annotations.readOnlyHint, true);
-  assert.equal(byName.sigil_post_message.annotations.readOnlyHint, false);
-  assert.equal(byName.sigil_post_message.inputSchema.required.includes('text'), true);
+  assert.equal(byName.read_room.annotations.readOnlyHint, true);
+  assert.equal(byName.post_message.annotations.readOnlyHint, false);
+  assert.equal(byName.post_message.inputSchema.required.includes('text'), true);
 });
 
 test('initialize, then tools/call reaches the runtime', async (t) => {
@@ -143,14 +143,14 @@ test('initialize, then tools/call reaches the runtime', async (t) => {
   const init = await (await rpc(s.base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })).json();
   assert.equal(init.result.serverInfo.name, 'sigil-rooms');
   assert.deepEqual(init.result.capabilities, { tools: {} });
-  const call = await (await rpc(s.base, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'sigil_post_message', arguments: { room_id: 'room_1', text: 'hi' } } })).json();
+  const call = await (await rpc(s.base, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'post_message', arguments: { room_id: 'room_1', text: 'hi' } } })).json();
   assert.deepEqual(JSON.parse(call.result.content[0].text), { code: 'OK' });
   assert.deepEqual(s.posted, [{ room_id: 'room_1', text: 'hi' }]);
 });
 
 test('task dispatch is not callable through this connector', async (t) => {
   const s = await start(); t.after(s.close);
-  const body = await (await rpc(s.base, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sigil_dispatch_task', arguments: {} } })).json();
+  const body = await (await rpc(s.base, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'dispatch_task', arguments: {} } })).json();
   assert.equal(body.error.code, -32602);
 });
 

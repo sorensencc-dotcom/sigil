@@ -20,10 +20,10 @@ import {
 import { createMcpHandler, TOOLS } from '../sigil/connectors/v1/mcp-handler.mjs';
 
 const MUTATING_CALLS = [
-  ['sigil_send_task', 'sendTask', { value: 'x' }],
-  ['sigil_ack_delivery', 'ackDelivery', { delivery_id: 'd1' }],
-  ['sigil_post_message', 'postMessage', { room_id: 'r1', text: 'hi' }],
-  ['sigil_dispatch_task', 'dispatchTask', { room_id: 'r1', task_id: 't1', instruction: 'go', assignee: 'a' }]
+  ['send_task', 'sendTask', { envelope: { id: 'x' } }],
+  ['ack_delivery', 'ackDelivery', { delivery_id: 'd1' }],
+  ['post_message', 'postMessage', { room_id: 'r1', text: 'hi' }],
+  ['dispatch_task', 'dispatchTask', { room_id: 'r1', task_id: 't1', instruction: 'go', assignee: 'a' }]
 ];
 
 function fakeClock(start = Date.parse('2026-12-04T12:00:00Z')) {
@@ -130,8 +130,8 @@ test('gated MCP handler requires a valid delegation token for every call', async
   gate.revoke(issued.token);
 
   const writes = await capture(async () => {
-    await call(handler, 1, 'sigil_check_inbox', {});
-    await call(handler, 2, 'sigil_check_inbox', {}, { sigil_delegation_token: issued.token });
+    await call(handler, 1, 'check_inbox', {});
+    await call(handler, 2, 'check_inbox', {}, { sigil_delegation_token: issued.token });
   });
   assert.equal(calls.length, 0);
   assert.equal(writes[0].error.code, -32003);
@@ -147,8 +147,8 @@ test('read-only tools run with a delegation token and no step-up', async () => {
   const { token } = gate.issue({ subject: 'agent:a' });
 
   const writes = await capture(async () => {
-    await call(handler, 1, 'sigil_read_room', { room_id: 'r1' }, { sigil_delegation_token: token });
-    await call(handler, 2, 'sigil_request_approval', { action: 'post' }, { sigil_delegation_token: token });
+    await call(handler, 1, 'read_room', { room_id: 'r1' }, { sigil_delegation_token: token });
+    await call(handler, 2, 'request_approval', { action: 'post' }, { sigil_delegation_token: token });
   });
   assert.deepEqual(calls.map(([name]) => name), ['readRoom', 'requestApproval']);
   assert.equal(JSON.parse(writes[0].result.content[0].text).ok, 'readRoom');
@@ -164,12 +164,11 @@ test('mutating tools are blocked without explicit step-up confirmation', async (
     let id = 0;
     for (const [name, , args] of MUTATING_CALLS) {
       await call(handler, ++id, name, args, { sigil_delegation_token: token });
-      await call(handler, ++id, name, { ...args, step_up: true, sigil_step_up: 'yes' }, { sigil_delegation_token: token });
       await call(handler, ++id, name, args, { sigil_delegation_token: token, sigil_step_up: 'forged-confirmation' });
     }
   });
   assert.equal(calls.length, 0);
-  assert.equal(writes.length, MUTATING_CALLS.length * 3);
+  assert.equal(writes.length, MUTATING_CALLS.length * 2);
   for (const write of writes) {
     assert.equal(write.error.code, -32004);
     assert.match(write.error.message, /step-up/i);
@@ -191,8 +190,8 @@ test('a step-up confirmation allows exactly one matching mutating call', async (
   assert.equal(stepUp.confirmedBy, 'human:chris');
 
   const writes = await capture(async () => {
-    await call(handler, 1, 'sigil_post_message', reordered, { sigil_delegation_token: token, sigil_step_up: stepUp.confirmationId });
-    await call(handler, 2, 'sigil_post_message', args, { sigil_delegation_token: token, sigil_step_up: stepUp.confirmationId });
+    await call(handler, 1, 'post_message', reordered, { sigil_delegation_token: token, sigil_step_up: stepUp.confirmationId });
+    await call(handler, 2, 'post_message', args, { sigil_delegation_token: token, sigil_step_up: stepUp.confirmationId });
   });
   assert.deepEqual(calls, [['postMessage', reordered]]);
   assert.equal(JSON.parse(writes[0].result.content[0].text).ok, 'postMessage');
@@ -216,10 +215,10 @@ test('a step-up confirmation is bound to its operation, arguments, token, and li
   clock.advance(5000);
 
   const writes = await capture(async () => {
-    await call(handler, 1, 'sigil_post_message', { room_id: 'r1', text: 'two' }, { sigil_delegation_token: first.token, sigil_step_up: wrongArgs });
-    await call(handler, 2, 'sigil_send_task', args, { sigil_delegation_token: first.token, sigil_step_up: wrongOp });
-    await call(handler, 3, 'sigil_post_message', args, { sigil_delegation_token: second.token, sigil_step_up: wrongToken });
-    await call(handler, 4, 'sigil_post_message', args, { sigil_delegation_token: first.token, sigil_step_up: expired });
+    await call(handler, 1, 'post_message', { room_id: 'r1', text: 'two' }, { sigil_delegation_token: first.token, sigil_step_up: wrongArgs });
+    await call(handler, 2, 'send_task', { envelope: { id: 'x' } }, { sigil_delegation_token: first.token, sigil_step_up: wrongOp });
+    await call(handler, 3, 'post_message', args, { sigil_delegation_token: second.token, sigil_step_up: wrongToken });
+    await call(handler, 4, 'post_message', args, { sigil_delegation_token: first.token, sigil_step_up: expired });
   });
   assert.equal(calls.length, 0);
   for (const write of writes) assert.equal(write.error.code, -32004);
@@ -239,11 +238,11 @@ test('revoking a token invalidates its outstanding step-up confirmations', async
   const { runtime, calls } = spyRuntime();
   const handler = createMcpHandler(runtime, { delegation: gate });
   const { token } = gate.issue({ subject: 'agent:a' });
-  const args = { value: 'x' };
+  const args = { envelope: { id: 'x' } };
   const { confirmationId } = gate.confirmStepUp({ token, operation: 'sendTask', args, confirmedBy: 'human:chris' });
   gate.revoke(token);
 
-  const writes = await capture(() => call(handler, 1, 'sigil_send_task', args, { sigil_delegation_token: token, sigil_step_up: confirmationId }));
+  const writes = await capture(() => call(handler, 1, 'send_task', args, { sigil_delegation_token: token, sigil_step_up: confirmationId }));
   assert.equal(calls.length, 0);
   assert.equal(writes[0].error.code, -32003);
 });

@@ -9,6 +9,7 @@ import {
   normalizeRelativePath,
   verifyHandoffMemory,
 } from '../../contracts/v1/handoff-memory-gate.mjs';
+import { capToolPayload, validateToolArgs } from './mcp-handler.mjs';
 
 // kb-sync's vfs_upsert_document files each document as wiki/{category}/{topic}.md
 // and refuses anything outside wiki/. Verified handoff files go in wiki/handoff/.
@@ -44,55 +45,69 @@ export function handoffMemoryDocument(filePath) {
 
 const HANDOFF_MEMORY_TOOL = Object.freeze({
   name: 'commit_handoff_memory',
-  description: `Verifies a concise handoff memory bundle (<= ${MAX_HANDOFF_FILES} files, <= ${MAX_HANDOFF_CHARS} chars) against a signed Sigil room transcript before persisting files to local memory.`,
+  description: `Verify a handoff bundle (<= ${MAX_HANDOFF_FILES} files, <= ${MAX_HANDOFF_CHARS} chars) against a signed Sigil room transcript and save to wiki memory.`,
+  annotations: Object.freeze({
+    title: 'Commit handoff memory',
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  }),
   inputSchema: {
     type: 'object',
     properties: {
       handoff: { type: 'object', description: 'Handoff memory bundle with files and transcript-backed assertions' },
-      transcript: { type: 'object', description: 'Exported sigil.room-transcript v1 document. Cited entries must be signed by a key the connector is configured to trust.' },
-      maxFiles: { type: 'integer', maximum: MAX_HANDOFF_FILES },
-      maxChars: { type: 'integer', maximum: MAX_HANDOFF_CHARS },
+      transcript: { type: 'object', description: 'Exported sigil.room-transcript v1 document with trusted signatures.' },
+      maxFiles: { type: 'integer', minimum: 1, maximum: MAX_HANDOFF_FILES },
+      maxChars: { type: 'integer', minimum: 1, maximum: MAX_HANDOFF_CHARS },
     },
     required: ['handoff'],
+    additionalProperties: false,
   },
 });
 
 const FALLBACK_TOOLS = [
   {
     name: 'query_context_cache',
-    description: 'Searches the knowledge base context cache by query string.',
+    description: 'Search the knowledge base context cache by query string.',
+    annotations: { title: 'Query context cache', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'Search term or question' },
-        limit: { type: 'integer', default: 5 }
+        query: { type: 'string', minLength: 1 },
+        limit: { type: 'integer', minimum: 1, default: 5 }
       },
-      required: ['query']
+      required: ['query'],
+      additionalProperties: false
     }
   },
   {
     name: 'fetch_topic_note',
-    description: 'Fetches topic notes and citations by topic name.',
+    description: 'Fetch topic notes and citations by canonical topic name.',
+    annotations: { title: 'Fetch topic note', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
-        topic: { type: 'string', description: 'Canonical topic name' }
+        topic: { type: 'string', minLength: 1 }
       },
-      required: ['topic']
+      required: ['topic'],
+      additionalProperties: false
     }
   },
   {
     name: 'vfs_upsert_document',
-    description: 'Upserts document to local cache.',
+    description: 'Upsert a markdown document to the local wiki cache.',
+    annotations: { title: 'Upsert wiki document', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
       properties: {
-        topic: { type: 'string' },
-        category: { type: 'string' },
+        topic: { type: 'string', minLength: 1 },
+        category: { type: 'string', minLength: 1 },
         content: { type: 'string' },
         file_path: { type: 'string' }
       },
-      required: ['topic', 'category', 'content']
+      required: ['topic', 'category', 'content'],
+      additionalProperties: false
     }
   }
 ];
@@ -335,13 +350,21 @@ export function createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKe
       let rpcResponse;
       if (rpcMessage?.method === 'tools/call' && rpcMessage?.params?.name === 'commit_handoff_memory') {
         const args = rpcMessage.params.arguments ?? {};
+        const validationError = validateToolArgs(HANDOFF_MEMORY_TOOL.inputSchema, args);
+        if (validationError) {
+          rpcResponse = {
+            jsonrpc: '2.0',
+            id: rpcMessage.id ?? null,
+            error: { code: -32602, message: validationError },
+          };
+        } else {
         const verdict = await verifyHandoffMemory(args.handoff, {
           transcript: args.transcript,
           pinnedKeys: trustedKeys,
           requirePinnedSigners: true,
           requireFileAssertions: true,
-          maxFiles: args.maxFiles ?? args.max_files,
-          maxChars: args.maxChars ?? args.max_chars,
+          maxFiles: args.maxFiles,
+          maxChars: args.maxChars,
         });
         if (!trustedKeys.length) {
           rpcResponse = {
@@ -410,7 +433,7 @@ export function createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKe
                 content: [
                   {
                     type: 'text',
-                    text: JSON.stringify({
+                    text: capToolPayload({
                       ok: true,
                       room_id: verdict.room_id,
                       committed_files: committedFiles,
@@ -424,6 +447,7 @@ export function createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKe
               },
             };
           }
+        }
         }
       } else {
         rpcResponse = kb.processRpcMessage(db, rpcMessage);

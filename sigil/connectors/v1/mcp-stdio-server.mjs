@@ -36,4 +36,17 @@ export function runtimeFromEnvironment(env = process.env, overrides = {}) {
   return { ...createCodexHostRuntime({ ...common, ...overrides }), ...roomsRuntimeFromEnvironment(env, common) };
 }
 
-if (process.argv[1]?.endsWith('mcp-stdio-server.mjs')) startMcpStdioServer(runtimeFromEnvironment());
+export function mcpOptionsFromEnvironment(env = process.env) {
+  const packagePermissions = (env.SIGIL_PACKAGE_PERMISSIONS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const connectorGrants = (env.SIGIL_CONNECTOR_GRANTS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const toolsets = (env.SIGIL_MCP_TOOLSETS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const readOnly = env.SIGIL_MCP_READ_ONLY === '1' || env.SIGIL_MCP_READ_ONLY === 'true';
+  return {
+    ...(packagePermissions.length ? { packagePermissions } : {}),
+    ...(connectorGrants.length ? { connectorGrants } : {}),
+    ...(toolsets.length ? { toolsets } : {}),
+    ...(readOnly ? { readOnly: true } : {}),
+  };
+}
+
+if (process.argv[1]?.endsWith('mcp-stdio-server.mjs')) startMcpStdioServer(runtimeFromEnvironment(), process.stdin, mcpOptionsFromEnvironment());

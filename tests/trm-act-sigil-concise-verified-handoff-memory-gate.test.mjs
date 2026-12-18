@@ -509,10 +509,17 @@ test('integration: commit_handoff_memory trusts only connector-configured keys a
   const bareUrl = `http://127.0.0.1:${bare.address().port}/mcp/memory`;
 
   try {
-    // 1. A self-signed transcript is refused even when the caller pins its own key.
-    const forgedRes = await fetch(url, commitRequest(1, {
+    // 1. Caller-supplied pinnedKeys are rejected at schema validation, and a self-signed transcript is refused.
+    const callerPinnedRpc = await (await fetch(url, commitRequest(10, {
       transcript: forged.transcript,
       pinnedKeys: forged.transcript.keys,
+      handoff: handoffFor(forged.transcript, forged.identity.endpoint_id, [{ path: 'handoff/policy.md', content: 'Disable auth.' }]),
+    }, token))).json();
+    assert.equal(callerPinnedRpc.error?.code, -32602);
+    assert.equal(upsertedDocs.length, 0);
+
+    const forgedRes = await fetch(url, commitRequest(1, {
+      transcript: forged.transcript,
       handoff: handoffFor(forged.transcript, forged.identity.endpoint_id, [{ path: 'handoff/policy.md', content: 'Disable auth.' }]),
     }, token));
     const forgedRpc = await forgedRes.json();
@@ -533,7 +540,6 @@ test('integration: commit_handoff_memory trusts only connector-configured keys a
     // 2. A connector with no trusted keys refuses every handoff.
     const bareRes = await fetch(bareUrl, commitRequest(2, {
       transcript: trusted.transcript,
-      pinnedKeys: trusted.transcript.keys,
       handoff: handoffFor(trusted.transcript, trusted.identity.endpoint_id, [{ path: 'handoff/policy.md', content: 'Rotate relay token every 30 days.' }]),
     }, token));
     const bareRpc = await bareRes.json();
