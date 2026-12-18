@@ -1,0 +1,32 @@
+sigil/connectors/v1/mcp-ack-delivery.contract.test.mjs
+  h_5c172e9b435f5a 43,50,52,71,81,100,102,123,134,153,155,173,183,203,205,223,233
+sigil/connectors/v1/mcp-handler.mjs
+  h_5c172e9b435f5a 4-113,115-211,216-349,359,365-391,394-407,410-419,422-429,432-439,442-449,451,454-466
+sigil/connectors/v1/mcp-memory-bridge.mjs
+  h_5c172e9b435f5a 12,48-55,60-62,65,72-73,77-78,80-81,86-87,91,93-94,99-100,104-105,109-110,353-360,366-367,436,451
+sigil/connectors/v1/mcp-server-integration.test.mjs
+  h_5c172e9b435f5a 1-234
+sigil/connectors/v1/mcp-stdio-server.mjs
+  h_5c172e9b435f5a 39-52
+sigil/connectors/v1/mcp-stdio-server.test.mjs
+  h_5c172e9b435f5a 7,11,13,29-33,45,55-56
+sigil/connectors/v1/rooms-mcp-http.mjs
+  h_5c172e9b435f5a 18,22-23,25-28,91-110,187,211,223-224,226
+sigil/connectors/v1/rooms-mcp-http.test.mjs
+  h_5c172e9b435f5a 134,136-138,146,153
+tests/trm-act-sigil-concise-verified-handoff-memory-gate.test.mjs
+  h_5c172e9b435f5a 512-513,517-523
+tests/trm-act-sigil-scoped-delegation-token-step-up-gate.test.mjs
+  h_5c172e9b435f5a 23-26,133-134,150-151,171,193-194,218-221,241,245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a8d8e3add07653a41a2bc406129e4b5b580a5f59",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
