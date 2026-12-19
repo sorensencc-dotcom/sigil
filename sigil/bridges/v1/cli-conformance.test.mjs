@@ -67,7 +67,7 @@ for (const row of rows) {
       process.env.SIGIL_RELAY_TOKEN = 'excluded';
       process.env.AWS_SECRET_ACCESS_KEY = 'excluded';
       const keys = JSON.parse((await row.makeCli(process.execPath, { mode: ['env'] }).run({ prompt: 'hello' })).text).map((key) => key.toUpperCase());
-      assert.ok(keys.includes('CODEX_CONFORMANCE_PROBE'));
+      assert.equal(keys.includes('CODEX_CONFORMANCE_PROBE'), row.kind === 'codex');
       assert.ok(!keys.includes('SIGIL_RELAY_TOKEN'));
       assert.ok(!keys.includes('AWS_SECRET_ACCESS_KEY'));
     } finally {

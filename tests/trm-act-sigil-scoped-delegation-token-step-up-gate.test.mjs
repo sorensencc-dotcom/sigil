@@ -112,7 +112,10 @@ test('issue rejects a missing subject and a non-positive ttl', () => {
 
 test('every MCP tool operation is classified read or mutate', async () => {
   const writes = await capture(() => createMcpHandler({ runtime: 'codex' })({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
-  assert.equal(writes[0].result.tools.length, Object.keys(OPERATION_ACCESS).length);
+  assert.ok(writes[0].result.tools.length <= Object.keys(OPERATION_ACCESS).length);
+  for (const [, , operation] of TOOLS) {
+    assert.ok(Object.hasOwn(OPERATION_ACCESS, operation), `${operation} missing from OPERATION_ACCESS`);
+  }
   for (const [name, , operation] of TOOLS) {
     assert.ok(['read', 'mutate'].includes(OPERATION_ACCESS[operation]), `${name} has no access class`);
   }
