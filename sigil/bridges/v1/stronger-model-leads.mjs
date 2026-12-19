@@ -169,16 +169,15 @@ async function assertAuthorized(authorize, request, message) {
   if (decision !== true) throw fail('DELEGATION_NOT_AUTHORIZED', message);
 }
 
+// Runs fn(callSignal) under a deadline and the caller's abort signal. fn is
+// never called once the caller has aborted, so a cancelled run sends nothing to
+// a model. callSignal aborts when the deadline passes or the caller aborts.
 async function withDeadline(fn, { timeoutMs, signal, label }) {
+  if (signal?.aborted) throw fail('ORCHESTRATOR_ABORTED', label + ' aborted');
   const controller = new AbortController();
   let timer;
   let onAbort;
   const deadline = new Promise((_, reject) => {
-    if (signal?.aborted) {
-      controller.abort(signal.reason);
-      reject(fail('ORCHESTRATOR_ABORTED', label + ' aborted'));
-      return;
-    }
     if (signal) {
       onAbort = () => {
         controller.abort(signal.reason);
@@ -193,7 +192,10 @@ async function withDeadline(fn, { timeoutMs, signal, label }) {
   });
   try {
     return await Promise.race([
-      Promise.resolve().then(() => fn(controller.signal)),
+      Promise.resolve().then(() => {
+        if (controller.signal.aborted) throw fail('ORCHESTRATOR_ABORTED', label + ' aborted');
+        return fn(controller.signal);
+      }),
       deadline,
     ]);
   } finally {
@@ -202,15 +204,38 @@ async function withDeadline(fn, { timeoutMs, signal, label }) {
   }
 }
 
-function runSerialized(worker, fn) {
+// Runs one call on a worker at a time. The worker's turn is held until the
+// worker's own call settles, not until the caller stops waiting, so a call
+// that outlives its deadline still keeps the next run off that worker. The
+// deadline covers the wait for the turn as well as the call, and a run whose
+// deadline passed or whose caller aborted while it waited is never dispatched.
+function runOnWorker(worker, start, { timeoutMs, signal, label }) {
   const prev = workerQueues.get(worker) ?? Promise.resolve();
-  const next = prev.catch(() => {}).then(fn);
-  const tail = next.catch(() => {});
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const tail = prev.then(() => held);
   workerQueues.set(worker, tail);
-  tail.finally(() => {
+  tail.then(() => {
     if (workerQueues.get(worker) === tail) workerQueues.delete(worker);
   });
-  return next;
+  return withDeadline(
+    (callSignal) => prev.then(() => {
+      if (callSignal.aborted) {
+        release();
+        throw fail('ORCHESTRATOR_ABORTED', label + ' not dispatched');
+      }
+      let call;
+      try {
+        call = Promise.resolve(start(callSignal));
+      } catch (err) {
+        release();
+        throw err;
+      }
+      call.then(release, release);
+      return call;
+    }),
+    { timeoutMs, signal, label },
+  );
 }
 
 export function createStrongerModelLeadsOrchestrator({
@@ -291,12 +316,10 @@ export function createStrongerModelLeadsOrchestrator({
           workerInstructions: instructions,
         });
         try {
-          const output = await runSerialized(
+          const output = await runOnWorker(
             worker,
-            () => withDeadline(
-              (callSignal) => worker.run({ prompt, subject: safeSubject, assignment, leaderPlan: plan.plan, signal: callSignal }),
-              { timeoutMs, signal, label: 'worker:' + assignment.id },
-            ),
+            (callSignal) => worker.run({ prompt, subject: safeSubject, assignment, leaderPlan: plan.plan, signal: callSignal }),
+            { timeoutMs, signal, label: 'worker:' + assignment.id },
           );
           results.push({ assignmentId: assignment.id, output });
         } catch (err) {

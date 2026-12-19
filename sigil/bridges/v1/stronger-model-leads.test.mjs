@@ -194,3 +194,82 @@ test('times out stalled leader calls and serializes concurrent runs on the same 
   ]);
   assert.equal(maxInFlight, 1);
 });
+
+test('a run cancelled before it starts never reaches the leader', async () => {
+  let leaderCalls = 0;
+  const orchestrator = createStrongerModelLeadsOrchestrator({
+    leader: { model: 'strong', run: async () => { leaderCalls += 1; return { plan: 'p', assignments: [{ id: 't', objective: 'o', deliverable: 'd' }] }; } },
+    workers: new Map([['t', { run: async () => 'ok' }]]),
+    authorize: () => true,
+  });
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(() => orchestrator.run({ subject: 'h', task: 'x', target: 't', signal: controller.signal }), { code: 'ORCHESTRATOR_ABORTED' });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(leaderCalls, 0);
+});
+
+test('a run cancelled while waiting for a busy worker rejects at once and is never dispatched', async () => {
+  const prompts = [];
+  let finishFirst;
+  const worker = {
+    run: ({ prompt }) => {
+      prompts.push(prompt);
+      return new Promise((r) => { finishFirst = () => r('first-done'); });
+    },
+  };
+  const orchestrator = createStrongerModelLeadsOrchestrator({
+    leader: { model: 'strong', run: async () => ({ plan: 'p', assignments: [{ id: 't', objective: 'o', deliverable: 'd' }] }) },
+    workers: new Map([['t', worker]]),
+    authorize: () => true,
+  });
+  const first = orchestrator.run({ subject: 'h', task: 'first-task', target: 't' });
+  const controller = new AbortController();
+  const second = orchestrator.run({ subject: 'h', task: 'second-task', target: 't', signal: controller.signal });
+  await new Promise((r) => setTimeout(r, 10));
+  controller.abort();
+  await assert.rejects(() => second, { code: 'ORCHESTRATOR_ABORTED' });
+  assert.equal(prompts.length, 1);
+  finishFirst();
+  assert.equal((await first).results[0].output, 'first-done');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(prompts.length, 1);
+  assert.doesNotMatch(prompts[0], /second-task/);
+});
+
+test('a worker call that outlives its deadline keeps the next run off that worker', async () => {
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let calls = 0;
+  const releases = [];
+  const worker = {
+    run: () => {
+      calls += 1;
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      return new Promise((r) => releases.push(() => { inFlight -= 1; r('late'); }));
+    },
+  };
+  const orchestrator = createStrongerModelLeadsOrchestrator({
+    timeoutMs: 30,
+    leader: { model: 'strong', run: async () => ({ plan: 'p', assignments: [{ id: 't', objective: 'o', deliverable: 'd' }] }) },
+    workers: new Map([['t', worker]]),
+    authorize: () => true,
+  });
+  const results = await Promise.allSettled([
+    orchestrator.run({ subject: 'h', task: 'a', target: 't' }),
+    orchestrator.run({ subject: 'h', task: 'b', target: 't' }),
+  ]);
+  assert.deepEqual(results.map((r) => r.reason?.code), ['ORCHESTRATOR_TIMEOUT', 'ORCHESTRATOR_TIMEOUT']);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(calls, 1);
+  assert.equal(maxInFlight, 1);
+
+  releases.shift()();
+  const later = orchestrator.run({ subject: 'h', task: 'c', target: 't' });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(calls, 2);
+  releases.shift()();
+  assert.equal((await later).results[0].output, 'late');
+  assert.equal(maxInFlight, 1);
+});
