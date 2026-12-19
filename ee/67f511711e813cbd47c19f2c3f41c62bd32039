@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-19-the-local-live-database-test-command-chris.md
+  s_b480c08b74f9a1::t_e902fce832e7c7 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee67f511711e813cbd47c19f2c3f41c62bd32039",
+  "prompts": {},
+  "sessions": {
+    "s_b480c08b74f9a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55b75fdd-d09c-4d64-85e3-8c5d3db21cfa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
