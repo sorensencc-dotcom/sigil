@@ -1,0 +1,18 @@
+sigil/bridges/v1/stronger-model-leads.mjs
+  h_5c172e9b435f5a 9,13-26,31,33-56,59-60,74-76,78,83-84,101-109,112-120,125-132,134-136,140,142-163,166-225,228-232,235-246,249,251-253,255-257,259-272,275-305
+sigil/bridges/v1/stronger-model-leads.test.mjs
+  h_5c172e9b435f5a 20-52,56-57,61-66,86-114,119-195
+tests/trm-collaborative_delegation_and_lean_proofs.test.mjs
+  h_5c172e9b435f5a 15-17,19-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "932430d564fc522f110f5e5b3495f48446b4bdbf",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
