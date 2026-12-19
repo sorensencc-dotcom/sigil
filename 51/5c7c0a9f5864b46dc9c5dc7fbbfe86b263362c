@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-19-the-plain-test-run-resets-the-chris.md
+  s_3a2d523cb76b44::t_5cae4228b53b3c 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "515c7c0a9f5864b46dc9c5dc7fbbfe86b263362c",
+  "prompts": {},
+  "sessions": {
+    "s_3a2d523cb76b44": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_3a2d523cb76b44",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
