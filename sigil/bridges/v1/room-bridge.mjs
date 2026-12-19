@@ -49,6 +49,20 @@ export function mentionsEndpoint(text, endpointId) {
   return false;
 }
 
+function memberKind(member) {
+  return member?.kind ?? member?.endpoint_kind ?? null;
+}
+
+function isAgentMember(member) {
+  const kind = memberKind(member);
+  return kind !== null ? kind === 'agent' : (member?.response_mode ?? null) !== null;
+}
+
+function isHumanMember(member) {
+  const kind = memberKind(member);
+  return kind !== null ? kind === 'human' : (member?.response_mode ?? null) === null;
+}
+
 function messageText(envelope) {
   return typeof envelope?.body?.text === 'string' ? envelope.body.text : '';
 }
@@ -74,12 +88,12 @@ export function createRoomBridge({ identity, relay, outbox, cli, sessions, pollI
   }
 
   function buildPrompt({ roomId, members, messages, trigger }) {
-    const agents = members.filter((member) => member.response_mode !== null && member.endpoint_id !== self).map((member) => member.endpoint_id);
+    const agents = members.filter((member) => isAgentMember(member) && member.endpoint_id !== self).map((member) => member.endpoint_id);
     const lines = messages.map((item) => `[seq ${item.room_seq}] ${escapeField(item.envelope?.sender?.endpoint_id)}: ${escapeField(messageText(item.envelope)).replace(/\r|\n/g, ' ')}`);
     const me = members.find((member) => member.endpoint_id === self);
     const ownerId = me?.owner_id ?? null;
     const ownerEndpointIds = ownerId
-      ? members.filter((member) => member.owner_id === ownerId && member.response_mode === null && member.endpoint_id !== self).map((member) => escapeField(member.endpoint_id))
+      ? members.filter((member) => member.owner_id === ownerId && isHumanMember(member) && member.endpoint_id !== self).map((member) => escapeField(member.endpoint_id))
       : [];
     return [
       roomPreamble({ ownerEndpointIds, ownerId: ownerId == null ? null : escapeField(ownerId), invokableBy: me?.invokable_by ?? 'owner' }),
@@ -201,7 +215,7 @@ export function createRoomBridge({ identity, relay, outbox, cli, sessions, pollI
     const { context, result } = turn;
     const text = result.text.slice(0, TEXT_MAX);
     const mentions = members
-      .filter((member) => member.response_mode !== null && member.endpoint_id !== self && mentionsEndpoint(text, member.endpoint_id))
+      .filter((member) => isAgentMember(member) && member.endpoint_id !== self && mentionsEndpoint(text, member.endpoint_id))
       .map((member) => member.endpoint_id);
     const now = new Date();
     const queued = outbox.queue({

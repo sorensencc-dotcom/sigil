@@ -30,6 +30,7 @@ export interface RoomApproval {
   approver_name: string;
   approval_url: string | null;
   challenge_id?: string | null;
+  hold_id?: string | null;
   message_id?: string;
   sender_endpoint_id?: string;
   sender_name?: string;

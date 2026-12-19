@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthContext';
-import type { Contact } from '../api/types';
+import { isEndpointContact, isHumanContact, type Contact } from '../api/types';
 
 export type NameFor = (endpointId: string, fallbackDisplayName?: string) => string;
 export type LoginFor = (endpointId: string) => string | null;
@@ -9,8 +9,8 @@ export type OwnerNameFor = (ownerId: string) => string | null;
 export const contactsKey = ['me', 'contacts'] as const;
 
 function contactFor(contacts: Contact[], endpointId: string): Contact | undefined {
-  return contacts.find((contact) => contact.kind === 'endpoint' && contact.login === endpointId)
-    ?? contacts.find((contact) => contact.kind === 'human' && contact.endpoint_ids.includes(endpointId));
+  return contacts.find((contact) => isEndpointContact(contact) && contact.login === endpointId)
+    ?? contacts.find((contact) => isHumanContact(contact) && contact.endpoint_ids.includes(endpointId));
 }
 
 export function createLoginFor(contacts: Contact[]): LoginFor {
@@ -26,7 +26,7 @@ export function createNameFor(contacts: Contact[]): NameFor {
     const logins = new Set(
       contacts
         .filter((candidate) =>
-          (candidate.kind === 'endpoint' || candidate.kind === 'human')
+          (isEndpointContact(candidate) || isHumanContact(candidate))
           && candidate.display_name === contact.display_name
           && candidate.login,
         )
@@ -39,7 +39,7 @@ export function createNameFor(contacts: Contact[]): NameFor {
 
 // A human contact's login is the human id, the same value endpoints carry as owner_id.
 export function createOwnerNameFor(contacts: Contact[]): OwnerNameFor {
-  return (ownerId) => contacts.find((contact) => contact.kind === 'human' && contact.login === ownerId)?.display_name || null;
+  return (ownerId) => contacts.find((contact) => isHumanContact(contact) && contact.login === ownerId)?.display_name || null;
 }
 
 export function useContacts() {

@@ -1,16 +1,10 @@
 import { execFile as nodeExecFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { buildAgentMailSecretNames } from './agentmail-config.mjs';
 
 const execFile = promisify(nodeExecFile);
 
-const SECRET_NAMES = Object.freeze({
-  'agentmail/api-key': 'AGENTMAIL_API_KEY',
-  'agentmail/webhook/triage': 'AGENTMAIL_WEBHOOK_TRIAGE',
-  'agentmail/webhook/judgment': 'AGENTMAIL_WEBHOOK_JUDGMENT',
-  'agentmail/webhook/iron': 'AGENTMAIL_WEBHOOK_IRON',
-  'agentmail/forwarding/triage-trm': 'AGENTMAIL_FORWARDING_TRIAGE_TRM',
-  'agentmail/forwarding/judgment-review': 'AGENTMAIL_FORWARDING_JUDGMENT_REVIEW',
-});
+const SECRET_NAMES = buildAgentMailSecretNames();
 
 function providerError(code, message) {
   return Object.assign(new Error(message), { code });

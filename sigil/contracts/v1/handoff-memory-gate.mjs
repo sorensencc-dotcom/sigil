@@ -39,6 +39,14 @@ function normalizeText(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim();
 }
 
+function assertionText(assertion) {
+  if (!isObject(assertion)) return '';
+  if (typeof assertion.claim === 'string') return assertion.claim;
+  if (typeof assertion.statement === 'string') return assertion.statement;
+  if (typeof assertion.text === 'string') return assertion.text;
+  return '';
+}
+
 function parseSeqString(value) {
   if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);
   if (typeof value === 'string' && /^\d+$/.test(value)) return String(BigInt(value));
@@ -178,14 +186,7 @@ export function evaluateConcisenessBudget(handoff, options = {}) {
   let assertionChars = 0;
   for (const assertion of assertions) {
     if (!isObject(assertion)) continue;
-    const text = typeof assertion.claim === 'string'
-      ? assertion.claim
-      : typeof assertion.statement === 'string'
-        ? assertion.statement
-        : typeof assertion.text === 'string'
-          ? assertion.text
-          : '';
-    assertionChars += text.length;
+    assertionChars += assertionText(assertion).length;
   }
 
   const fileCount = files.length;
@@ -387,14 +388,7 @@ export async function verifyHandoffMemory(
       continue;
     }
 
-    const rawClaim = typeof assertion.claim === 'string'
-      ? assertion.claim
-      : typeof assertion.statement === 'string'
-        ? assertion.statement
-        : typeof assertion.text === 'string'
-          ? assertion.text
-          : null;
-    const claim = rawClaim ? normalizeText(rawClaim) : '';
+    const claim = normalizeText(assertionText(assertion));
     if (!claim) {
       addAssertionProblem(HANDOFF_PROBLEM.MALFORMED_HANDOFF, 'assertion requires a non-empty claim string');
       continue;

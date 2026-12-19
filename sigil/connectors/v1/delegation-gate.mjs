@@ -1,22 +1,9 @@
 import crypto from 'node:crypto';
 import { canonicalJson } from '../../relay/v1/jcs.mjs';
+import { OPERATION_ACCESS } from './capability-policy.mjs';
 
 export const READ_ONLY_SCOPE = 'sigil.delegation/read_only';
-
-// requestApproval stays read: a read-only delegate must be able to ask a human for the step-up it needs.
-export const OPERATION_ACCESS = Object.freeze({
-  checkInbox: 'read',
-  getResult: 'read',
-  resolveContext: 'read',
-  listRooms: 'read',
-  readRoom: 'read',
-  myMentions: 'read',
-  requestApproval: 'read',
-  sendTask: 'mutate',
-  ackDelivery: 'mutate',
-  postMessage: 'mutate',
-  dispatchTask: 'mutate'
-});
+export { OPERATION_ACCESS };
 
 const DEFAULT_TOKEN_TTL_MS = 60 * 60 * 1000;
 const DEFAULT_STEP_UP_TTL_MS = 5 * 60 * 1000;

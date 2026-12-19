@@ -1,24 +1,23 @@
 import { WebSocketServer } from 'ws';
 import { logHop } from './hop-log.mjs';
-import { createBearerAuthenticator, hashBearerToken } from './transport-auth.mjs';
+import { createBearerAuthenticator, extractBearerToken, hashBearerToken } from './transport-auth.mjs';
 import { isAllowedOrigin } from './browser-cors.mjs';
 import { isSocketLive } from './liveness.mjs';
 
 function bearerTokenDigest(request) {
-  const authorization = request?.headers?.authorization;
-  if (typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
-    return hashBearerToken(authorization.slice(7));
-  }
-  const protocols = request?.headers?.['sec-websocket-protocol'];
-  if (typeof protocols === 'string') {
-    const match = protocols.split(',').map((item) => item.trim()).find((item) => item.startsWith('sigil-bearer.'));
-    if (match) return hashBearerToken(match.slice('sigil-bearer.'.length));
-  }
-  return null;
+  const token = extractBearerToken(request);
+  return token ? hashBearerToken(token) : null;
 }
 
 function streamSequenceValue(value) {
-  return value == null ? null : String(value);
+  if (value == null) return null;
+  if (typeof value === 'bigint') return String(value);
+  if (typeof value === 'number') return Number.isFinite(value) ? String(value) : null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed.length ? trimmed : null;
+  }
+  return String(value);
 }
 
 function sequenceFrame(type, payload = {}) {

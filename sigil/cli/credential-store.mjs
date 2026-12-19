@@ -32,7 +32,7 @@ function defaultExecFn(command, args, options = {}) {
   });
 }
 
-function findPowerShell() {
+export function findPowerShell() {
   const candidates = process.platform === 'win32' ? ['powershell.exe', 'pwsh'] : ['pwsh'];
   for (const cmd of candidates) {
     const res = spawnSync(cmd, ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.Major'], {

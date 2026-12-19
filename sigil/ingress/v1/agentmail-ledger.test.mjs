@@ -39,3 +39,16 @@ test('terminal states release memory queue depth', async () => {
   const next = await ledger.recordIngressEvent({ ...base, eventId: 'evt_4', providerEventId: 'evt_4', providerMessageId: 'msg_4', idempotencyKey: 'agentmail:key4', workflow: 'trm' });
   assert.equal(next.duplicate, false);
 });
+
+test('replay clears omitted rejectionCode and recounts active queue depth', async () => {
+  const ledger = createAgentMailLedger({ maxQueueDepth: 1 });
+  await ledger.recordIngressEvent({ ...base, eventId: 'evt_r1', providerEventId: 'evt_r1', idempotencyKey: 'agentmail:r1', workflow: 'trm' });
+  const rejected = await ledger.transitionIngressState('evt_r1', 'rejected', { rejectionCode: 'TOKEN_MISMATCH' });
+  assert.equal(rejected.rejectionCode, 'TOKEN_MISMATCH');
+  const replayed = await ledger.transitionIngressState('evt_r1', 'quarantined', { operatorApprovedReplay: true });
+  assert.equal(replayed.rejectionCode, null);
+  await assert.rejects(
+    ledger.recordIngressEvent({ ...base, eventId: 'evt_r2', providerEventId: 'evt_r2', idempotencyKey: 'agentmail:r2', workflow: 'trm' }),
+    { code: 'QUEUE_SATURATED' },
+  );
+});

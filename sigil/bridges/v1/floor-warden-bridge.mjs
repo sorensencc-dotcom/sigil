@@ -386,7 +386,11 @@ export function createFloorWardenBridge({
     if (triggerSeq === null) return fail(roomId, invocationId, 'TRIGGER_NOT_FOUND');
 
     const memberOf = new Map(members.map((member) => [member.endpoint_id, member]));
-    const isAgent = (endpointId) => (memberOf.get(endpointId)?.response_mode ?? null) !== null;
+    const isAgent = (endpointId) => {
+      const member = memberOf.get(endpointId);
+      const kind = member?.kind ?? member?.endpoint_kind ?? null;
+      return kind !== null ? kind === 'agent' : (member?.response_mode ?? null) !== null;
+    };
     const thread = messages
       .filter((item) => item.envelope?.message_type === 'room.message' && (item.message_id === threadRootId || item.envelope?.body?.thread_root_id === threadRootId))
       .map((item) => ({ room_seq: toSeq(item.room_seq), message_id: item.message_id, sender_endpoint_id: item.envelope?.sender?.endpoint_id ?? null, text: typeof item.envelope?.body?.text === 'string' ? item.envelope.body.text : '' }))
@@ -401,6 +405,8 @@ export function createFloorWardenBridge({
     const value = roomValue(roomId);
     const watermark = toSeq(value.last_seq_by_thread[threadRootId]);
     const senderId = envelope.sender?.endpoint_id ?? triggerRow.envelope?.sender?.endpoint_id ?? null;
+    const senderMember = memberOf.get(senderId);
+    const senderKind = senderMember?.kind ?? senderMember?.endpoint_kind ?? (isAgent(senderId) ? 'agent' : 'human');
     const target = { bot_id: bot.bot_id, endpoint_id: self, display_name: bot.display_name ?? memberOf.get(self)?.display_name ?? self };
     const payload = buildForwardPayload({
       room: { id: roomId, name: room?.name ?? null },
@@ -410,7 +416,7 @@ export function createFloorWardenBridge({
         message_id: envelope.message_id,
         room_seq: triggerSeq,
         thread_root_id: threadRootId,
-        sender: { endpoint_id: senderId, kind: isAgent(senderId) ? 'agent' : 'human', display_name: memberOf.get(senderId)?.display_name ?? triggerRow.display_name ?? senderId },
+        sender: { endpoint_id: senderId, kind: senderKind, display_name: senderMember?.display_name ?? triggerRow.display_name ?? senderId },
         text: typeof envelope.body?.text === 'string' ? envelope.body.text : '',
         created_at: envelope.created_at ?? triggerRow.envelope?.created_at ?? null,
       },

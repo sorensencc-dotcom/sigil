@@ -254,7 +254,7 @@ export function Timeline({
     }
     if (isLoading || byId.has(focus.message_id) || requestedFocus.current === focus.message_id) return;
     requestedFocus.current = focus.message_id;
-    void goToSequence(focus.room_seq).catch((caught: unknown) => setSearchError(caught));
+    void goToSequence(String(focus.room_seq)).catch((caught: unknown) => setSearchError(caught));
   }, [byId, focus, goToSequence, isLoading]);
   useEffect(() => {
     if (!focus || focusedFor.current === focus.message_id) return;

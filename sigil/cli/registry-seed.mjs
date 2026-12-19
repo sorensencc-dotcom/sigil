@@ -46,7 +46,7 @@ export async function seedRegistry(pool, data, { reconcileKind = new Map() } = {
         INSERT INTO endpoints (endpoint_id, owner_id, runtime, kind, installation_id, display_name, status, created_at)
         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
         ON CONFLICT (endpoint_id) DO NOTHING
-      `, [ep.endpoint_id, ep.owner_id, ep.kind ?? 'agent', fileKind, `install_${ep.endpoint_id}`, fileName ?? ep.endpoint_id, fileStatus]);
+      `, [ep.endpoint_id, ep.owner_id, fileKind, fileKind, `install_${ep.endpoint_id}`, fileName ?? ep.endpoint_id, fileStatus]);
       if (fileName) {
         await client.query('UPDATE endpoints SET display_name = $2 WHERE endpoint_id = $1 AND display_name IS DISTINCT FROM $2', [ep.endpoint_id, fileName]);
       }

@@ -40,4 +40,12 @@ test('resend and sequence_reset frames reuse the authenticated stream channel', 
   const reset = new Promise((resolve) => socket.once('message', (data) => resolve(JSON.parse(data))));
   assert.equal(stream.notifySequenceReset('ep_stream', { conversation_id: 'conv_stream', streamSeq: 1n }), true);
   assert.deepEqual(await reset, { type: 'sequence_reset', conversation_id: 'conv_stream', stream_seq: '1' });
+
+  const blank = new Promise((resolve) => socket.once('message', (data) => resolve(JSON.parse(data))));
+  assert.equal(stream.notifyReceipt('ep_stream', { message_id: 'msg_2', delivery_id: 'del_2', state: 'delivered', at: '2026-09-09T12:00:01.000Z', stream_seq: '  ' }), true);
+  assert.deepEqual(await blank, { type: 'delivery.receipt', message_id: 'msg_2', delivery_id: 'del_2', state: 'delivered', at: '2026-09-09T12:00:01.000Z', stream_seq: null });
+
+  const zero = new Promise((resolve) => socket.once('message', (data) => resolve(JSON.parse(data))));
+  assert.equal(stream.notify('ep_stream', 'del_0', 0n), true);
+  assert.deepEqual(await zero, { type: 'delivered', delivery_id: 'del_0', stream_seq: '0' });
 });

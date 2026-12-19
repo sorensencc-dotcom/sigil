@@ -47,8 +47,14 @@ export async function makeDb() {
 }
 
 export async function applyMigrations(db) {
-  // PGlite has no pg_trgm; the relay-jobs model does not exercise this optional room-search index.
-  const files = fs.readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql') && f !== '043_room_message_search.sql').sort();
+  // PGlite does not ship the pg_trgm extension required by 043_room_message_search.sql's GIN trigram index.
+  // Gate that migration on pg_trgm availability so it is skipped only when the extension is absent.
+  const trgm = await db.query("SELECT 1 FROM pg_available_extensions WHERE name = 'pg_trgm'");
+  const hasPgTrgm = trgm.rows.length > 0;
+  const files = fs
+    .readdirSync(MIGRATIONS)
+    .filter((f) => f.endsWith('.sql') && (hasPgTrgm || f !== '043_room_message_search.sql'))
+    .sort();
   for (const f of files) {
     try {
       await db.exec(fs.readFileSync(path.join(MIGRATIONS, f), 'utf8'));

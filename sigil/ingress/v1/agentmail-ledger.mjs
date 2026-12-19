@@ -17,9 +17,18 @@ function nowIso(now) {
   return (now instanceof Date ? now : new Date(now)).toISOString();
 }
 
+const ACTIVE_STATES = new Set(['received', 'quarantined', 'accepted', 'dispatched']);
+
 export function createAgentMailLedger({ repository, clock = () => new Date(), maxQueueDepth = 100 } = {}) {
   const records = new Map();
-  const workflowDepth = new Map();
+
+  function countActiveForWorkflow(workflow) {
+    let count = 0;
+    for (const record of records.values()) {
+      if (record.workflow === workflow && ACTIVE_STATES.has(record.state)) count += 1;
+    }
+    return count;
+  }
 
   async function recordIngressEvent(input = {}) {
     for (const field of ['eventId', 'providerEventId', 'providerMessageId', 'inboxId', 'idempotencyKey']) if (typeof input[field] !== 'string' || input[field].trim() === '') fail('INVALID_INGRESS_EVENT', `${field} is required`, { field });
@@ -48,10 +57,9 @@ export function createAgentMailLedger({ repository, clock = () => new Date(), ma
     if (repository?.query) return insert();
     const existing = [...records.values()].find((record) => record.idempotencyKey === input.idempotencyKey);
     if (existing) return { eventId: existing.eventId, state: existing.state, duplicate: true };
-    if ((workflowDepth.get(workflow) ?? 0) >= maxQueueDepth) fail('QUEUE_SATURATED', 'Ingress workflow queue is saturated', { workflow });
-    const record = { ...input, provenance, state: 'received', workflow, queueCounted: true, createdAt: nowIso(clock()), updatedAt: nowIso(clock()) };
+    if (countActiveForWorkflow(workflow) >= maxQueueDepth) fail('QUEUE_SATURATED', 'Ingress workflow queue is saturated', { workflow });
+    const record = { ...input, provenance, state: 'received', workflow, createdAt: nowIso(clock()), updatedAt: nowIso(clock()) };
     records.set(record.eventId, record);
-    workflowDepth.set(workflow, (workflowDepth.get(workflow) ?? 0) + 1);
     return { eventId: record.eventId, state: record.state, duplicate: false };
   }
 
@@ -74,13 +82,9 @@ export function createAgentMailLedger({ repository, clock = () => new Date(), ma
     if (!TRANSITIONS.get(record.state)?.has(nextState)) fail(nextState === 'quarantined' && ['rejected', 'dead_lettered'].includes(record.state) ? 'INGRESS_REPLAY_APPROVAL_REQUIRED' : 'INGRESS_STATE_INVALID', 'Invalid ingress state transition');
     if (nextState === 'quarantined' && ['rejected', 'dead_lettered'].includes(record.state) && !operatorApprovedReplay) fail('INGRESS_REPLAY_APPROVAL_REQUIRED', 'Operator approval is required to replay an ingress event');
     record.state = nextState;
-    record.rejectionCode = rejectionCode ?? record.rejectionCode ?? null;
+    record.rejectionCode = rejectionCode ?? null;
     record.envelopeMessageId = envelopeMessageId ?? record.envelopeMessageId ?? null;
     record.updatedAt = nowIso(clock());
-    if (['completed', 'rejected', 'dead_lettered'].includes(nextState) && record.queueCounted) {
-      workflowDepth.set(record.workflow, Math.max(0, (workflowDepth.get(record.workflow) ?? 1) - 1));
-      record.queueCounted = false;
-    }
     return { eventId, state: record.state, rejectionCode: record.rejectionCode, envelopeMessageId: record.envelopeMessageId };
   }
 

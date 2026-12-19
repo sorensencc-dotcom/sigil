@@ -18,12 +18,21 @@ export function getSystemdUserUnitsDir(customDir) {
   return path.join(os.homedir(), '.config', 'systemd', 'user');
 }
 
+function execArgv(comp) {
+  if (comp.task && Array.isArray(comp.task.argv) && comp.task.argv.length > 0) {
+    const exec = comp.task.execute && comp.task.execute !== 'node' ? comp.task.execute : process.execPath;
+    return [exec, ...comp.task.argv];
+  }
+  const [first, ...rest] = comp.command;
+  return [first === 'node' ? process.execPath : first, ...rest];
+}
+
 export function generateSystemdUnit(comp, { projectRoot = process.cwd() } = {}) {
   const compName = comp.name;
   const description = `Sigil Stack ${compName} component`;
 
-  const exec = comp.command[0] === 'node' ? process.execPath : comp.command[0];
-  const args = comp.command.slice(1).map((arg) => {
+  const [exec, ...rawArgs] = execArgv(comp);
+  const args = rawArgs.map((arg) => {
     if (arg.includes(' ') && !arg.startsWith('"')) {
       return `"${arg}"`;
     }
@@ -33,7 +42,7 @@ export function generateSystemdUnit(comp, { projectRoot = process.cwd() } = {}) 
 
   const outLog = path.resolve(comp.log_files.out);
   const errLog = path.resolve(comp.log_files.err);
-  const workDir = path.resolve(projectRoot);
+  const workDir = path.resolve(comp.task?.working_directory || projectRoot);
 
   return `[Unit]
 Description=${description}

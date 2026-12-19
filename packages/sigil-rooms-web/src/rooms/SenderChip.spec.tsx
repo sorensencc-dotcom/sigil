@@ -30,6 +30,15 @@ describe('senderKind', () => {
     expect(senderKind('ep_chris', members)).toBe('human');
   });
 
+  it('prefers explicit endpoint_kind or kind over response_mode', () => {
+    const explicit: Member[] = [
+      { ...member('ep_explicit_agent', 'usr_chris', null, 'Agent'), endpoint_kind: 'agent' },
+      { ...member('ep_explicit_human', 'usr_chris', 'joins', 'Human'), kind: 'human' },
+    ];
+    expect(senderKind('ep_explicit_agent', explicit)).toBe('agent');
+    expect(senderKind('ep_explicit_human', explicit)).toBe('human');
+  });
+
   it('claims nothing for a sender outside the roster or before the roster loads', () => {
     expect(senderKind('ep_left', members)).toBe('unknown');
     expect(senderKind('ep_bot', [])).toBe('unknown');

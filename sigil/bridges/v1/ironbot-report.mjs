@@ -302,6 +302,7 @@ async function signAndPersist({ state, bot, outbox, identity, roomId, report, ke
       status: report.status,
       summary: report.summary,
       timestamp: report.timestamp,
+      alerts: Array.isArray(report.alerts) ? [...report.alerts] : [],
     },
     envelope: queued.envelope,
     state: 'signed',
@@ -415,7 +416,7 @@ export async function postReport({
           status: pending.report.status,
           summary: pending.report.summary,
           timestamp: pending.report.timestamp,
-          alerts: report.alerts ?? [],
+          alerts: Array.isArray(pending.report.alerts) ? pending.report.alerts : [],
         };
         const key = reportIdempotencyKey(bot, pendingReport.timestamp, recreate);
         logLine(log, 'report_resent_as_new_by_operator', { bot, key, recreate_count: recreate });

@@ -87,7 +87,7 @@ export async function verifyRow(item: HistoryItem, relayKeys: RelayKey[] | null,
     if (result === 'unsupported') return { state: 'unsupported' };
     return result === 'ok' ? { state: 'pinned', keyId: pinned.key_id } : { state: 'failed', reason: 'The signature does not match the key you pinned for this sender' };
   }
-  const relayKey = relayKeys?.find((key) => key.key_id === signature.key_id && key.algorithm === 'Ed25519');
+  const relayKey = relayKeys?.find((key) => key.key_id === signature.key_id && key.algorithm?.toLowerCase() === 'ed25519');
   if (!relayKey) return { state: 'unverifiable', reason: 'The relay served no key with this key id' };
   const result = await check(relayKey.public_key, sig, bytes);
   if (result === 'unsupported') return { state: 'unsupported' };

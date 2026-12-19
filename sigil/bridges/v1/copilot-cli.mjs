@@ -1,4 +1,5 @@
 import { agentEnv, runCli } from './cli-runner.mjs';
+import { envPrefixesFor } from './cli-registry.mjs';
 import { assertSessionId } from './claude-cli.mjs';
 
 const TOOL_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -38,7 +39,7 @@ export function createCopilotCli({ command = 'copilot', commandArgs = [], allowe
         ...(sessionId ? ['--resume', sessionId] : []),
       ];
       try {
-        const { stdout } = await runner({ command, args, input: prompt, cwd, env: env ?? agentEnv(), timeoutMs, signal });
+        const { stdout } = await runner({ command, args, input: prompt, cwd, env: env ?? agentEnv(process.env, { extraPrefixes: envPrefixesFor('copilot') }), timeoutMs, signal });
         return parseCopilotOutput(stdout);
       } catch (error) {
         if (sessionId && error.code === 'CLI_FAILED' && /no session, task, or name matched/i.test(error.message ?? '')) {

@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findPowerShell } from './credential-store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WIN_SUPERVISOR_SCRIPT = path.join(__dirname, 'windows-supervisor.ps1');
@@ -11,18 +12,6 @@ function defaultExecFn(command, args, options = {}) {
     windowsHide: true,
     ...options,
   });
-}
-
-function findPowerShell() {
-  const candidates = process.platform === 'win32' ? ['powershell.exe', 'pwsh'] : ['pwsh'];
-  for (const cmd of candidates) {
-    const res = spawnSync(cmd, ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.Major'], {
-      encoding: 'utf8',
-      windowsHide: true,
-    });
-    if (!res.error && res.status === 0) return cmd;
-  }
-  return 'powershell.exe';
 }
 
 export function executeWindowsSupervisor(action, plan, { dryRun = false, execFn = defaultExecFn } = {}) {
@@ -65,7 +54,7 @@ export function executeWindowsSupervisor(action, plan, { dryRun = false, execFn 
     const parsed = JSON.parse(stdout);
     return Array.isArray(parsed) ? parsed : [parsed];
   } catch {
-    return [{ raw: stdout }];
+    return [{ parseError: true, raw: stdout }];
   }
 }
 

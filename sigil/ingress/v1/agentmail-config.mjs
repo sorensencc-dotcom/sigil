@@ -126,4 +126,18 @@ export function resolveInboxMapping(inboxMappings, providerInboxId) {
   return matches[0];
 }
 
+export function buildAgentMailSecretNames(endpointPolicies = ENDPOINT_POLICIES) {
+  const names = { 'agentmail/api-key': 'AGENTMAIL_API_KEY' };
+  for (const [endpointId, workflows] of Object.entries(endpointPolicies)) {
+    const alias = endpointId.replace(/^ep_/, '');
+    const envAlias = alias.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+    names[`agentmail/webhook/${alias}`] = `AGENTMAIL_WEBHOOK_${envAlias}`;
+    for (const workflow of workflows) {
+      const envWorkflow = workflow.toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+      names[`agentmail/forwarding/${alias}-${workflow}`] = `AGENTMAIL_FORWARDING_${envAlias}_${envWorkflow}`;
+    }
+  }
+  return Object.freeze(names);
+}
+
 export { DEFAULT_LIMITS, ENDPOINT_POLICIES };

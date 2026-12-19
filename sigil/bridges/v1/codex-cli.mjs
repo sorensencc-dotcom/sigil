@@ -1,5 +1,6 @@
 // sigil/bridges/v1/codex-cli.mjs
 import { agentEnv, runCli } from './cli-runner.mjs';
+import { envPrefixesFor } from './cli-registry.mjs';
 import { assertSessionId } from './claude-cli.mjs';
 
 const SANDBOXES = new Set(['read-only', 'workspace-write']);
@@ -28,7 +29,7 @@ export function createCodexCli({ command = 'codex', commandArgs = [], sandbox = 
       const common = ['--json', '--skip-git-repo-check', '-c', `sandbox_mode="${sandbox}"`, '-'];
       const args = [...commandArgs, 'exec', ...(sessionId ? ['resume', sessionId] : []), ...common];
       try {
-        const { stdout } = await runner({ command, args, input: prompt, cwd, env: env ?? agentEnv(), timeoutMs, signal });
+        const { stdout } = await runner({ command, args, input: prompt, cwd, env: env ?? agentEnv(process.env, { extraPrefixes: envPrefixesFor('codex') }), timeoutMs, signal });
         return parseCodexOutput(stdout);
       } catch (error) {
         if (sessionId && error.code === 'CLI_FAILED' && /(?:session|thread|conversation).*(?:not found|does not exist|unknown|invalid|expired)|no such (?:session|thread|conversation)|no (?:session|thread|conversation).*matched/i.test(error.message ?? '')) {

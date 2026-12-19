@@ -5,35 +5,42 @@ function digest(token) {
   return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
+export function extractBearerToken(request) {
+  const authorization = request?.headers?.authorization;
+  if (typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
+    return authorization.slice(7);
+  }
+  const protocols = request?.headers?.['sec-websocket-protocol'];
+  if (typeof protocols === 'string') {
+    const match = protocols.split(',').map((item) => item.trim()).find((item) => item.startsWith('sigil-bearer.'));
+    if (match) return match.slice('sigil-bearer.'.length);
+  }
+  return null;
+}
+
 // `registry`, when given, maps endpoint_id -> { owner_id, ... } (the same
-// shape registry-store.mjs's toRegistryMap produces). A bearer token proves
-// control of one endpoint, but every human-scoped route (OIDC identities,
-// account links, directory invites/matches) needs the owner of that
-// endpoint too -- this repo has no separate human-session credential, so
-// the endpoint's registered owner_id stands in as its human_id. Agent
-// endpoints (registry kind 'agent') are the exception: they keep owner_id
-// but get no human_id, so every human-scoped route and capability-grant
-// creation answers them 403 by design.
+// shape registry-store.mjs's toRegistryMap produces). Browser human sessions
+// authenticate separately with `human_sessions` cookies (see
+// oauth/session-auth.mjs). A bearer token proves control of one endpoint; for
+// human-scoped routes (OIDC identities, account links, directory
+// invites/matches), only endpoints with kind 'human' receive human_id from
+// their registered owner_id. Non-human endpoints (kind 'agent', 'system', or
+// missing) keep owner_id when present but receive no human_id, so human-scoped
+// routes and capability-grant creation answer them 403 by design.
 //
 // With `repository` (Postgres mode), the registry is not consulted: owner,
 // kind, and liveness come from repository.livenessSnapshot, cached per
 // endpoint for `ttlMs`. clear()/clearAll() are driven by sigil_admin NOTIFY.
 export function createBearerAuthenticator(tokenHashes, registry, { repository = null, ttlMs = 5000, now = Date.now, isAvailable = () => true } = {}) {
   const hashes = tokenHashes instanceof Map ? tokenHashes : new Map(Object.entries(tokenHashes ?? {}));
-  const tokenFrom = (request) => {
-    const authorization = request.headers?.authorization;
-    const protocols = request.headers?.['sec-websocket-protocol'];
-    return typeof authorization === 'string' && authorization.startsWith('Bearer ')
-      ? authorization.slice(7)
-      : typeof protocols === 'string' && protocols.split(',').map((item) => item.trim()).find((item) => item.startsWith('sigil-bearer.'))?.slice('sigil-bearer.'.length);
-  };
   const endpointFor = (request) => {
-    const token = tokenFrom(request);
+    const token = extractBearerToken(request);
     if (!token) return null;
     return hashes.get(digest(token)) ?? null;
   };
-  // human_id proves a human is calling; agent endpoints act for their owner
-  // but are not the owner (rooms design: agents act under their own identity).
+  // Bearer principals reflect endpoint identity; human_id is set only when
+  // the endpoint's kind is 'human' (cookie-backed human sessions carry
+  // session_id and authenticate through oauth/session-auth.mjs).
   const principalFor = (endpointId, owner_id, kind) => {
     if (!owner_id) return { endpoint_id: endpointId };
     const principal = { endpoint_id: endpointId, owner_id };
@@ -68,7 +75,7 @@ export function createBearerAuthenticator(tokenHashes, registry, { repository = 
   const MAX_ATTEMPTS = 3;
   const authenticate = async (request) => {
     if (!isAvailable()) return null;
-    const token = tokenFrom(request);
+    const token = extractBearerToken(request);
     if (!token) return null;
     const tokenDigest = digest(token);
     const endpointId = hashes.get(tokenDigest) ?? null;

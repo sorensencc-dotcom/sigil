@@ -247,6 +247,37 @@ test('equal issuer/redeemer owner: redemption writes a self_pair issuer-side lin
   assert.equal(link.initiated_via, 'self_pair');
 });
 
+test('host:port issuer domains parse cleanly and malformed invite codes return 400', async () => {
+  for (const issuerDomain of ['localhost:8443', 'a.example:8443']) {
+    const repo = createMemoryRepository();
+    const linkRef = crypto.randomUUID();
+    await repo.createFederationDirectoryInvite({
+      linkRef, issuerEndpointId: `ep_codex@${issuerDomain}`, issuerOwnerId: `usr_chris@${issuerDomain}`,
+      peerDomain: 'b.example', codeHash: sha256('SEG'), expiresAt: new Date(Date.now() + 3600_000), now: new Date(),
+    }, null);
+    const res = await acceptDirectoryRedemption(
+      redemptionBody({ linkRef, segment: 'SEG', issuerDomain }),
+      ctx(repo, { relayDomain: issuerDomain }),
+    );
+    assert.equal(res.status, 202, issuerDomain);
+    assert.equal(res.body.link_ref, linkRef);
+  }
+  const repo = createMemoryRepository();
+  const linkRef = crypto.randomUUID();
+  for (const code of [
+    `sigil-fed-invite:a.example:${linkRef}:`,
+    `sigil-fed-invite:a.example:${linkRef}`,
+    `other-prefix:a.example:${linkRef}:SEG`,
+  ]) {
+    const res = await acceptDirectoryRedemption(
+      { ...redemptionBody({ linkRef, segment: 'SEG' }), code },
+      ctx(repo),
+    );
+    assert.equal(res.status, 400, code);
+    assert.equal(res.body.code, 'INVALID_FEDERATION_REQUEST');
+  }
+});
+
 test('B2: redeemer.owner_id on a foreign domain → 400 and no issuer-side link', async () => {
   const repo = createMemoryRepository();
   const linkRef = crypto.randomUUID();

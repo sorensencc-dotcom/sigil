@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTION_HASH_ALGORITHM, canonicalAction, computeActionHash } from './action-hash.mjs';
+import { ACTION_HASH_ALGORITHM, actionHashCandidates, canonicalAction, computeActionHash, normalizeActionHash } from './action-hash.mjs';
 
 const action = { action_type: 'tool.invoke', target: 'calendar:event-1', context_refs: ['ctx-1'], requested_capabilities: ['calendar/read'], arguments: { month: 8 }, endpoint_id: 'ep_codex', contract_version: 'sigil.connector/v1', policy_version: 'p1', ignored: 'not-bound' };
 
@@ -20,4 +20,12 @@ test('action hash changes for target, capability, endpoint, or version changes',
 test('action hash rejects missing binding and unsupported values', () => {
   assert.throws(() => computeActionHash({ ...action, endpoint_id: undefined }), /Action binding fields are required/);
   assert.throws(() => computeActionHash({ ...action, arguments: { value: undefined } }), /unsupported value/);
+});
+
+test('normalizeActionHash and actionHashCandidates handle bare and sha256:-prefixed digests', () => {
+  assert.equal(normalizeActionHash('abcd1234'), 'abcd1234');
+  assert.equal(normalizeActionHash('sha256:abcd1234'), 'abcd1234');
+  assert.deepEqual(actionHashCandidates('abcd1234'), ['abcd1234', 'sha256:abcd1234']);
+  assert.deepEqual(actionHashCandidates('sha256:abcd1234'), ['abcd1234', 'sha256:abcd1234']);
+  assert.deepEqual(actionHashCandidates(''), []);
 });

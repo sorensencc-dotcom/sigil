@@ -69,7 +69,8 @@ test('an already-aborted signal never spawns', async () => {
   assert.equal(spawned, false);
 });
 
-test('agentEnv keeps the allowlist and CLI auth prefixes and drops everything else', () => {
-  const env = agentEnv({ PATH: 'p', Path: 'p2', SystemRoot: 'C:\Windows', USERPROFILE: 'u', ANTHROPIC_API_KEY: 'a', CLAUDE_CONFIG_DIR: 'c', CODEX_HOME: 'x', OPENAI_API_KEY: 'o', SIGIL_TEST_SECRET: 's', AWS_SECRET_ACCESS_KEY: 'k' });
-  assert.deepEqual(env, { PATH: 'p', Path: 'p2', SystemRoot: 'C:\Windows', USERPROFILE: 'u', ANTHROPIC_API_KEY: 'a', CLAUDE_CONFIG_DIR: 'c', CODEX_HOME: 'x', OPENAI_API_KEY: 'o' });
+test('agentEnv keeps only the allowlist by default and honors explicit extraPrefixes', () => {
+  const source = { PATH: 'p', Path: 'p2', SystemRoot: 'C:\\Windows', USERPROFILE: 'u', ANTHROPIC_API_KEY: 'a', CLAUDE_CONFIG_DIR: 'c', CODEX_HOME: 'x', OPENAI_API_KEY: 'o', SIGIL_TEST_SECRET: 's', AWS_SECRET_ACCESS_KEY: 'k' };
+  assert.deepEqual(agentEnv(source), { PATH: 'p', Path: 'p2', SystemRoot: 'C:\\Windows', USERPROFILE: 'u' });
+  assert.deepEqual(agentEnv(source, { extraPrefixes: ['ANTHROPIC_', 'CLAUDE_'] }), { PATH: 'p', Path: 'p2', SystemRoot: 'C:\\Windows', USERPROFILE: 'u', ANTHROPIC_API_KEY: 'a', CLAUDE_CONFIG_DIR: 'c' });
 });

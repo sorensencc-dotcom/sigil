@@ -74,7 +74,7 @@ export class ConnectorDatabase {
           recipient_endpoint_id, body_json, canonical_hash, signature_value,
           idempotency_key, expires_at, delivery_state
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(idempotency_key) DO NOTHING
+        ON CONFLICT(profile_id, idempotency_key) DO NOTHING
       `),
       updateOutboxDeliveryState: this.db.prepare(`
         UPDATE outbox_messages

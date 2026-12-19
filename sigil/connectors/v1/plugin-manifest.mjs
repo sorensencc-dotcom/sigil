@@ -1,6 +1,10 @@
 import { canonicalJson } from '../../relay/v1/jcs.mjs';
+import { SUPPORTED_ADAPTER_RUNTIMES } from './runtime-adapters.mjs';
 
-const HOSTS = new Set(['chatgpt', 'codex', 'claude']);
+// chatgpt is permitted in manifests before a dedicated runtime adapter factory ships in runtime-adapters.mjs.
+export const MANIFEST_ONLY_HOSTS = Object.freeze(['chatgpt']);
+export const SUPPORTED_HOSTS = Object.freeze([...MANIFEST_ONLY_HOSTS, ...SUPPORTED_ADAPTER_RUNTIMES]);
+const HOSTS = new Set(SUPPORTED_HOSTS);
 const VERSION = /^sigil\.connector\/v(\d+)$/;
 const PACKAGE_ID = /^sigil\.[a-z0-9][a-z0-9.-]*$/;
 const DIGEST = /^[a-f0-9]{64}$/;

@@ -16,4 +16,15 @@ export function computeActionHash(action) {
   return `${ACTION_HASH_ALGORITHM}:${crypto.createHash('sha256').update(canonicalAction(action)).digest('hex')}`;
 }
 
+export function normalizeActionHash(actionHash) {
+  if (typeof actionHash !== 'string') return '';
+  return actionHash.startsWith('sha256:') ? actionHash.slice('sha256:'.length) : actionHash;
+}
+
+export function actionHashCandidates(actionHash) {
+  if (typeof actionHash !== 'string' || !actionHash) return [];
+  const bare = normalizeActionHash(actionHash);
+  return [...new Set([bare, `sha256:${bare}`, actionHash])];
+}
+
 export { ACTION_HASH_ALGORITHM, ACTION_FIELDS };

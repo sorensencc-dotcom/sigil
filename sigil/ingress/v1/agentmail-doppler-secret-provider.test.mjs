@@ -25,3 +25,25 @@ test('rejects unknown references without exposing values', async () => {
   );
 });
 
+test('derives Doppler secret names for all ENDPOINT_POLICIES workflows while preserving legacy names', async () => {
+  const seen = [];
+  const provider = createDopplerSecretProvider({
+    env: { SIGIL_DOPPLER_PROJECT: 'sigil', SIGIL_DOPPLER_CONFIG: 'dev' },
+    execFileImpl: async (_bin, args) => { seen.push(args[2]); return { stdout: 'val\n' }; },
+  });
+  for (const path of [
+    'agentmail/forwarding/triage-trm',
+    'agentmail/forwarding/triage-roadmap',
+    'agentmail/forwarding/judgment-review',
+    'agentmail/forwarding/iron-test',
+  ]) {
+    await provider({ reference: { scheme: 'secret', backend: 'sigil', path } });
+  }
+  assert.deepEqual(seen, [
+    'AGENTMAIL_FORWARDING_TRIAGE_TRM',
+    'AGENTMAIL_FORWARDING_TRIAGE_ROADMAP',
+    'AGENTMAIL_FORWARDING_JUDGMENT_REVIEW',
+    'AGENTMAIL_FORWARDING_IRON_TEST',
+  ]);
+});
+

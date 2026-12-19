@@ -8,6 +8,7 @@ import { isHandoffBody, validateHandoffBody } from '../../contracts/v1/handoff-b
 import { isAncestorScope } from './scope.mjs';
 import { parseFederatedId, isLocalDomain } from './federated-id.mjs';
 import { keyVerifies } from './trusted-endpoint.mjs';
+import { actionHashCandidates } from './action-hash.mjs';
 
 const MAX_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
@@ -125,7 +126,7 @@ export function validateEnvelope(envelope, { now = new Date(), registered = new 
   }
   const prior = idempotency.get(`${envelope.sender.endpoint_id}:${envelope.idempotency_key}`);
   const canonicalHash = crypto.createHash('sha256').update(signedBytes(envelope)).digest('hex');
-  if (typeof requiresApproval === 'function' && requiresApproval(envelope) && !approvedActionHashes.has(canonicalHash) && !approvedActionHashes.has(`sha256:${canonicalHash}`)) throw reject('APPROVAL_REQUIRED', 'A valid decision record is required before delivery');
+  if (typeof requiresApproval === 'function' && requiresApproval(envelope) && !actionHashCandidates(canonicalHash).some((candidate) => approvedActionHashes.has(candidate))) throw reject('APPROVAL_REQUIRED', 'A valid decision record is required before delivery');
   if (prior && prior.canonical_hash !== canonicalHash) throw reject('DUPLICATE_MESSAGE', 'Idempotency key conflicts with an existing body');
   return { accepted: true, canonical_hash: canonicalHash, endpoint_id: envelope.sender.endpoint_id, message_id: envelope.message_id };
 }

@@ -14,7 +14,7 @@ export interface RoomEnvelope {
   message_id: string;
   message_type: string;
   sender: { endpoint_id: string; owner_id: string };
-  body: { text?: string; kind?: RoomEventKind | (string & {}); reason?: string; endpoint_ids?: string[]; invocation_id?: string; thread_root_id?: string; held_message_id?: string };
+  body: { text?: string; kind?: RoomEventKind | (string & {}); reason?: string; endpoint_ids?: string[]; invocation_id?: string; thread_root_id?: string; held_message_id?: string; challenge_id?: string | null; hold_id?: string | null };
   created_at: string;
   signature?: EnvelopeSignature;
 }
@@ -38,7 +38,7 @@ export interface HistoryItem {
 export interface Mention {
   conversation_id: string;
   message_id: string;
-  room_seq: string;
+  room_seq: string | number;
   sender_endpoint_id: string;
   text: string | null;
 }
@@ -89,7 +89,7 @@ export interface AckResult {
 // as a decimal string ('0' before any ack).
 export interface ReadCursor {
   code: string;
-  up_to_room_seq: string;
+  up_to_room_seq: string | number;
 }
 
 export interface TicketResult {
@@ -117,6 +117,16 @@ export interface Member {
   invokable_by: InvokableBy;
   owner_id: string | null;
   display_name: string;
+  endpoint_kind?: 'human' | 'agent' | (string & {});
+  kind?: 'human' | 'agent' | (string & {});
+}
+
+// Prefer an explicit endpoint_kind/kind field from the relay when present; fall back to response_mode.
+export function isAgentMember(member: Member): boolean {
+  const explicit = member.endpoint_kind ?? member.kind;
+  if (explicit === 'agent') return true;
+  if (explicit === 'human') return false;
+  return member.response_mode !== null;
 }
 
 export interface AgentRoomInvite {
@@ -159,6 +169,14 @@ export interface Contact {
   created_at: string;
   updated_at: string;
   endpoint_ids: string[];
+}
+
+export function isEndpointContact(contact: Contact): contact is Contact & { kind: 'endpoint' } {
+  return contact.kind === 'endpoint';
+}
+
+export function isHumanContact(contact: Contact): contact is Contact & { kind: 'human' } {
+  return contact.kind === 'human';
 }
 
 export type GrantableRole = 'member' | 'room_manager';

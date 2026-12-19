@@ -195,3 +195,11 @@ test('non-Map registry: unregistered and inactive recipient endpoints are reject
   const noLookup = makeInput({ repository: undefined });
   assert.equal((await handleAgentMailWebhook(noLookup)).body.code, 'ENDPOINT_UNAVAILABLE', 'no trusted-endpoint source fails closed');
 });
+
+test('array event.to is resolved when event.alias is absent', async () => {
+  const input = makeInput({ event: { alias: undefined, to: [`triage+trm+${token}@agentmail.test`] } });
+  const result = await handleAgentMailWebhook(input);
+  assert.equal(result.status, 202);
+  assert.equal(result.state, 'dispatched');
+  assert.equal(input.queued[0].body.provenance.workflow, 'trm');
+});

@@ -58,6 +58,6 @@ describe('relay-api.json still lists what the client calls', () => {
   it('lists the room.updated frame fields', () => {
     const frame = contract.stream_frames.find((f) => f.type === 'room.updated');
     expect(frame?.fields).toEqual(expect.arrayContaining(['type', 'room_id', 'room_seq', 'changed']));
-    expect(frame?.changed_values).toEqual(expect.arrayContaining(['messages', 'members', 'room']));
+    expect(frame?.changed_values).toEqual(expect.arrayContaining(['messages', 'members', 'room', 'join_requests', 'approvals']));
   });
 });

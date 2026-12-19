@@ -1,5 +1,6 @@
 // sigil/bridges/v1/claude-cli.mjs
 import { agentEnv, runCli } from './cli-runner.mjs';
+import { envPrefixesFor } from './cli-registry.mjs';
 
 export const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 
@@ -37,7 +38,7 @@ export function createClaudeCli({ command = 'claude', commandArgs = [], allowedT
         '--strict-mcp-config', '--tools', ...allowedTools, '--allowedTools', ...allowedTools,
       ];
       try {
-        const { stdout } = await runner({ command, args, input: prompt, cwd, env: env ?? agentEnv(), timeoutMs, signal });
+        const { stdout } = await runner({ command, args, input: prompt, cwd, env: env ?? agentEnv(process.env, { extraPrefixes: envPrefixesFor('claude') }), timeoutMs, signal });
         return parseClaudeOutput(stdout);
       } catch (error) {
         if (sessionId && error.code === 'CLI_FAILED' && /(?:session|conversation).*(?:not found|does not exist|unknown|invalid|expired)|no such (?:session|conversation)|no (?:session|thread|conversation).*matched/i.test(error.message ?? '')) {

@@ -46,28 +46,59 @@ export function isHoldEvent(item: HistoryItem): boolean {
   return kind === 'approval_requested' || (kind !== undefined && kind in OUTCOME_BY_KIND);
 }
 
+function holdCorrelationId(source: { challenge_id?: string | null; hold_id?: string | null }): string | null {
+  return source.challenge_id ?? source.hold_id ?? null;
+}
+
 export function indexHolds(items: readonly HistoryItem[], approvals: readonly RoomApproval[], lastSeen: ReadonlyMap<string, RoomApproval> = new Map()): HoldIndex {
   const byEvent = new Map<string, HoldState>();
   const folded = new Set<string>();
   const orphanOutcomes = new Map<string, HoldState>();
   // Open requests per held message, oldest first. A message held twice has two.
   const open = new Map<string, HoldState[]>();
+  // Canonical correlation index keyed by challenge_id / hold_id when events provide one.
+  const openByHoldId = new Map<string, HoldState>();
+  const holdIdByEvent = new Map<string, string>();
+  const removeOpen = (state: HoldState) => {
+    const waiting = open.get(state.heldMessageId);
+    if (waiting) {
+      const idx = waiting.indexOf(state);
+      if (idx !== -1) waiting.splice(idx, 1);
+    }
+    const holdId = holdIdByEvent.get(state.eventId);
+    if (holdId && openByHoldId.get(holdId) === state) openByHoldId.delete(holdId);
+  };
   for (const item of items) {
     const { envelope } = item;
     if (envelope.message_type !== 'room.event') continue;
     const { kind, held_message_id: heldMessageId, endpoint_ids: endpointIds = [], reason = '' } = envelope.body;
+    const holdId = holdCorrelationId(envelope.body);
     if (!heldMessageId || !kind) continue;
     if (kind === 'approval_requested') {
       const state: HoldState = { eventId: item.message_id, heldMessageId, senderEndpointId: endpointIds[0] ?? '', reason, outcome: null, approval: null };
       byEvent.set(item.message_id, state);
       open.set(heldMessageId, [...(open.get(heldMessageId) ?? []), state]);
+      if (holdId) {
+        openByHoldId.set(holdId, state);
+        holdIdByEvent.set(state.eventId, holdId);
+      }
       continue;
     }
     const outcome = OUTCOME_BY_KIND[kind];
     if (!outcome) continue;
-    const waiting = open.get(heldMessageId) ?? [];
-    const request = waiting.shift();
+    let request: HoldState | undefined;
+    if (holdId) {
+      request = openByHoldId.get(holdId);
+      if (!request) {
+        const waiting = open.get(heldMessageId) ?? [];
+        request = waiting.find((candidate) => !holdIdByEvent.has(candidate.eventId));
+      }
+    } else {
+      const waiting = open.get(heldMessageId) ?? [];
+      request = waiting[0];
+    }
     if (request) {
+      removeOpen(request);
       request.outcome = outcome;
       folded.add(item.message_id);
     } else {
@@ -77,9 +108,25 @@ export function indexHolds(items: readonly HistoryItem[], approvals: readonly Ro
   const unplaced: RoomApproval[] = [];
   const placed = new Set<string>();
   for (const approval of approvals) {
-    const waiting = approval.message_id ? open.get(approval.message_id) : undefined;
-    // The newest open request is the live hold; any older open one ended outside the window.
-    const request = waiting?.[waiting.length - 1];
+    const holdId = holdCorrelationId(approval);
+    let request: HoldState | undefined;
+    if (holdId) {
+      request = openByHoldId.get(holdId);
+      if (!request && approval.message_id) {
+        const waiting = open.get(approval.message_id) ?? [];
+        for (let i = waiting.length - 1; i >= 0; i -= 1) {
+          const candidate = waiting[i]!;
+          if (!holdIdByEvent.has(candidate.eventId)) {
+            request = candidate;
+            break;
+          }
+        }
+      }
+    } else {
+      const waiting = approval.message_id ? open.get(approval.message_id) : undefined;
+      // The newest open request is the live hold; any older open one ended outside the window.
+      request = waiting?.[waiting.length - 1];
+    }
     if (request && !request.approval) {
       request.approval = approval;
       placed.add(request.eventId);
@@ -91,7 +138,10 @@ export function indexHolds(items: readonly HistoryItem[], approvals: readonly Ro
   // last item seen for it, so its countdown still runs and flips to Expired on time.
   for (const states of open.values()) {
     for (const state of states) {
-      if (!placed.has(state.eventId)) state.approval = lastSeen.get(state.heldMessageId) ?? null;
+      if (!placed.has(state.eventId)) {
+        const holdId = holdIdByEvent.get(state.eventId);
+        state.approval = (holdId ? lastSeen.get(holdId) : undefined) ?? lastSeen.get(state.heldMessageId) ?? null;
+      }
     }
   }
   return { byEvent, folded, orphanOutcomes, unplaced };

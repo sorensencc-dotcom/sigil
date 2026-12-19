@@ -70,7 +70,7 @@ function readSnapshotSecret(snapshot, method, key) {
   });
 }
 
-function resolveWorkflowFromSnapshot(address, snapshot, { domain } = {}) {
+function parseForwardingAddress(address, { domain } = {}) {
   if (typeof address !== 'string' || address.trim() === '') fail('INVALID_FORWARDING_TOKEN', 'Forwarding address is required');
   const trimmed = address.trim();
   const atIndex = trimmed.indexOf('@');
@@ -78,31 +78,30 @@ function resolveWorkflowFromSnapshot(address, snapshot, { domain } = {}) {
   if (domain && trimmed.slice(atIndex + 1).toLowerCase() !== String(domain).trim().toLowerCase()) fail('INVALID_FORWARDING_TOKEN', 'Forwarding address domain is not configured');
   const parts = trimmed.slice(0, atIndex).split('+');
   if (parts.length !== 3 || !parts[0] || !parts[1] || !TOKEN_PATTERN.test(parts[2])) fail('INVALID_FORWARDING_TOKEN', 'Forwarding address does not match the required grammar');
-  const alias = `${parts[0]}+${parts[1]}`;
-  const expectedToken = readSnapshotSecret(snapshot, 'withForwardingToken', alias);
+  return { alias: `${parts[0]}+${parts[1]}`, endpointAlias: parts[0], workflow: parts[1], token: parts[2] };
+}
+
+function verifyForwardingToken(token, expectedToken) {
   if (typeof expectedToken !== 'string' || !TOKEN_PATTERN.test(expectedToken)) fail('INVALID_FORWARDING_TOKEN', 'Configured forwarding token is invalid');
-  if (parts[2].length !== expectedToken.length || !crypto.timingSafeEqual(Buffer.from(parts[2]), Buffer.from(expectedToken))) fail('TOKEN_MISMATCH', 'Forwarding token workflow mismatch');
-  return { alias, endpointAlias: parts[0], workflow: parts[1] };
+  if (token.length !== expectedToken.length || !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expectedToken))) fail('TOKEN_MISMATCH', 'Forwarding token workflow mismatch');
+}
+
+function resolveWorkflowFromSnapshot(address, snapshot, { domain } = {}) {
+  const { alias, endpointAlias, workflow, token } = parseForwardingAddress(address, { domain });
+  const expectedToken = readSnapshotSecret(snapshot, 'withForwardingToken', alias);
+  verifyForwardingToken(token, expectedToken);
+  return { alias, endpointAlias, workflow };
 }
 
 export function resolveWorkflow(address, tokenStore = {}, { domain } = {}) {
-  if (typeof address !== 'string' || address.trim() === '') fail('INVALID_FORWARDING_TOKEN', 'Forwarding address is required');
-  const trimmed = address.trim();
-  const atIndex = trimmed.indexOf('@');
-  if (atIndex <= 0 || atIndex !== trimmed.lastIndexOf('@')) fail('INVALID_FORWARDING_TOKEN', 'Forwarding address does not match the required grammar');
-  if (domain && trimmed.slice(atIndex + 1).toLowerCase() !== String(domain).trim().toLowerCase()) fail('INVALID_FORWARDING_TOKEN', 'Forwarding address domain is not configured');
-  const localPart = trimmed.slice(0, atIndex);
-  const parts = localPart.split('+');
-  if (parts.length !== 3 || !parts[0] || !parts[1] || !TOKEN_PATTERN.test(parts[2])) fail('INVALID_FORWARDING_TOKEN', 'Forwarding address does not match the required grammar');
-  const alias = `${parts[0]}+${parts[1]}`;
+  const { alias, endpointAlias, workflow, token } = parseForwardingAddress(address, { domain });
   const configured = tokenRecord(tokenStore, alias);
   if (!configured) fail('UNKNOWN_WORKFLOW', 'Workflow alias is not configured');
   const expectedToken = typeof configured === 'string' ? configured : configured.token;
-  const expectedWorkflow = typeof configured === 'object' ? configured.workflow : parts[1];
-  if (typeof expectedToken !== 'string' || !TOKEN_PATTERN.test(expectedToken)) fail('INVALID_FORWARDING_TOKEN', 'Configured forwarding token is invalid');
-  if (expectedWorkflow && expectedWorkflow !== parts[1]) fail('TOKEN_MISMATCH', 'Forwarding token workflow mismatch');
-  if (parts[2].length !== expectedToken.length || !crypto.timingSafeEqual(Buffer.from(parts[2]), Buffer.from(expectedToken))) fail('TOKEN_MISMATCH', 'Forwarding token workflow mismatch');
-  return { alias, endpointAlias: parts[0], workflow: parts[1] };
+  const expectedWorkflow = typeof configured === 'object' ? configured.workflow : workflow;
+  if (expectedWorkflow && expectedWorkflow !== workflow) fail('TOKEN_MISMATCH', 'Forwarding token workflow mismatch');
+  verifyForwardingToken(token, expectedToken);
+  return { alias, endpointAlias, workflow };
 }
 
 function exactSenderAllowed(event, policy) {
@@ -166,7 +165,8 @@ export async function handleAgentMailWebhook({ rawBody, headers, inboxId, provid
     if (!exactSenderAllowed(event, policy)) fail('SENDER_NOT_ALLOWLISTED', 'Sender is not authorized for AgentMail ingress');
     if (typeof senderRateLimiter === 'function' && !(await senderRateLimiter(sender, clock()))) fail('SENDER_RATE_LIMITED', 'Sender rate limit exceeded');
     if (mapping.endpointId === 'ep_iron' && (event.external === true || event.sender?.internal !== true)) fail('IRON_EXTERNAL_MAIL_REJECTED', 'External mail is not accepted by the iron endpoint');
-    const workflow = resolveWorkflowFromSnapshot(event.alias ?? event.to, snapshot, { domain: policy.forwardingDomain });
+    const targetAddress = event.alias ?? (Array.isArray(event.to) ? (event.to.find((entry) => typeof entry === 'string' && entry.trim() !== '') ?? event.to[0]) : event.to);
+    const workflow = resolveWorkflowFromSnapshot(targetAddress, snapshot, { domain: policy.forwardingDomain });
     if (!mapping.workflowPolicy.includes(workflow.workflow)) fail('TOKEN_MISMATCH', 'Workflow is not allowed for this inbox');
     providerEventId = String(event.eventId ?? event.id ?? '');
     const providerMessageId = String(event.messageId ?? event.message_id ?? '');

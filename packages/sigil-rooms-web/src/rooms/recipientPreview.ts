@@ -1,4 +1,4 @@
-import type { Member } from '../api/types';
+import { isAgentMember, type Member } from '../api/types';
 
 // Mirrors the wake rules in sigil/relay/v1/room-dispatch.mjs (applyRoomDispatch) and
 // invoke-policy.mjs (mayInvoke). The relay stays the authority: it also checks endpoint
@@ -35,7 +35,7 @@ function allowed(subject: string | null, agent: Member): Allowed {
  * Returns null when no agents are listed, or when identity is needed to know if its router can run.
  */
 export function previewRecipients(mentions: string[], members: Member[], viewer: string | null): RecipientPreview | null {
-  const agents = members.filter((member) => member.response_mode !== null && member.response_mode !== 'router');
+  const agents = members.filter((member) => isAgentMember(member) && member.response_mode !== 'router');
   if (agents.length === 0) return null;
   // The relay's subject is envelope.sender.owner_id: the viewer's human id, read from its own member row.
   const subject = members.find((member) => member.endpoint_id === viewer)?.owner_id ?? null;

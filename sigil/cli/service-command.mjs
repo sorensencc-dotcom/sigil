@@ -171,11 +171,15 @@ export async function cmdService(argv, {
       return;
     }
 
-    console.log(`sigil service ${subcommand}: executed successfully.`);
+    const failed = results.some((r) => /Failed$/.test(r.Status));
+    console.log(failed
+      ? `sigil service ${subcommand}: completed with failures.`
+      : `sigil service ${subcommand}: executed successfully.`);
     for (const item of results) {
       const errSuffix = item.Error ? ` (error: ${item.Error})` : '';
       console.log(`  - ${item.Component} (${item.TaskName}): ${item.Status}${errSuffix}`);
     }
+    if (failed) process.exitCode = 1;
     return;
   }
 
@@ -183,7 +187,7 @@ export async function cmdService(argv, {
     const actionName = subcommand.charAt(0).toUpperCase() + subcommand.slice(1);
     let results;
     try {
-      results = executeSystemdSupervisor(actionName, plan, { dryRun: false, execFn: supervisorExecFn });
+      results = executeSystemdSupervisor(actionName, plan, { dryRun: false, execFn: supervisorExecFn, projectRoot });
     } catch (err) {
       console.error(`sigil service ${subcommand} failed: ${err.message}`);
       process.exitCode = 1;
@@ -210,11 +214,15 @@ export async function cmdService(argv, {
       return;
     }
 
-    console.log(`sigil service ${subcommand}: executed successfully.`);
+    const failed = results.some((r) => /Failed$/.test(r.Status));
+    console.log(failed
+      ? `sigil service ${subcommand}: completed with failures.`
+      : `sigil service ${subcommand}: executed successfully.`);
     for (const item of results) {
       const errSuffix = item.Error ? ` (error: ${item.Error})` : '';
       console.log(`  - ${item.Component} (${item.UnitName}): ${item.Status}${errSuffix}`);
     }
+    if (failed) process.exitCode = 1;
     return;
   }
 
@@ -257,12 +265,15 @@ export async function cmdService(argv, {
       return;
     }
 
-    console.log(`sigil service ${subcommand}: executed successfully.`);
+    const failed = results.some((r) => /Failed$/.test(r.Status));
+    console.log(failed
+      ? `sigil service ${subcommand}: completed with failures.`
+      : `sigil service ${subcommand}: executed successfully.`);
     for (const item of results) {
       const errSuffix = item.Error ? ` (error: ${item.Error})` : '';
       console.log(`  - ${item.Component} (${item.Label}): ${item.Status}${errSuffix}`);
     }
-    if (results.some((r) => /Failed$/.test(r.Status))) process.exitCode = 1;
+    if (failed) process.exitCode = 1;
     return;
   }
 

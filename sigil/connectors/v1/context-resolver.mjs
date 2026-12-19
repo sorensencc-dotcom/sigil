@@ -3,7 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isAncestorScope } from '../../relay/v1/scope.mjs';
 
-const KINDS = new Set(['conversation_thread', 'git_commit', 'artifact', 'file_bundle', 'structured_data']);
+// Canonical context kinds; keep aligned with context_cache.kind CHECK in connector-schema.sql.
+export const CONTEXT_KINDS = Object.freeze(['conversation_thread', 'git_commit', 'artifact', 'file', 'file_bundle', 'structured_data']);
+const KINDS = new Set(CONTEXT_KINDS);
 
 function fail(code, message) { throw Object.assign(new Error(message), { code }); }
 

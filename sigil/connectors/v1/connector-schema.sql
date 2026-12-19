@@ -38,18 +38,20 @@ CREATE TABLE IF NOT EXISTS outbox_messages (
     body_json TEXT NOT NULL,
     canonical_hash TEXT NOT NULL,
     signature_value TEXT NOT NULL,
-    idempotency_key TEXT NOT NULL UNIQUE,
+    idempotency_key TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     attempts INTEGER DEFAULT 0,
     last_attempt_at TEXT,
     failure_code TEXT,
-    delivery_state TEXT CHECK(delivery_state IN ('queued', 'submitted', 'delivered', 'acknowledged', 'processing', 'processed', 'failed')) DEFAULT 'queued'
+    delivery_state TEXT CHECK(delivery_state IN ('queued', 'submitted', 'delivered', 'acknowledged', 'processing', 'processed', 'failed')) DEFAULT 'queued',
+    UNIQUE(profile_id, idempotency_key)
 );
 
 CREATE TABLE IF NOT EXISTS context_cache (
     integrity_hash TEXT PRIMARY KEY,
-    kind TEXT CHECK(kind IN ('file', 'file_bundle', 'artifact', 'git_commit')) NOT NULL,
+    -- Canonical context_cache.kind values; keep aligned with CONTEXT_KINDS in context-resolver.mjs.
+    kind TEXT CHECK(kind IN ('conversation_thread', 'git_commit', 'artifact', 'file', 'file_bundle', 'structured_data')) NOT NULL,
     scope TEXT NOT NULL,
     local_storage_path TEXT NOT NULL,
     size_bytes INTEGER NOT NULL,
@@ -76,7 +78,7 @@ ON inbox_messages(conversation_id, viewed_state, processing_state);
 CREATE INDEX IF NOT EXISTS idx_outbox_retry_lookup 
 ON outbox_messages(delivery_state, expires_at);
 
-CREATE INDEX IF NOT EXISTS idx_outbox_idempotency 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_outbox_idempotency 
 ON outbox_messages(profile_id, idempotency_key);
 
 CREATE INDEX IF NOT EXISTS idx_context_cache_ttl 

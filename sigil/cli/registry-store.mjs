@@ -96,9 +96,14 @@ export function toTokenHashes(data) {
 }
 
 export const PREFLIGHT_REQUIRED_FIELDS = Object.freeze(['owner_id', 'key_id', 'kind']);
+export const REFRESH_REQUIRED_FIELDS = Object.freeze(['endpoint_id', 'owner_id', 'key_id', 'kind', 'relay_token', 'public_key_pem']);
 
 function isNonEmptyString(value) {
   return typeof value === 'string' && value.trim().length > 0;
+}
+
+export function findMissingRegistryEntryFields(entry, requiredFields = PREFLIGHT_REQUIRED_FIELDS) {
+  return requiredFields.filter((field) => !isNonEmptyString(entry?.[field]));
 }
 
 function freezeGap(index, endpointId, missing) {
@@ -120,7 +125,7 @@ export function preflightRegistry(data) {
   for (let i = 0; i < data.endpoints.length; i += 1) {
     const entry = data.endpoints[i];
     const endpointId = isNonEmptyString(entry?.endpoint_id) ? entry.endpoint_id : null;
-    const missing = PREFLIGHT_REQUIRED_FIELDS.filter((field) => !isNonEmptyString(entry?.[field]));
+    const missing = findMissingRegistryEntryFields(entry, PREFLIGHT_REQUIRED_FIELDS);
     if (missing.length > 0) {
       gaps.push(freezeGap(i, endpointId, missing));
     }

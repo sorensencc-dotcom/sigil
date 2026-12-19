@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBearerAuthenticator, hashBearerToken } from './transport-auth.mjs';
+import { createBearerAuthenticator, extractBearerToken, hashBearerToken } from './transport-auth.mjs';
 
 const bearer = (token) => ({ headers: { authorization: `Bearer ${token}` } });
 
@@ -243,4 +243,11 @@ test('a read in flight when clearAll runs after an endpoint clear is not served 
   release();
   assert.equal(await pending, null);
   assert.equal(await auth(bearer('w')), null);
+});
+
+test('extractBearerToken reads Authorization header and sigil-bearer subprotocol', () => {
+  assert.equal(extractBearerToken({ headers: { authorization: 'Bearer tok_1' } }), 'tok_1');
+  assert.equal(extractBearerToken({ headers: { 'sec-websocket-protocol': 'sigil, sigil-bearer.tok_2' } }), 'tok_2');
+  assert.equal(extractBearerToken({ headers: {} }), null);
+  assert.equal(extractBearerToken(null), null);
 });

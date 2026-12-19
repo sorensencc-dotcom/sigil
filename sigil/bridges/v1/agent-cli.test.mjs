@@ -111,11 +111,14 @@ test('both adapters pass an env allowlist, not the full process env, when env is
     const codexRunner = async ({ env }) => { envs.push(env); return { stdout: `${JSON.stringify({ type: 'thread.started', thread_id: 't' })}\n${JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'ok' } })}\n` }; };
     await createClaudeCli({ runner: claudeRunner }).run({ prompt: 'p' });
     await createCodexCli({ runner: codexRunner }).run({ prompt: 'p' });
+    const [claudeEnv, codexEnv] = envs;
+    assert.equal(claudeEnv.ANTHROPIC_TEST_KEY, 'auth');
+    assert.equal(claudeEnv.CODEX_TEST_HOME, undefined);
+    assert.equal(codexEnv.CODEX_TEST_HOME, 'codex');
+    assert.equal(codexEnv.ANTHROPIC_TEST_KEY, undefined);
     for (const env of envs) {
       assert.ok(env && typeof env === 'object');
       assert.equal(env.SIGIL_TEST_SECRET, undefined);
-      assert.equal(env.ANTHROPIC_TEST_KEY, 'auth');
-      assert.equal(env.CODEX_TEST_HOME, 'codex');
       const pathKey = Object.keys(process.env).find((name) => name.toUpperCase() === 'PATH');
       assert.equal(env[pathKey], process.env[pathKey]);
     }

@@ -14,6 +14,7 @@ function item(signature?: EnvelopeSignature): HistoryItem {
 describe('rowTrust', () => {
   it('leaves an ordinary relay-accepted signed row unmarked', () => {
     expect(rowTrust(item(SIGNED))).toBeNull();
+    expect(rowTrust(item({ ...SIGNED, algorithm: 'ed25519' }))).toBeNull();
     expect(rowTrust(item(SIGNED), { verify: { state: 'relay', keyId: 'k1' } })).toBeNull();
   });
 

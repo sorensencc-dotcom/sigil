@@ -49,6 +49,10 @@ function fdlRowView(row) {
   };
 }
 
+function actionHashMatches(stored, target) {
+  return stored === target || stored === `sha256:${target}`;
+}
+
 export function createMemoryRepository({ registry = new Map() } = {}) {
   const envelopes = new Map();
   const deliveries = new Map();
@@ -583,13 +587,16 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         .sort((a, b) => a.added_at.localeCompare(b.added_at))
         .map(memberView);
     },
-    // Not undone by withTransaction: a rejected accept can leave a gap in the
-    // memory repo's room_seq. Postgres assigns inside the accept transaction,
-    // so its sequence stays gapless.
+    // Registered with onRollback so a rejected accept does not leave a gap in room_seq.
     async assignRoomSequence(_client, conversationId) {
       const room = rooms.get(conversationId);
       const assigned = room.next_room_seq;
       room.next_room_seq = assigned + 1n;
+      onRollback(() => {
+        if (room.next_room_seq === assigned + 1n) {
+          room.next_room_seq = assigned;
+        }
+      });
       return assigned;
     },
     async listRoomMessages(conversationId, afterSeq = 0n, limit = 100) {
@@ -1238,7 +1245,7 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         let revokedDecisionCount = 0;
         for (const decision of approvalDecisions.values()) {
           if (decision.endpoint_id === endpointId
-            && (decision.action_hash === row.action_hash || decision.action_hash === `sha256:${row.action_hash}`)
+            && actionHashMatches(decision.action_hash, row.action_hash)
             && decision.status === 'approved') {
             decision.status = 'revoked';
             revokedDecisionCount += 1;
@@ -1337,13 +1344,12 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const timestamp = (now instanceof Date ? now : new Date(now)).getTime();
       const cancelledChallenge = [...approvalChallenges.values()].find((challenge) =>
         challenge.endpoint_id === endpointId
-        && (challenge.action_hash === actionHash || challenge.action_hash === `sha256:${actionHash}`)
+        && actionHashMatches(challenge.action_hash, actionHash)
         && challenge.status === 'cancelled');
       if (cancelledChallenge) return null;
-      const prefixedHash = `sha256:${actionHash}`;
       const decision = [...approvalDecisions.values()].find((d) => {
         if (d.endpoint_id !== endpointId) return false;
-        if (!(d.action_hash === actionHash || d.action_hash === prefixedHash)) return false;
+        if (!actionHashMatches(d.action_hash, actionHash)) return false;
         if (d.status !== 'approved') return false;
         if (!(new Date(d.expires_at).getTime() > timestamp)) return false;
         // Mirror postgres: expired credentials (valid_until) cannot consume

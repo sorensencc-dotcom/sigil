@@ -1,5 +1,6 @@
 import { createHostAdapter } from './host-adapter.mjs';
 
+export const SUPPORTED_ADAPTER_RUNTIMES = Object.freeze(['codex', 'claude']);
 const COMMON = ['checkInbox', 'getResult', 'requestApproval', 'resolveContext', 'ackDelivery'];
 
 function createRuntimeAdapter({ connector, runtime, operations, packagePermissions, connectorGrants }) {

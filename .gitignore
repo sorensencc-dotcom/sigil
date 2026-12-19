@@ -23,7 +23,24 @@ ijfw/
 !sigil/cli/fixtures/self-signed-cert.pem
 !sigil/cli/fixtures/self-signed-key.pem
 secrets/
-.wiki-sync-receipt.json
+
+# Runtime state, receipts, locks, logs, and staging caches (never commit)
+**/.sync-status.json
+**/.wiki-sync-status.json
+**/.wiki-sync-receipt.json
+**/.autoheal-receipt.json
+**/.repair-manifest.json
+**/.autoheal-report.json
+**/.drift-report.json
+**/.validation-report.json
+**/.pipeline-state.json
+**/*.lock
+**/.kb_cache/
+**/.runtime/
+**/_kb-sync-staging/
+**/*.log
+**/*.bak
+verify/*/states/
 
 packages/*/dist/
 packages/*/test-results/

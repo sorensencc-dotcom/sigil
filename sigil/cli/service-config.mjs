@@ -445,8 +445,9 @@ export function buildServicePlan(config, {
   const sigilEntry = path.join(basePath, 'sigil', 'cli', 'sigil.mjs');
   const absConfig = path.resolve(basePath, configPath);
   for (const comp of components) {
-    if (comp.name.startsWith('agent-')) comp.depends_on_ports = [relayPort, streamPort];
-    else if (comp.name === 'rooms-web') comp.depends_on_ports = [relayPort];
+    const kind = comp.kind ?? (comp.name.startsWith('agent-') ? 'agent' : comp.name === 'rooms-web' ? 'rooms-web' : undefined);
+    if (kind === 'agent') comp.depends_on_ports = [relayPort, streamPort];
+    else if (kind === 'rooms-web') comp.depends_on_ports = [relayPort];
     else if (!Array.isArray(comp.depends_on_ports)) comp.depends_on_ports = [];
     const runnerArgv = [sigilEntry, 'service', 'run', comp.name, '--service-config', absConfig];
     comp.task = {

@@ -1,4 +1,4 @@
-import type { Member } from '../api/types';
+import { isAgentMember, type Member } from '../api/types';
 import { roomMemberName } from './resolveMentions';
 import type { LoginFor, NameFor, OwnerNameFor } from './useContacts';
 
@@ -16,12 +16,12 @@ export function senderAvatarColor(endpointId: string): number {
   return hash % 6;
 }
 
-// Mirrors the relay's memberIsHuman: a member with a response mode is an agent. The relay also checks
-// the endpoint kind, which the client cannot see, so a sender outside the loaded roster claims nothing.
+// Mirrors the relay's memberIsHuman: prefers explicit endpoint_kind/kind when present, otherwise a
+// member with a response mode is an agent. A sender outside the loaded roster claims nothing.
 export function senderKind(endpointId: string, members: Member[]): SenderKind {
   const member = members.find((candidate) => candidate.endpoint_id === endpointId);
   if (!member) return 'unknown';
-  return member.response_mode !== null ? 'agent' : 'human';
+  return isAgentMember(member) ? 'agent' : 'human';
 }
 
 export function senderName(endpointId: string, displayName: string | undefined, members: Member[], nameFor?: NameFor, loginFor?: LoginFor): string {
@@ -45,7 +45,7 @@ export function actingForLabel(
   if (viewerOwner !== null && viewerOwner === ownerId) return 'you';
   const contactName = ownerNameFor?.(ownerId);
   if (contactName) return contactName;
-  const ownerHuman = members.find((member) => member.owner_id === ownerId && member.response_mode === null);
+  const ownerHuman = members.find((member) => member.owner_id === ownerId && !isAgentMember(member));
   if (ownerHuman) return roomMemberName(ownerHuman, members, nameFor, loginFor);
   return ownerId;
 }

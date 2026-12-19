@@ -11,9 +11,8 @@ const DEFAULT_MAX_OUTPUT_BYTES = 4_194_304;
 // and authenticate, never the daemon's full environment (relay tokens, cloud
 // keys). Names compare case-insensitively because Windows env names do.
 const ENV_ALLOWLIST = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'COMSPEC', 'TEMP', 'TMP', 'USERPROFILE', 'HOME', 'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH', 'LANG']);
-const ENV_AUTH_PREFIXES = ['ANTHROPIC_', 'CLAUDE_', 'CODEX_', 'OPENAI_'];
 
-export function agentEnv(source = process.env, { extraPrefixes = ENV_AUTH_PREFIXES } = {}) {
+export function agentEnv(source = process.env, { extraPrefixes = [] } = {}) {
   const env = {};
   for (const [name, value] of Object.entries(source)) {
     const upper = name.toUpperCase();

@@ -25,6 +25,7 @@ describe('verifyRow', () => {
   it('matches the relay key when there is no pin', async () => {
     const { item, relayKey } = await signed();
     expect(await verifyRow(item, [relayKey], null)).toEqual({ state: 'relay', keyId: 'key_ada_1' });
+    expect(await verifyRow(item, [{ ...relayKey, algorithm: 'ed25519' }], null)).toEqual({ state: 'relay', keyId: 'key_ada_1' });
   });
 
   it('matches a pinned key and never reports the relay anchor for a pinned sender', async () => {

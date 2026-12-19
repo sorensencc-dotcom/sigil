@@ -2,11 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { hashBearerToken } from '../relay/v1/transport-auth.mjs';
-import { toRegistryMap, toTokenHashes } from './registry-store.mjs';
-
-function isNonEmptyString(value) {
-  return typeof value === 'string' && value.trim().length > 0;
-}
+import {
+  REFRESH_REQUIRED_FIELDS,
+  findMissingRegistryEntryFields,
+  toRegistryMap,
+  toTokenHashes,
+} from './registry-store.mjs';
 
 function defaultWatch(dir, onEvent) {
   try {
@@ -112,14 +113,7 @@ export function startRegistryRefresh({
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
         return recordFailure('REGISTRY_INVALID_ENTRY');
       }
-      if (
-        !isNonEmptyString(entry.endpoint_id) ||
-        !isNonEmptyString(entry.owner_id) ||
-        !isNonEmptyString(entry.key_id) ||
-        !isNonEmptyString(entry.kind) ||
-        !isNonEmptyString(entry.relay_token) ||
-        !isNonEmptyString(entry.public_key_pem)
-      ) {
+      if (findMissingRegistryEntryFields(entry, REFRESH_REQUIRED_FIELDS).length > 0) {
         return recordFailure('REGISTRY_INVALID_ENTRY');
       }
       try {

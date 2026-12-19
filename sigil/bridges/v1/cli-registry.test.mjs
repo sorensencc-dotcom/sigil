@@ -56,7 +56,7 @@ test('explicit auth prefixes narrow agentEnv without leaking unrelated auth', ()
   const source = { Path: 'runtime', SystemRoot: 'system', claude_X: 'fixture', ANTHROPIC_X: 'fixture', CODEX_X: 'fixture', OPENAI_X: 'fixture', GITHUB_TOKEN: 'fixture', SIGIL_RELAY_TOKEN: 'fixture', AWS_SECRET_ACCESS_KEY: 'fixture' };
   assert.deepEqual(agentEnv(source, { extraPrefixes: ['CLAUDE_'] }), { Path: 'runtime', SystemRoot: 'system', claude_X: 'fixture' });
   assert.deepEqual(agentEnv(source, { extraPrefixes: [] }), { Path: 'runtime', SystemRoot: 'system' });
-  assert.deepEqual(Object.keys(agentEnv(source)), ['Path', 'SystemRoot', 'claude_X', 'ANTHROPIC_X', 'CODEX_X', 'OPENAI_X']);
+  assert.deepEqual(Object.keys(agentEnv(source)), ['Path', 'SystemRoot']);
 });
 
 for (const [kind, allowed] of [['claude', ['ANTHROPIC_X', 'CLAUDE_X']], ['codex', ['CODEX_X', 'OPENAI_X']]]) {

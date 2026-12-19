@@ -7,6 +7,7 @@ import { generateInviteCode, hashMatchTarget } from './directory-trust.mjs';
 import { identityKeys } from '../../cli/identity.mjs';
 import { loadSessionRow } from './oauth/session-auth.mjs';
 import { buildSessionStatus } from './session-status.mjs';
+import { actionHashCandidates } from './action-hash.mjs';
 
 function rowToPeerRecord(row) {
   return {
@@ -90,7 +91,7 @@ function rowToRelayJobRecord(row) {
     idempotencyKey: row.idempotency_key,
     recipientDomain: row.recipient_domain,
     originDomain: row.origin_domain,
-    kind: row.kind ?? 'envelope',
+    kind: row.job_type === 'federation' ? (row.kind ?? 'envelope') : (row.kind ?? null),
     envelope: row.envelope,
     senderKey: row.sender_key,
     senderOwnerId: row.sender_owner_id,
@@ -619,17 +620,14 @@ export class PostgresRepository {
           });
         }
         await client.query(`UPDATE approval_challenges SET status = 'cancelled' WHERE challenge_id = $1`, [challengeId]);
-        const bareActionHash = challenge.action_hash.startsWith('sha256:')
-          ? challenge.action_hash.slice('sha256:'.length)
-          : challenge.action_hash;
         const revoked = await client.query(
           `UPDATE approval_decisions
               SET status = 'revoked'
             WHERE endpoint_id = $1
-              AND action_hash IN ($2, $3, $4)
+              AND action_hash = ANY($2::text[])
               AND status = 'approved'
             RETURNING decision_id`,
-          [endpointId, bareActionHash, `sha256:${bareActionHash}`, challenge.action_hash],
+          [endpointId, actionHashCandidates(challenge.action_hash)],
         );
         if (onChange) await onChange(client, approvalHookChallenge(challenge));
         return { challengeId, status: 'cancelled', revokedDecisionCount: revoked.rowCount, duplicate: false };
@@ -641,17 +639,14 @@ export class PostgresRepository {
         throw Object.assign(new Error('Approval challenge is no longer pending'), { code: 'APPROVAL_EXPIRED' });
       }
       await client.query(`UPDATE approval_challenges SET status = 'cancelled' WHERE challenge_id = $1`, [challengeId]);
-      const bareActionHash = challenge.action_hash.startsWith('sha256:')
-        ? challenge.action_hash.slice('sha256:'.length)
-        : challenge.action_hash;
       const revoked = await client.query(
         `UPDATE approval_decisions
             SET status = 'revoked'
           WHERE endpoint_id = $1
-            AND action_hash IN ($2, $3, $4)
+            AND action_hash = ANY($2::text[])
             AND status = 'approved'
           RETURNING decision_id`,
-        [endpointId, bareActionHash, `sha256:${bareActionHash}`, challenge.action_hash],
+        [endpointId, actionHashCandidates(challenge.action_hash)],
       );
       if (onChange) await onChange(client, approvalHookChallenge(challenge));
       return { challengeId, status: 'cancelled', revokedDecisionCount: revoked.rowCount, duplicate: false };
@@ -744,26 +739,23 @@ export class PostgresRepository {
   // still-'approved' decision.
   async consumeApprovalDecision({ endpointId, actionHash, now = new Date(), client = this.pool } = {}) {
     const timestamp = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
-    const bareActionHash = actionHash.startsWith('sha256:')
-      ? actionHash.slice('sha256:'.length)
-      : actionHash;
-    const prefixedActionHash = `sha256:${bareActionHash}`;
+    const candidates = actionHashCandidates(actionHash);
     await client.query(
       `SELECT challenge_id
          FROM approval_challenges
         WHERE endpoint_id = $1
-          AND action_hash IN ($2, $3)
+          AND action_hash = ANY($2::text[])
         FOR UPDATE`,
-      [endpointId, bareActionHash, prefixedActionHash],
+      [endpointId, candidates],
     );
     const cancelled = await client.query(
       `SELECT challenge_id
          FROM approval_challenges
         WHERE endpoint_id = $1
-          AND action_hash IN ($2, $3)
+          AND action_hash = ANY($2::text[])
           AND status = 'cancelled'
         LIMIT 1`,
-      [endpointId, bareActionHash, prefixedActionHash],
+      [endpointId, candidates],
     );
     if (cancelled.rows[0]) return null;
     // Accepts both representations validateEnvelope's own (unused-in-practice)
@@ -776,9 +768,9 @@ export class PostgresRepository {
            FROM approval_decisions ad
            JOIN humans h ON h.human_id = ad.human_id
            JOIN human_credentials hc ON hc.human_id = ad.human_id AND hc.credential_id = ad.credential_id
-          WHERE ad.endpoint_id = $1 AND ad.action_hash IN ($2, $3) AND ad.status = 'approved' AND ad.expires_at > $4
+          WHERE ad.endpoint_id = $1 AND ad.action_hash = ANY($2::text[]) AND ad.status = 'approved' AND ad.expires_at > $3
             AND h.status = 'active' AND hc.status = 'active'
-            AND (hc.valid_until IS NULL OR hc.valid_until > $4)
+            AND (hc.valid_until IS NULL OR hc.valid_until > $3)
           ORDER BY ad.created_at ASC, ad.decision_id ASC
           LIMIT 1
           FOR UPDATE OF ad SKIP LOCKED
@@ -787,7 +779,7 @@ export class PostgresRepository {
           SET status = 'consumed'
         WHERE decision_id = (SELECT decision_id FROM candidate)
         RETURNING decision_id, action_hash, status`,
-      [endpointId, bareActionHash, prefixedActionHash, timestamp]
+      [endpointId, candidates, timestamp]
     );
     return result.rows[0] ?? null;
   }

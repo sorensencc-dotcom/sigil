@@ -46,11 +46,22 @@ export async function acceptDirectoryRedemption(parsedBody, ctx) {
   // 1. Structural parse of the redemption code and redeemer ids.
   const code = parsedBody?.code;
   if (typeof code !== 'string') return respond(400, 'INVALID_FEDERATION_REQUEST', 'code is required', ctx);
-  const parts = code.split(':');
-  if (parts.length !== 4 || parts[0] !== 'sigil-fed-invite') {
+  const prefix = 'sigil-fed-invite:';
+  if (!code.startsWith(prefix)) {
     return respond(400, 'INVALID_FEDERATION_REQUEST', 'code is not sigil-fed-invite:<domain>:<link-ref>:<segment>', ctx);
   }
-  const [, issuerDomain, embeddedRef, segment] = parts;
+  const rest = code.slice(prefix.length);
+  const lastColon = rest.lastIndexOf(':');
+  const secondLastColon = lastColon > 0 ? rest.lastIndexOf(':', lastColon - 1) : -1;
+  if (lastColon === -1 || secondLastColon === -1) {
+    return respond(400, 'INVALID_FEDERATION_REQUEST', 'code is not sigil-fed-invite:<domain>:<link-ref>:<segment>', ctx);
+  }
+  const issuerDomain = rest.slice(0, secondLastColon);
+  const embeddedRef = rest.slice(secondLastColon + 1, lastColon);
+  const segment = rest.slice(lastColon + 1);
+  if (!segment) {
+    return respond(400, 'INVALID_FEDERATION_REQUEST', 'code is not sigil-fed-invite:<domain>:<link-ref>:<segment>', ctx);
+  }
   try { parseDomain(issuerDomain); } catch { return respond(400, 'INVALID_FEDERATION_REQUEST', 'issuer domain in code is malformed', ctx); }
   if (!relayDomain || issuerDomain.toLowerCase() !== String(relayDomain).toLowerCase()) {
     return respond(400, 'INVALID_FEDERATION_REQUEST', 'code issuer domain does not name this relay', ctx);

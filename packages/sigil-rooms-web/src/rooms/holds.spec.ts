@@ -45,6 +45,21 @@ describe('indexHolds', () => {
     expect(index.byEvent.get('e1')?.approval?.expires_at).toBe('2026-11-28T12:05:00.000Z');
   });
 
+  it('correlates holds by canonical challenge_id or hold_id when present, even out of FIFO order', () => {
+    const req1 = hold(1, 'approval_requested', 'msg_a');
+    req1.envelope.body.challenge_id = 'ch_1';
+    const req2 = hold(2, 'approval_requested', 'msg_a');
+    req2.envelope.body.hold_id = 'hold_2';
+    const done2 = hold(3, 'approval_granted', 'msg_a');
+    done2.envelope.body.hold_id = 'hold_2';
+    const index = indexHolds([req1, req2, done2], [approval('msg_a', { challenge_id: 'ch_1' })]);
+    expect(index.byEvent.get('e1')?.outcome).toBeNull();
+    expect(index.byEvent.get('e1')?.approval?.challenge_id).toBe('ch_1');
+    expect(index.byEvent.get('e2')?.outcome).toBe('granted');
+    expect(index.folded).toEqual(new Set(['e3']));
+    expect(index.unplaced).toEqual([]);
+  });
+
   it('recognises only the four hold kinds', () => {
     expect(isHoldEvent(hold(1, 'approval_requested', 'm'))).toBe(true);
     expect(isHoldEvent(hold(1, 'approval_expired', 'm'))).toBe(true);
