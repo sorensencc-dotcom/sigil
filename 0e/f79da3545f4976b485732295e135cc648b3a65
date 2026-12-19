@@ -1,0 +1,52 @@
+sigil/cli/agent-run-floor-warden.test.mjs
+  s_b480c08b74f9a1::t_2bb5e3a1a05911 421
+sigil/bridges/v1/floor-warden-webhook-transport.mjs
+  s_b480c08b74f9a1::t_993c05a386cdf4 1-80
+sigil/cli/service-config.mjs
+  s_b480c08b74f9a1::t_2bb5e3a1a05911 6,372-381
+sigil/cli/service-config.test.mjs
+  s_b480c08b74f9a1::t_2bb5e3a1a05911 15
+  s_b480c08b74f9a1::t_2de28cf7ca978f 175-192
+docs/superpowers/specs/2026-12-19-sigil-rooms-email-wake-bridge-design.md
+  s_b480c08b74f9a1::t_2de28cf7ca978f 1-297
+README.md
+  s_b480c08b74f9a1::t_2de28cf7ca978f 231-250
+sigil/bridges/v1/floor-warden-bridge.mjs
+  s_b480c08b74f9a1::t_258ff46c0cf231 5-9,17-19,23,28-39,42,49-51,57,67-68,72,78,146-169,241,243,278,316,327,331,341-344,350,367,374-375,406-407,423-428,436,438,441-442,446,451-452,465-466,489-491,493,496-497,500,505,516,519,532,546
+sigil/bridges/v1/email-transport.test.mjs
+  s_b480c08b74f9a1::t_5956b808dc04fc 1-319
+  s_b480c08b74f9a1::t_3aa65121c32322 320
+docs/service-config.md
+  s_b480c08b74f9a1::t_2de28cf7ca978f 94-95
+sigil/bridges/v1/email-wake-payload.mjs
+  s_b480c08b74f9a1::t_6a5e2aad69cdd4 1-85
+sigil/cli/sigil.mjs
+  s_b480c08b74f9a1::t_2bb5e3a1a05911 78-79,1314,1323-1342,1362-1363,1376,1389-1435,1438-1439,1450,1464,1466-1472,1496
+CHANGELOG.md
+  s_b480c08b74f9a1::t_2de28cf7ca978f 9-11
+sigil/bridges/v1/email-transport.mjs
+  s_b480c08b74f9a1::t_8e0515aada3a2d 1-60
+sigil/cli/agent-run-email.test.mjs
+  s_b480c08b74f9a1::t_39e2c75c965768 45
+  s_b480c08b74f9a1::t_98a26a06c32878 1-44,46-87
+sigil/bridges/v1/cli-registry.test.mjs
+  s_b480c08b74f9a1::t_93a6986a70d875 205,211
+sigil/relay/v1/floor-warden-e2e.pg.test.mjs
+  s_b480c08b74f9a1::t_dd41bb386e83da 7-10,29,41-43,132-169,197-199,201,206,209-210,239-244,261-264,266-271,276,292,297,318,555-617,636,646-649
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0ef79da3545f4976b485732295e135cc648b3a65",
+  "prompts": {},
+  "sessions": {
+    "s_b480c08b74f9a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55b75fdd-d09c-4d64-85e3-8c5d3db21cfa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
