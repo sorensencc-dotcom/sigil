@@ -30,3 +30,9 @@ export {
   assertVerifiedHandoffMemory,
   formatHandoffProblem,
 } from './sigil/contracts/v1/handoff-memory-gate.mjs';
+
+export {
+  WarmPromptCache,
+  buildTailoredHandoff,
+  createStrongerModelLeadsOrchestrator,
+} from './sigil/bridges/v1/stronger-model-leads.mjs';
