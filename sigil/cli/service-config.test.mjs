@@ -12,7 +12,7 @@ import {
 } from './service-config.mjs';
 
 test('ALLOWED_BRIDGES includes required bridge kinds', () => {
-  assert.deepEqual(ALLOWED_BRIDGES, ['claude', 'codex', 'copilot', 'router', 'floor-warden']);
+  assert.deepEqual(ALLOWED_BRIDGES, ['claude', 'codex', 'copilot', 'router', 'floor-warden', 'email']);
 });
 
 test('ALLOWED_CONNECTORS includes the KB-Sync MCP provider', () => {
@@ -170,6 +170,24 @@ test('buildServicePlan generates planned commands and targets for all components
   const webComp = plan.components.find((c) => c.name === 'rooms-web');
   assert.ok(webComp);
   assert.deepEqual(webComp.ports, [5173]);
+});
+
+test('buildServicePlan passes an email bridge its settings as flags', () => {
+  const config = {
+    version: 1,
+    relay: { port: 8791, domain: 'local', registry: '.sigil/registry.json' },
+    agents: [{
+      name: 'torque',
+      identity: '.sigil/torque.json',
+      room_bridge: 'email',
+      bridge_config: { provider: 'resend', api_key_env: 'KEY_ENV', from_env: 'FROM_ENV', to_env: 'TO_ENV', reply_url: 'https://ingress.example.com', bot_id: 'torque-fixture', wake_on: 'mention', reply_timeout_ms: 900000 },
+    }],
+  };
+  const { command } = buildServicePlan(config, { platform: 'win32', nodePath: 'node.exe' }).components.find((c) => c.name === 'agent-torque');
+  const line = Array.isArray(command) ? command.join(' ') : command;
+  for (const flag of ['--room-bridge email', '--email-provider resend', '--email-api-key-env KEY_ENV', '--email-from-env FROM_ENV', '--email-to-env TO_ENV', '--email-reply-url https://ingress.example.com', '--email-bot-id torque-fixture', '--email-wake-on mention', '--reply-timeout-ms 900000', '--stream-url ws://127.0.0.1:8792/v1/stream']) {
+    assert.ok(line.includes(flag), `${flag} missing from ${line}`);
+  }
 });
 
 test('connector-only service config plans only the KB-Sync MCP component', () => {

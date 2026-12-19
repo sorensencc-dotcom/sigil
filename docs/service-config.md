@@ -91,8 +91,8 @@ Store configuration at `.sigil/service.json` by default. Override the path by pa
    - `name` (string, required): Distinct agent name.
    - `identity` (string, required): Path to the agent identity file.
    - `relay_url` (string, optional): Target relay URL. Defaults to `http://127.0.0.1:<relay.port>`.
-   - `room_bridge` (string, optional): Bridge implementation (`claude`, `codex`, `copilot`, `router`, `floor-warden`).
-   - `bridge_config` (object, optional): Specific settings for the chosen bridge.
+   - `room_bridge` (string, optional): Bridge implementation (`claude`, `codex`, `copilot`, `router`, `floor-warden`, `email`).
+   - `bridge_config` (object, optional): Specific settings for the chosen bridge. For `email`: `provider`, `api_key_env`, `from_env`, `to_env`, `reply_url`, and optionally `bot_id`, `wake_on`, `reply_timeout_ms` and `stream_url`. The `*_env` values are variable names, never the key or an address.
 5. **`rooms_web`** (object, optional):
    - `port` (integer, 1-65535, required): Web listener port.
    - `auth_mode` (string, optional): Authentication mode (`cookie` or `bearer`).

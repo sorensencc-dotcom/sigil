@@ -3,7 +3,7 @@ import path from 'node:path';
 import { quoteWindowsArg } from './service-runner.mjs';
 
 export const DEFAULT_SERVICE_CONFIG = path.join('.sigil', 'service.json');
-export const ALLOWED_BRIDGES = ['claude', 'codex', 'copilot', 'router', 'floor-warden'];
+export const ALLOWED_BRIDGES = ['claude', 'codex', 'copilot', 'router', 'floor-warden', 'email'];
 export const ALLOWED_CONNECTORS = ['kb-sync'];
 
 export function findProjectRoot(fromDir = process.cwd()) {
@@ -369,6 +369,16 @@ export function buildServicePlan(config, {
           if (bc.bot_id) agentArgs.push('--floor-warden-bot-id', bc.bot_id);
           const streamUrl = bc.stream_url || `ws://127.0.0.1:${streamPort}/v1/stream`;
           agentArgs.push('--stream-url', streamUrl);
+        } else if (agent.room_bridge === 'email') {
+          if (bc.provider) agentArgs.push('--email-provider', bc.provider);
+          if (bc.api_key_env) agentArgs.push('--email-api-key-env', bc.api_key_env);
+          if (bc.from_env) agentArgs.push('--email-from-env', bc.from_env);
+          if (bc.to_env) agentArgs.push('--email-to-env', bc.to_env);
+          if (bc.reply_url) agentArgs.push('--email-reply-url', bc.reply_url);
+          if (bc.bot_id) agentArgs.push('--email-bot-id', bc.bot_id);
+          if (bc.wake_on) agentArgs.push('--email-wake-on', bc.wake_on);
+          if (bc.reply_timeout_ms) agentArgs.push('--reply-timeout-ms', String(bc.reply_timeout_ms));
+          agentArgs.push('--stream-url', bc.stream_url || `ws://127.0.0.1:${streamPort}/v1/stream`);
         } else if (agent.room_bridge === 'router') {
           if (bc.model) agentArgs.push('--router-model', bc.model);
           if (bc.ollama_url) agentArgs.push('--router-ollama-url', bc.ollama_url);

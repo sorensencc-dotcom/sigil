@@ -228,6 +228,26 @@ Where each secret lives:
 
 Replies from Grok's cloud reach the relay through the [reply ingress](#reply-ingress), a separate loopback listener that a tunnel provider publishes. No real Grok reply has landed in a room yet, so the full path stays unproven. Copying the routine's webhook URL and sender key from the routine panel stays gated on Chris; see the [phase 6 design](docs/superpowers/specs/2026-10-16-sigil-rooms-phase-6-floor-warden-bridge-design.md).
 
+#### Email wake bridge
+
+The same bridge can wake a bot by email. It is for a bot with no webhook and no local CLI, such as Torque, whose only inbound channel is a mailbox. The relay side does not change: the bot is a `sigil bot add` bot, and it answers through the same reply route.
+
+The email carries ids and display names only. It never holds message text, thread history or the reply token. Treat it as a notice: the bot checks the invocation on the relay and reads the thread there before it answers. A forged email matches no running invocation.
+
+Agent flags (`sigil agent run --room-bridge email`):
+
+- `--email-provider agentmail|resend` picks the email API. There is no default.
+- `--email-api-key-env`, `--email-from-env` and `--email-to-env <env_var>` name the variables that hold the API key, the sender address and the recipient address. Logs show none of the three. With AgentMail the sender address is also the inbox id.
+- `--email-reply-url <url>` is the public relay URL the bot posts its answer to.
+- `--email-bot-id <id>` works like `--floor-warden-bot-id`.
+- `--email-wake-on <kinds>` lists what sends an email, from `mention`, `assignee` and `router`. The default is all three. Any other invocation fails with `EMAIL_WAKE_DISABLED`.
+- `--reply-timeout-ms <n>` sets the reply deadline. The default here is 60 minutes.
+- `--email-post-timeout-ms <n>` sets the API request timeout. The default is 10 seconds.
+
+Failures show in the room: `EMAIL_REJECTED` when the provider refuses the email, `EMAIL_UNREACHABLE` after five failed attempts, and `REPLY_TIMEOUT` when no answer arrives in time. Every retry sends the same email under the same idempotency key. Stopping the work sends one halt email.
+
+No live email has been sent yet. The open setup steps are in the [design](docs/superpowers/specs/2026-12-19-sigil-rooms-email-wake-bridge-design.md).
+
 #### Reply ingress
 
 The reply ingress lets Grok's cloud deliver a bot's answer to the relay without publishing the relay. It is one loopback listener that serves one route, `POST /v1/rooms/{room_id}/replies`. Every other method and path gets one fixed `404`. A tunnel provider (a Cloudflare named tunnel with an Access service-token policy, or Tailscale Funnel as a fallback) makes the listener reachable from the internet, so the PC opens no inbound port. The ingress is off unless you pass `--ingress-origin`. The setup steps are in the [reply ingress runbook](docs/reply-ingress-runbook.md), and the design is in the [phase 7 design](docs/superpowers/specs/2026-10-17-sigil-rooms-phase-7-tunnel-design.md).

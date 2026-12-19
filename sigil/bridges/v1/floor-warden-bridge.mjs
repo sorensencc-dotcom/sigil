@@ -2,10 +2,11 @@
 // Outbound half of the Floor Warden bridge (spec: "Outbound delivery and
 // failures", "Catch-up watermarks", "Loop guards" item 3). Handles one
 // room.message delivery for one bot endpoint: confirm the relay still has this
-// bot invoked for this message, build the payload, and POST it to the one
-// "Sigil rooms" webhook. The bot answers later through the relay's reply
-// route, so on 2xx the invocation stays running and this bridge only watches
-// it: a reply deadline, and a halt frame if the room stops the work.
+// bot invoked for this message, build the message, and hand it to a transport:
+// the one "Sigil rooms" webhook, or a wake email (email-transport.mjs). The bot
+// answers later through the relay's reply route, so once the transport accepts,
+// the invocation stays running and this bridge only watches it: a reply
+// deadline, and a halt frame if the room stops the work.
 //
 // createFloorWardenBridge(options) -> { handle({ envelope }), recover(), close() }
 //   identity        { endpoint_id } of the bot endpoint (a receive-only identity is enough)
@@ -13,54 +14,48 @@
 //   relay           RelayClient-like: listRoomInvocations, listRoomMembers, listRoomMessages,
 //                   failRoomInvocation, and request('/v1/rooms') for room name, turn cap and recover()
 //   sessions        createSessionStore(...) for this bot endpoint
-//   fetchImpl       fetch implementation (default globalThis.fetch)
-//   webhook         { url, key, keyHeader? }: url and key are secrets read from env by the caller.
-//                   keyHeader is "Name" or "Name: Scheme"; default "Authorization: Bearer".
-//                   A bare "Authorization" also means Bearer; any other bare name carries the raw key.
+//   webhook         { url, key, keyHeader? }: the default transport, floor-warden-webhook-transport.mjs
+//   transport       any other transport, instead of webhook (contract below)
+//   fetchImpl, postTimeoutMs  passed to the webhook transport
 //   replyUrl        public relay origin (or base URL); the payload's reply.url is
 //                   <replyUrl>/v1/rooms/<room_id>/replies. Empty: every forward fails REPLY_URL_UNSET.
 //   replyTimeoutMs  reply deadline after a forward (default 15 minutes)
-//   maxAttempts     forward attempts per invocation before FLOOR_WARDEN_UNREACHABLE (default 5)
+//   maxAttempts     forward attempts per invocation before reasons.unreachable (default 5)
 //   pollIntervalMs  halt / completion poll (default 2000, the CLI bridges' Stop poll)
-//   postTimeoutMs   AbortSignal.timeout for each POST (default 10 seconds)
 //   retryBackoffMs  waits between in-bridge retries of a retryable forward (default 1s, 2s, 4s);
 //                   past the list, or at maxAttempts, the daemon's next poll or a failure takes over
 //   sleep           (ms) => Promise, injectable for tests
-//   logger          console-like; never receives the webhook URL or key (origin only, errors scrubbed)
+//   logger          console-like; never receives a transport secret (peerName only, errors scrubbed)
+//
+// transport:
+//   label, title, peer, peerName  words for log lines and errors; none is a secret
+//   secrets         strings scrubbed from every log line and error
+//   reasons         { rejected, unreachable }: failInvocation reasons
+//   maxBytes?       a larger serialized message fails PAYLOAD_TOO_LARGE
+//   renderOnce?     store each built message and resend it unchanged, also after
+//                   a restart, for a peer that refuses a key reused with a new body
+//   refuse?(invocation)  a reason to fail the invocation without sending, or null
+//   buildForward(context), buildHalt(context)  the JSON-able message; no I/O
+//   send(message)   { kind: 'ok'|'reject', status } or { kind: 'retry', detail }
 //
 // handle outcomes: skipped | forwarded | failed (with reason). It throws only
-// for a retryable webhook outcome (408, 429, 5xx, network error, timeout), or a
+// for a retryable send (408, 429, 5xx, network error, timeout), or a
 // relay error before the invocation is known, so the daemon leaves the
 // delivery unacked and the retry resends the same delivery_key.
 //
 // Session store value per room (shares the CLI bridges' format):
 //   { session_id: null, last_seq_by_thread: { [thread_root_id]: "<room_seq>" },
 //     floor_warden: { attempts: { [inv]: n }, forwards: { [inv]: { thread_root_id,
-//       trigger_message_id, trigger_room_seq, forwarded_at, bot } }, halts: { [inv]: iso } } }
-import { buildForwardPayload, buildHaltPayload, PAYLOAD_MAX_BYTES } from './floor-warden-payload.mjs';
+//       trigger_message_id, trigger_room_seq, forwarded_at, bot } }, halts: { [inv]: iso } },
+//     outbox: { [delivery_key]: { at: iso, message } } }   (renderOnce transports only)
+import { createWebhookTransport } from './floor-warden-webhook-transport.mjs';
 import { applyWatchEvent, canWatchEvent, deriveWatchState } from './floor-warden-watch-state.mjs';
 import { logHop } from '../../relay/v1/hop-log.mjs';
 
 const DEFAULT_MAX_TURNS = 6;
 const PAGE = 500;
-const HALT_RECORD_TTL_MS = 24 * 3600_000;
+const RECORD_TTL_MS = 24 * 3600_000;
 const RETRY = 'FLOOR_WARDEN_RETRY';
-// RFC 7230 token: the characters an HTTP header field name may use.
-const HEADER_TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-
-function parseKeyHeader(spec) {
-  const raw = String(spec ?? 'Authorization: Bearer');
-  const colon = raw.indexOf(':');
-  const name = (colon === -1 ? raw : raw.slice(0, colon)).trim().toLowerCase();
-  let scheme = colon === -1 ? '' : raw.slice(colon + 1).trim();
-  if (colon === -1 && name === 'authorization') scheme = 'Bearer';
-  if (!HEADER_TOKEN.test(name)) throw Object.assign(new Error('Floor Warden key header name is not a valid HTTP header name'), { code: 'INVALID_CONFIG' });
-  return { name, scheme };
-}
-
-function originOf(url) {
-  try { return new URL(url).origin; } catch { return '[webhook]'; }
-}
 
 const toSeq = (value) => {
   if (value === null || value === undefined || value === '') return null;
@@ -69,34 +64,18 @@ const toSeq = (value) => {
 };
 
 export function createFloorWardenBridge({
-  identity, bot, relay, sessions, fetchImpl = globalThis.fetch, webhook, replyUrl,
-  replyTimeoutMs = 15 * 60_000, maxAttempts = 5, pollIntervalMs = 2000, postTimeoutMs = 10_000, logger = console,
+  identity, bot, relay, sessions, fetchImpl, postTimeoutMs, webhook, transport = createWebhookTransport({ webhook, fetchImpl, postTimeoutMs }), replyUrl,
+  replyTimeoutMs = 15 * 60_000, maxAttempts = 5, pollIntervalMs = 2000, logger = console,
   retryBackoffMs = [1000, 2000, 4000], sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   const self = identity.endpoint_id;
-  if (!webhook?.url || !webhook?.key) throw Object.assign(new Error('Floor Warden webhook URL and key are required'), { code: 'INVALID_CONFIG' });
-  const header = parseKeyHeader(webhook.keyHeader);
-  const origin = originOf(webhook.url);
+  const { label, title, peer, peerName, reasons } = transport;
   const replyBase = String(replyUrl ?? '').trim().replace(/\/+$/, '');
   const watches = new Map();
   const attemptCounts = new Map();
   let closed = false;
 
-  const secrets = (() => {
-    const list = [webhook.url, webhook.url.replace(/\/+$/, ''), encodeURI(webhook.url), webhook.key];
-    try {
-      const u = new URL(webhook.url);
-      list.push(u.href, u.href.replace(/\/+$/, ''));
-      if (u.pathname.length > 1) list.push(u.pathname + u.search, u.pathname);
-      if (u.search.length > 1) list.push(u.search);
-      for (const part of [u.username, u.password]) {
-        if (!part) continue;
-        list.push(part);
-        try { list.push(decodeURIComponent(part)); } catch { /* not percent-encoded */ }
-      }
-    } catch { /* not a URL: the whole string is listed */ }
-    return [...new Set(list.filter((s) => typeof s === 'string' && s.length >= 4))].sort((a, b) => b.length - a.length);
-  })();
+  const secrets = [...new Set(transport.secrets.filter((s) => typeof s === 'string' && s.length >= 4))].sort((a, b) => b.length - a.length);
   const scrub = (text) => secrets.reduce((out, secret) => out.split(secret).join('[redacted]'), String(text ?? ''));
   const warn = (text) => logger.warn?.(scrub(text));
 
@@ -164,6 +143,30 @@ export function createFloorWardenBridge({
   }
   function forget(roomId, invocationId) {
     applyAndCommit(roomId, invocationId, 'recover.forget');
+    dropMessage(roomId, invocationId);
+  }
+
+  // ---- outbox (renderOnce transports) ------------------------------------
+  // The first render is what every retry sends. Room and display names, the
+  // clock, and the halt event can all change between attempts. Entries whose
+  // invocation ended before a send was accepted are dropped a day later.
+  function messageFor(roomId, deliveryKey, build) {
+    if (!transport.renderOnce) return build();
+    const stored = roomValue(roomId).outbox?.[deliveryKey];
+    if (stored) return stored.message;
+    const message = build();
+    update(roomId, (value) => {
+      const kept = Object.entries(value.outbox ?? {}).filter(([, entry]) => Date.now() - Date.parse(entry.at) <= RECORD_TTL_MS);
+      value.outbox = { ...Object.fromEntries(kept), [deliveryKey]: { at: new Date().toISOString(), message } };
+    });
+    return message;
+  }
+  function dropMessage(roomId, deliveryKey) {
+    if (!roomValue(roomId).outbox?.[deliveryKey]) return;
+    update(roomId, (value) => {
+      const { [deliveryKey]: _sent, ...rest } = value.outbox;
+      value.outbox = rest;
+    });
   }
 
   // ---- timers -----------------------------------------------------------
@@ -235,9 +238,9 @@ export function createFloorWardenBridge({
   // session store, so recover() retries it after a restart. Returns true when stopped.
   function watchError(invocationId, watch, what, error, event) {
     const result = applyAndCommit(watch.roomId, invocationId, event, { maxAttempts });
-    warn(`floor warden: ${what} for ${invocationId}: ${error?.message ?? String(error)}`);
+    warn(`${label}: ${what} for ${invocationId}: ${error?.message ?? String(error)}`);
     if (result.snapshot.watch) return false;
-    warn(`floor warden: stopped watching ${invocationId} after ${maxAttempts} consecutive relay errors; recover() retries it`);
+    warn(`${label}: stopped watching ${invocationId} after ${maxAttempts} consecutive relay errors; recover() retries it`);
     return true;
   }
 
@@ -272,7 +275,7 @@ export function createFloorWardenBridge({
         if (!(await sendHalt(watch.roomId, invocationId))) {
           const after = applyAndCommit(watch.roomId, invocationId, 'poll.halt.retry', { maxAttempts });
           if (after.snapshot.watch) return;
-          warn(`floor warden: halt frame for ${invocationId} not delivered after ${maxAttempts} attempts; recover() retries it`);
+          warn(`${label}: halt frame for ${invocationId} not delivered after ${maxAttempts} attempts; recover() retries it`);
           return;
         }
       }
@@ -310,7 +313,7 @@ export function createFloorWardenBridge({
     try {
       return (await listRooms()).find((room) => room.conversation_id === roomId) ?? null;
     } catch (error) {
-      warn(`floor warden: room lookup for ${roomId}: ${error.message}`);
+      warn(`${label}: room lookup for ${roomId}: ${error.message}`);
       return null;
     }
   }
@@ -321,10 +324,11 @@ export function createFloorWardenBridge({
   }
 
   async function fail(roomId, invocationId, reason) {
+    dropMessage(roomId, invocationId);
     try {
       await relay.failRoomInvocation(roomId, reason, invocationId);
     } catch (error) {
-      warn(`floor warden: failRoomInvocation: ${error.message}`);
+      warn(`${label}: failRoomInvocation: ${error.message}`);
       // Unconfirmed: keep the record and hand the retries to a watch whose
       // deadline is already due, so the invocation is not left running.
       applyAndCommit(roomId, invocationId, 'handle.fail.retry', { reason, deadlineAt: Date.now() });
@@ -334,27 +338,16 @@ export function createFloorWardenBridge({
     return { outcome: 'failed', reason };
   }
 
-  // ---- webhook ----------------------------------------------------------
-  // ok | reject (4xx other than 408 and 429) | retry (408, 429, 5xx, other, network, timeout)
-  async function post(payload) {
-    const headers = { 'content-type': 'application/json', [header.name]: header.scheme ? `${header.scheme} ${webhook.key}` : webhook.key };
-    let response;
-    try {
-      response = await fetchImpl(webhook.url, { method: 'POST', headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(postTimeoutMs), redirect: 'error' });
-    } catch (error) {
-      return { kind: 'retry', detail: scrub(error?.name === 'TimeoutError' ? 'timeout' : (error?.message ?? 'network error')) };
-    }
-    try { await response.text?.(); } catch { /* body is not used */ }
-    const status = Number(response.status);
-    if (status >= 200 && status < 300) return { kind: 'ok', status };
-    if (status >= 400 && status < 500 && status !== 408 && status !== 429) return { kind: 'reject', status };
-    return { kind: 'retry', detail: `HTTP ${status}` };
+  // ---- transport --------------------------------------------------------
+  async function send(message) {
+    const result = await transport.send(message);
+    return result.kind === 'retry' ? { ...result, detail: scrub(result.detail) } : result;
   }
 
   // ---- forward ----------------------------------------------------------
   // A throw before the invocation is known propagates, so the daemon leaves
   // the delivery unacked for the next poll. Once it is known, a retryable
-  // webhook outcome also throws (same delivery_key on the retry); any other
+  // send also throws (same delivery_key on the retry); any other
   // error fails the invocation, or it would stay running with the delivery
   // acked and the bot stuck until Stop.
   async function handle({ envelope }) {
@@ -371,13 +364,15 @@ export function createFloorWardenBridge({
       return await forward(envelope, roomId, invocation);
     } catch (error) {
       if (error?.code === RETRY) throw error;
-      logger.error?.(scrub(`floor warden bridge: ${error?.message ?? String(error)}`));
+      logger.error?.(scrub(`${label} bridge: ${error?.message ?? String(error)}`));
       return fail(roomId, invocation.invocation_id, (typeof error?.code === 'string' && error.code) || 'BRIDGE_ERROR');
     }
   }
 
   async function forward(envelope, roomId, invocation) {
     const invocationId = invocation.invocation_id;
+    const refused = transport.refuse?.(invocation);
+    if (refused) return fail(roomId, invocationId, refused);
     if (!replyBase) return fail(roomId, invocationId, 'REPLY_URL_UNSET');
     const threadRootId = invocation.thread_root_id;
     const [members, messages, room] = await Promise.all([relay.listRoomMembers(roomId), readMessages(roomId), roomInfo(roomId)]);
@@ -408,7 +403,8 @@ export function createFloorWardenBridge({
     const senderMember = memberOf.get(senderId);
     const senderKind = senderMember?.kind ?? senderMember?.endpoint_kind ?? (isAgent(senderId) ? 'agent' : 'human');
     const target = { bot_id: bot.bot_id, endpoint_id: self, display_name: bot.display_name ?? memberOf.get(self)?.display_name ?? self };
-    const payload = buildForwardPayload({
+    const builtAt = new Date();
+    const message = messageFor(roomId, invocationId, () => transport.buildForward({
       room: { id: roomId, name: room?.name ?? null },
       bot: target,
       invocation: { id: invocationId, decided_by: invocation.decided_by },
@@ -424,10 +420,12 @@ export function createFloorWardenBridge({
       watermark,
       replyUrl: `${replyBase}/v1/rooms/${encodeURIComponent(roomId)}/replies`,
       agentTurnsLeft: Math.max(0, maxTurns - used),
-      now: new Date(),
-    });
-    // The builder drops thread entries to fit, but never clips trigger.text.
-    if (Buffer.byteLength(JSON.stringify(payload)) > PAYLOAD_MAX_BYTES) return fail(roomId, invocationId, 'PAYLOAD_TOO_LARGE');
+      // Never later than the enforced deadline, which starts when a send is accepted.
+      replyDeadline: new Date(builtAt.getTime() + replyTimeoutMs),
+      now: builtAt,
+    }));
+    // The webhook builder drops thread entries to fit, but never clips trigger.text.
+    if (transport.maxBytes && Buffer.byteLength(JSON.stringify(message)) > transport.maxBytes) return fail(roomId, invocationId, 'PAYLOAD_TOO_LARGE');
 
     const startedAt = Date.now();
     const stored = Number(value.floor_warden.attempts[invocationId] ?? 0);
@@ -435,23 +433,23 @@ export function createFloorWardenBridge({
     let result;
     for (let retry = 0; ; retry += 1) {
       if (closed) {
-        throw Object.assign(new Error(`Floor Warden bridge closed; attempt ${attempt} of ${maxAttempts}`), { code: RETRY });
+        throw Object.assign(new Error(`${title} bridge closed; attempt ${attempt} of ${maxAttempts}`), { code: RETRY });
       }
-      result = await post(payload);
+      result = await send(message);
       if (result.kind !== 'retry') break;
       attempt += 1;
-      warn(`floor warden: webhook ${origin} unavailable for ${invocationId} (${result.detail}), attempt ${attempt} of ${maxAttempts}`);
-      if (attempt >= maxAttempts) return fail(roomId, invocationId, 'FLOOR_WARDEN_UNREACHABLE');
+      warn(`${label}: ${peer} ${peerName} unavailable for ${invocationId} (${result.detail}), attempt ${attempt} of ${maxAttempts}`);
+      if (attempt >= maxAttempts) return fail(roomId, invocationId, reasons.unreachable);
       attemptCounts.set(invocationId, attempt);
       applyAndCommit(roomId, invocationId, 'handle.attempts', { attempts: attempt });
       if (closed || retry >= retryBackoffMs.length) {
-        throw Object.assign(new Error(`Floor Warden webhook unavailable (${result.detail}); attempt ${attempt} of ${maxAttempts}`), { code: RETRY });
+        throw Object.assign(new Error(`${title} ${peer} unavailable (${result.detail}); attempt ${attempt} of ${maxAttempts}`), { code: RETRY });
       }
       await sleep(retryBackoffMs[retry]);
     }
     if (result.kind === 'reject') {
-      warn(`floor warden: webhook ${origin} rejected ${invocationId} with HTTP ${result.status}`);
-      return fail(roomId, invocationId, 'FLOOR_WARDEN_REJECTED');
+      warn(`${label}: ${peer} ${peerName} rejected ${invocationId} with HTTP ${result.status}`);
+      return fail(roomId, invocationId, reasons.rejected);
     }
 
     const forwardedAt = Date.now();
@@ -464,7 +462,8 @@ export function createFloorWardenBridge({
         next.last_seq_by_thread[threadRootId] = String(previous === null ? triggerSeq : Math.max(previous, triggerSeq));
       },
     });
-    logger.info?.(`floor warden: forwarded ${invocationId} to ${origin}`);
+    dropMessage(roomId, invocationId);
+    logger.info?.(`${label}: forwarded ${invocationId} to ${peerName}`);
     logHop('bridge.forwarded', { invocation_id: invocationId, room_id: roomId, trigger_message_id: envelope.message_id, attempts: attempt + 1, forward_ms: forwardedAt - startedAt }, logger);
     return { outcome: 'forwarded' };
   }
@@ -487,21 +486,23 @@ export function createFloorWardenBridge({
     const record = fw.forwards[invocationId];
     if (!record) return true;
     const halt = await findHaltEvent(roomId, record, invocationId);
-    const payload = buildHaltPayload({ bot: record.bot ?? { bot_id: bot.bot_id, endpoint_id: self, display_name: bot.display_name ?? self }, invocation: { id: invocationId }, trigger: { message_id: record.trigger_message_id }, halt, now: new Date() });
-    const result = await post(payload);
+    const haltKey = `halt:${invocationId}`;
+    const message = messageFor(roomId, haltKey, () => transport.buildHalt({ room: { id: roomId }, bot: record.bot ?? { bot_id: bot.bot_id, endpoint_id: self, display_name: bot.display_name ?? self }, invocation: { id: invocationId }, trigger: { message_id: record.trigger_message_id }, halt, now: new Date() }));
+    const result = await send(message);
     if (result.kind === 'retry') {
-      warn(`floor warden: halt frame for ${invocationId} to ${origin} not delivered (${result.detail})`);
+      warn(`${label}: halt frame for ${invocationId} to ${peerName} not delivered (${result.detail})`);
       return false;
     }
-    if (result.kind === 'reject') warn(`floor warden: webhook ${origin} rejected the halt frame for ${invocationId} with HTTP ${result.status}`);
-    else logger.info?.(`floor warden: sent halt frame for ${invocationId} to ${origin}`);
+    if (result.kind === 'reject') warn(`${label}: ${peer} ${peerName} rejected the halt frame for ${invocationId} with HTTP ${result.status}`);
+    else logger.info?.(`${label}: sent halt frame for ${invocationId} to ${peerName}`);
     update(roomId, (next) => {
       // halts only stop a resend; entries older than a day can no longer matter.
-      for (const [id, at] of Object.entries(next.floor_warden.halts)) if (Date.now() - Date.parse(at) > HALT_RECORD_TTL_MS) delete next.floor_warden.halts[id];
+      for (const [id, at] of Object.entries(next.floor_warden.halts)) if (Date.now() - Date.parse(at) > RECORD_TTL_MS) delete next.floor_warden.halts[id];
       next.floor_warden.halts[invocationId] = new Date().toISOString();
       delete next.floor_warden.forwards[invocationId];
       delete next.floor_warden.attempts[invocationId];
     });
+    dropMessage(roomId, haltKey);
     return true;
   }
 
@@ -512,10 +513,10 @@ export function createFloorWardenBridge({
   async function recover() {
     if (closed) return;
     let listed = [];
-    try { listed = (await listRooms()).map((room) => room.conversation_id); } catch (error) { warn(`floor warden: recover room list: ${error.message}`); }
+    try { listed = (await listRooms()).map((room) => room.conversation_id); } catch (error) { warn(`${label}: recover room list: ${error.message}`); }
     // Rooms the bot left still hold forward records; the store lists them.
     let stored = [];
-    try { if (typeof sessions.rooms === 'function') stored = sessions.rooms(); } catch (error) { warn(`floor warden: recover session store room list: ${error?.message ?? String(error)}`); }
+    try { if (typeof sessions.rooms === 'function') stored = sessions.rooms(); } catch (error) { warn(`${label}: recover session store room list: ${error?.message ?? String(error)}`); }
     for (const roomId of new Set([...listed, ...stored])) {
       try {
         const fw = roomValue(roomId).floor_warden;
@@ -528,7 +529,7 @@ export function createFloorWardenBridge({
           const deadlineAt = Number.isFinite(startedAt) ? startedAt + replyTimeoutMs : Date.now() + replyTimeoutMs;
           if (Date.now() >= deadlineAt) {
             await failConfirmed(roomId, invocationId, 'REPLY_TIMEOUT', 'recover.fail.ok').catch((error) => {
-              warn(`floor warden: recover failRoomInvocation for ${invocationId}: ${error.message}`);
+              warn(`${label}: recover failRoomInvocation for ${invocationId}: ${error.message}`);
               applyAndCommit(roomId, invocationId, 'recover.fail.retry', { reason: 'REPLY_TIMEOUT', deadlineAt: Date.now() });
             });
           } else arm(roomId, invocationId, deadlineAt);
@@ -542,7 +543,7 @@ export function createFloorWardenBridge({
           else forget(roomId, invocationId);
         }
       } catch (error) {
-        warn(`floor warden: recover ${roomId}: ${error.message}`);
+        warn(`${label}: recover ${roomId}: ${error.message}`);
       }
     }
   }
