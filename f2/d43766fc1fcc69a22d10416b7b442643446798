@@ -1,0 +1,19 @@
+sigil/bridges/v1/cli-conformance.test.mjs
+  s_48285210be2ab3::t_9df66ffe5bfaae 70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f2d43766fc1fcc69a22d10416b7b442643446798",
+  "prompts": {},
+  "sessions": {
+    "s_48285210be2ab3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a15a46-2f7c-71e0-8d5a-733cd5c83e0b",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,63 @@
+packages/sigil-rooms-web/src/rooms/useContacts.ts
+  s_a8b1940dd60de5::t_fab26fcb7b2ee9 3,12-13,29,42
+packages/sigil-rooms-web/src/verify/verifyRow.spec.ts
+  s_9e6fbf1d8efff1::t_4d8dc85ea3d585 28
+packages/sigil-rooms-web/src/verify/verifyRow.ts
+  s_9e6fbf1d8efff1::t_57a32754054146 90
+sigil/bridges/v1/cli-runner.mjs
+  s_9e6fbf1d8efff1::t_bc9bff21b09de2 15
+sigil/bridges/v1/cli-runner.test.mjs
+  s_9e6fbf1d8efff1::t_ea8c2a9c6d812b 72-75
+sigil/bridges/v1/agent-cli.test.mjs
+  s_48285210be2ab3::t_0457f90a4fb5e8 114-118
+sigil/bridges/v1/claude-cli.mjs
+  s_48285210be2ab3::t_0df7207a433b94 3,41
+sigil/bridges/v1/cli-registry.test.mjs
+  s_48285210be2ab3::t_15a14ea0659f88 59
+sigil/bridges/v1/codex-cli.mjs
+  s_48285210be2ab3::t_654e172423468a 3,32
+sigil/bridges/v1/copilot-cli.mjs
+  s_48285210be2ab3::t_653f69df28432c 2,42
+sigil/cli/windows-supervisor.mjs
+  s_d0945fcbb14892::t_b46d84673a2ed7 4,57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "474d4a0a7932f33a20239b2af752b684f4710c02",
+  "prompts": {},
+  "sessions": {
+    "s_48285210be2ab3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a15a46-2f7c-71e0-8d5a-733cd5c83e0b",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_9e6fbf1d8efff1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bcd2882f-274f-41ec-928c-452fadecdf72",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_a8b1940dd60de5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a205bc-d09e-78d3-b665-1ad053ace4fa",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_d0945fcbb14892": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "22e7dc45-28e5-4291-b916-dd568d92d4d3",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
