@@ -1,5 +1,5 @@
 ---
-title: Room timeline folds runs of 3+ agent messages; only a failed signature unfolds; holds wait for approval ids
+title: Room timeline folds runs of 3+ agent messages; a failed signature or a trust mark unfolds; holds wait for approval ids
 author: Chris
 date: 2026-11-26
 branch: main
@@ -12,14 +12,15 @@ src: agent
 ## Decided
 - Fold a run of 3 or more consecutive agent-to-agent messages into one card; 1-2 stay inline (issue #264, user choice 2026-11-25).
 - Folding applies in both Timeline and ThreadPanel, through one shared grouping helper.
-- Only a failed signature verification unfolds a stretch or pins a badge above it. Missing, unverifiable, unsupported and relay-only results stay folded.
+- A failed signature verification unfolds a stretch and pins a badge above it.
+- Since 2026-12-02 (Chris, PR #357, #349 review): a row whose trust mark is unsigned, not verifiable or verified with a pinned key also unfolds its stretch, with the note "a message carries a trust mark". A fold never hides one of these marks. A check still in flight ("Checking signature") keeps the fold: checks start only from the envelope inspector, which already holds its row's stretch open, so the mark can drop out of view only between closing the inspector and the check settling. This replaces the earlier rule that missing, unverifiable, unsupported and relay-only results stay folded.
 - Hold-based unfolding is deferred until approvals carry an invocation or thread id.
 - A cap event (agent_cap_reached, also room_halted), a human message, or an unknown sender breaks or unfolds a stretch. Fold state is recomputed every render, never frozen.
 
 ## Tried and ruled out
 - Thresholds of 4 or 5: rejected; the plan names no number and 3 keeps long agent exchanges compact.
 - Unfold every fold, or badge every fold, on any open approval: rejected; it is too coarse without a way to tie the hold to a stretch.
-- Any non-pinned signature result unfolds: rejected; it would unfold most rows and cost a key fetch per sender.
+- Any non-pinned signature result unfolds: rejected on 2026-11-26; it would unfold most rows and cost a key fetch per sender. The 2026-12-02 rule differs: it reads the row trust marks the timeline already shows (signature fields, canonical bytes and checks someone already ran) and starts no key fetch.
 - ThreadPanel only: rejected in favour of one helper for both views.
 
 ## Watch out
