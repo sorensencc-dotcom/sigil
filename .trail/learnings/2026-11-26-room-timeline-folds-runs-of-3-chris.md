@@ -13,7 +13,7 @@ src: agent
 - Fold a run of 3 or more consecutive agent-to-agent messages into one card; 1-2 stay inline (issue #264, user choice 2026-11-25).
 - Folding applies in both Timeline and ThreadPanel, through one shared grouping helper.
 - A failed signature verification unfolds a stretch and pins a badge above it.
-- Since 2026-12-02 (Chris, PR #357, #349 review): a row whose trust mark is unsigned, not verifiable or verified with a pinned key also unfolds its stretch, with the note "a message carries a trust mark". A fold never hides a trust mark. A check still in flight keeps the fold. This replaces the earlier rule that missing, unverifiable, unsupported and relay-only results stay folded.
+- Since 2026-12-02 (Chris, PR #357, #349 review): a row whose trust mark is unsigned, not verifiable or verified with a pinned key also unfolds its stretch, with the note "a message carries a trust mark". A fold never hides one of these marks. A check still in flight ("Checking signature") keeps the fold: checks start only from the envelope inspector, which already holds its row's stretch open, so the mark can drop out of view only between closing the inspector and the check settling. This replaces the earlier rule that missing, unverifiable, unsupported and relay-only results stay folded.
 - Hold-based unfolding is deferred until approvals carry an invocation or thread id.
 - A cap event (agent_cap_reached, also room_halted), a human message, or an unknown sender breaks or unfolds a stretch. Fold state is recomputed every render, never frozen.
 
