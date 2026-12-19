@@ -273,3 +273,28 @@ test('a worker call that outlives its deadline keeps the next run off that worke
   assert.equal((await later).results[0].output, 'late');
   assert.equal(maxInFlight, 1);
 });
+
+test('a run cancelled just before its worker turn does not block later runs on that worker', async () => {
+  const controller = new AbortController();
+  let workerCalls = 0;
+  let authorizeCalls = 0;
+  const orchestrator = createStrongerModelLeadsOrchestrator({
+    timeoutMs: 200,
+    leader: { model: 'strong', run: async () => ({ plan: 'p', assignments: [{ id: 't', objective: 'o', deliverable: 'd' }] }) },
+    workers: new Map([['t', { run: async () => { workerCalls += 1; return 'ok'; } }]]),
+    // The worker-stage authorization runs after the leader replies; abort the
+    // caller there so the run reaches the worker step already cancelled.
+    authorize: ({ operation }) => {
+      if (operation === 'delegate' && authorizeCalls++ === 1) controller.abort();
+      return true;
+    },
+  });
+  await assert.rejects(
+    () => orchestrator.run({ subject: 'h', task: 'cancel-me', target: 't', signal: controller.signal }),
+    { code: 'ORCHESTRATOR_ABORTED' },
+  );
+  assert.equal(workerCalls, 0);
+  const next = await orchestrator.run({ subject: 'h', task: 'next', target: 't' });
+  assert.equal(next.results[0].output, 'ok');
+  assert.equal(workerCalls, 1);
+});

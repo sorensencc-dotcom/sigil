@@ -204,35 +204,48 @@ async function withDeadline(fn, { timeoutMs, signal, label }) {
   }
 }
 
-// Runs one call on a worker at a time. The worker's turn is held until the
-// worker's own call settles, not until the caller stops waiting, so a call
+// Runs one call on a worker at a time, in arrival order. The worker stays busy
+// until its own call settles, not until the caller stops waiting, so a call
 // that outlives its deadline still keeps the next run off that worker. The
-// deadline covers the wait for the turn as well as the call, and a run whose
-// deadline passed or whose caller aborted while it waited is never dispatched.
-function runOnWorker(worker, start, { timeoutMs, signal, label }) {
-  const prev = workerQueues.get(worker) ?? Promise.resolve();
-  let release;
-  const held = new Promise((resolve) => { release = resolve; });
-  const tail = prev.then(() => held);
-  workerQueues.set(worker, tail);
-  tail.then(() => {
-    if (workerQueues.get(worker) === tail) workerQueues.delete(worker);
+// deadline covers the wait for a turn as well as the call. A run whose caller
+// aborts or whose deadline passes while it waits leaves the queue at once, so
+// it is never dispatched and nothing of it stays queued behind a stuck worker.
+function workerState(worker) {
+  let state = workerQueues.get(worker);
+  if (!state) {
+    state = { busy: false, queue: [] };
+    workerQueues.set(worker, state);
+  }
+  return state;
+}
+
+function pumpWorker(state) {
+  if (state.busy) return;
+  const entry = state.queue.shift();
+  if (!entry) return;
+  state.busy = true;
+  entry.signal.removeEventListener('abort', entry.onAbort);
+  const call = Promise.resolve().then(() => entry.start(entry.signal));
+  call.then(entry.resolve, entry.reject);
+  call.catch(() => {}).then(() => {
+    state.busy = false;
+    pumpWorker(state);
   });
+}
+
+function runOnWorker(worker, start, { timeoutMs, signal, label }) {
   return withDeadline(
-    (callSignal) => prev.then(() => {
-      if (callSignal.aborted) {
-        release();
-        throw fail('ORCHESTRATOR_ABORTED', label + ' not dispatched');
-      }
-      let call;
-      try {
-        call = Promise.resolve(start(callSignal));
-      } catch (err) {
-        release();
-        throw err;
-      }
-      call.then(release, release);
-      return call;
+    (callSignal) => new Promise((resolve, reject) => {
+      const state = workerState(worker);
+      const entry = { start, signal: callSignal, resolve, reject, onAbort: null };
+      entry.onAbort = () => {
+        const index = state.queue.indexOf(entry);
+        if (index !== -1) state.queue.splice(index, 1);
+        reject(fail('ORCHESTRATOR_ABORTED', label + ' not dispatched'));
+      };
+      callSignal.addEventListener('abort', entry.onAbort, { once: true });
+      state.queue.push(entry);
+      pumpWorker(state);
     }),
     { timeoutMs, signal, label },
   );
