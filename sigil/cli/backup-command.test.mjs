@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { backupNameFor, cmdBackup, createBackup, parseDatabaseUrl, pgToolInvocation, restoreBackup, runDrill } from './backup-command.mjs';
+import { backupNameFor, cmdBackup, createBackup, matchToolsToServer, parseDatabaseUrl, pgToolInvocation, restoreBackup, runDrill } from './backup-command.mjs';
 
 // A throwaway password made per run, so no credential is written in the file.
 const FIXTURE_PW = crypto.randomBytes(8).toString('hex');
@@ -34,6 +34,7 @@ function fakeTools({ tablesBefore = 0, tablesAfter = 12 } = {}) {
     calls.push({ ...invocation, io });
     const tool = invocation.label;
     if (invocation.args.includes('--version')) return 'pg_dump (PostgreSQL) 16.4';
+    if (invocation.args.includes('SHOW server_version_num')) return '160004\n';
     if (tool === 'pg_dump') { fs.writeFileSync(io.stdoutPath, DUMP, { flag: 'wx' }); return ''; }
     if (tool === 'pg_restore') { restored = fs.readFileSync(io.stdinPath); return ''; }
     if (tool === 'psql' && invocation.args.some((a) => /count\(\*\)/.test(a))) return `${restored ? tablesAfter : tablesBefore}\n`;
@@ -180,6 +181,19 @@ test('backup drill only touches a *_drill database, verifies rooms, records the 
   assert.equal(last.ok, false);
   assert.match(last.error, /boom/);
   assert.equal(broken.calls.filter((c) => /DROP DATABASE/.test(c.args.join(' '))).length, 2);
+});
+
+test('matchToolsToServer keeps matching tools, picks the per-version folder, and otherwise names the fix', async () => {
+  const url = dbUrl('sigil');
+  const runWith = (toolVersion) => async (invocation) => (invocation.args.includes('--version') ? `pg_restore (PostgreSQL) ${toolVersion}` : '160004');
+  const same = await matchToolsToServer('pg_restore', url, { env: {} }, runWith('16.4'));
+  assert.equal(same.pgBin, undefined);
+  const picked = await matchToolsToServer('pg_restore', url, { env: {} }, runWith('17.2'), { exists: (p) => p === path.join('/usr/lib/postgresql/16/bin', 'pg_restore') });
+  assert.equal(picked.pgBin, '/usr/lib/postgresql/16/bin');
+  await assert.rejects(matchToolsToServer('pg_restore', url, { env: {} }, runWith('17.2'), { exists: () => false }), (e) => e.code === 'BACKUP_TOOL_VERSION' && /pg_restore 17 does not match the PostgreSQL 16 server/.test(e.message));
+  await assert.rejects(matchToolsToServer('pg_restore', url, { pgBin: '/opt/pg17', env: {} }, runWith('17.2'), { exists: () => true }), { code: 'BACKUP_TOOL_VERSION' });
+  const docker = { dockerContainer: 'pg', env: {} };
+  assert.equal(await matchToolsToServer('pg_restore', url, docker, async () => { throw new Error('not called'); }), docker);
 });
 
 test('cmdBackup rejects an unknown subcommand with a usage error', async () => {

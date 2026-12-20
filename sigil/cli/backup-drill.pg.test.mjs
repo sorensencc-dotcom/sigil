@@ -19,11 +19,18 @@ import { createBackup, runDrill, verifyRestoredRooms } from './backup-command.mj
 
 const connectionString = process.env.SIGIL_TEST_DATABASE_URL;
 
-function toolMajor(tool) {
-  const exe = process.env.SIGIL_PG_BIN ? path.join(process.env.SIGIL_PG_BIN, tool) : tool;
+// Tools must match the server's major version (see matchToolsToServer): from
+// SIGIL_PG_BIN, from PATH, or from the Debian/Ubuntu per-version folder.
+function toolMajor(tool, dir) {
+  const exe = dir ? path.join(dir, tool) : tool;
   const res = spawnSync(exe, ['--version'], { encoding: 'utf8' });
   const match = res.status === 0 && /(\d+)(?:\.\d+)?/.exec(res.stdout);
   return match ? Number(match[1]) : null;
+}
+
+function hasMatchingTools(major) {
+  const dirs = [process.env.SIGIL_PG_BIN, undefined, `/usr/lib/postgresql/${major}/bin`];
+  return dirs.some((dir) => ['pg_dump', 'pg_restore'].every((tool) => toolMajor(tool, dir) === major));
 }
 
 test('backup create and backup drill round-trip a real room through an encrypted backup', { skip: !connectionString }, async (t) => {
@@ -32,9 +39,8 @@ test('backup create and backup drill round-trip a real room through an encrypted
   const pool = new pg.Pool({ connectionString });
   t.after(() => pool.end());
   const serverMajor = Math.floor(Number((await pool.query('SHOW server_version_num')).rows[0].server_version_num) / 10000);
-  const majors = ['pg_dump', 'pg_restore', 'psql'].map(toolMajor);
-  if (majors.some((m) => m === null || m < serverMajor)) {
-    t.skip(`needs pg_dump, pg_restore and psql version ${serverMajor} or newer (found ${majors.join(', ')})`);
+  if (toolMajor('psql') === null || !hasMatchingTools(serverMajor)) {
+    t.skip(`needs psql, and pg_dump and pg_restore version ${serverMajor}`);
     return;
   }
 

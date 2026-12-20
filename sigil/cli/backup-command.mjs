@@ -98,6 +98,31 @@ export function pgToolVersionInvocation(tool, { pgBin, dockerContainer, env = pr
   return { label: tool, command: exe, args: ['--version'], env };
 }
 
+const majorOf = (text) => {
+  const match = /(\d+)(?:\.\d+)?/.exec(String(text));
+  return match ? Number(match[1]) : null;
+};
+
+/**
+ * Native mode only: pg_dump and pg_restore should be the server's major
+ * version. A newer pg_restore writes settings an older server rejects (for
+ * example pg_restore 17 sends transaction_timeout to a 16 server), and an
+ * older pg_dump refuses a newer server. When the tool on PATH differs and
+ * --pg-bin is unset, use the Debian/Ubuntu per-version folder if it exists;
+ * otherwise stop with the fix. Docker mode already runs the server's own tools.
+ */
+export async function matchToolsToServer(tool, databaseUrl, tools, run, { exists = fs.existsSync } = {}) {
+  if (tools.dockerContainer) return tools;
+  const serverNum = Number.parseInt(String(await run(pgToolInvocation('psql', databaseUrl, { ...tools, database: parseDatabaseUrl(databaseUrl).database, args: ['-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', 'SHOW server_version_num'] }))).trim(), 10);
+  if (!Number.isInteger(serverNum)) return tools;
+  const server = Math.floor(serverNum / 10000);
+  const toolMajor = majorOf(await run(pgToolVersionInvocation(tool, tools)));
+  if (toolMajor === server) return tools;
+  const versionDir = `/usr/lib/postgresql/${server}/bin`;
+  if (!tools.pgBin && exists(path.join(versionDir, tool))) return { ...tools, pgBin: versionDir };
+  throw backupError(`${tool} ${toolMajor ?? '(unknown version)'} does not match the PostgreSQL ${server} server; pass --pg-bin with version ${server} tools, or --docker-container to use the server's own`, 'BACKUP_TOOL_VERSION');
+}
+
 /** Runs one tool. stdin/stdout may be file paths. Resolves with captured stdout when none is given. */
 export function runTool({ label, command, args, env }, { stdinPath, stdoutPath } = {}) {
   return new Promise((resolve, reject) => {
@@ -197,8 +222,9 @@ export async function createBackup(values, { env = process.env, now = () => new 
       const name = backupNameFor(started);
       const plain = path.join(dir, 'plain.dump');
       const encrypted = path.join(dir, name);
-      const version = String(await run(pgToolVersionInvocation('pg_dump', ctx.tools))).trim();
-      await run(pgToolInvocation('pg_dump', ctx.databaseUrl, { ...ctx.tools, args: ['--format=custom', '--no-password'] }), { stdoutPath: plain });
+      const tools = await matchToolsToServer('pg_dump', ctx.databaseUrl, ctx.tools, run);
+      const version = String(await run(pgToolVersionInvocation('pg_dump', tools))).trim();
+      await run(pgToolInvocation('pg_dump', ctx.databaseUrl, { ...tools, args: ['--format=custom', '--no-password'] }), { stdoutPath: plain });
       const plainBytes = (await fs.promises.stat(plain)).size;
       if (plainBytes === 0) throw backupError('pg_dump wrote nothing', 'BACKUP_EMPTY');
       await encryptFile(plain, encrypted, key);
@@ -276,10 +302,11 @@ async function countTables(databaseUrl, tools, run) {
 async function restoreInto(encrypted, databaseUrl, { key, tools, run, dir }) {
   const tables = await countTables(databaseUrl, tools, run);
   if (tables > 0) throw backupError(`refusing to restore: database ${parseDatabaseUrl(databaseUrl).database} already has ${tables} table(s); restore only into an empty database`, 'BACKUP_TARGET_NOT_EMPTY');
+  const restoreTools = await matchToolsToServer('pg_restore', databaseUrl, tools, run);
   const plain = path.join(dir, 'restore.dump');
   await decryptFile(encrypted, plain, key);
   try {
-    await run(pgToolInvocation('pg_restore', databaseUrl, { ...tools, args: ['--no-owner', '--no-privileges', '--exit-on-error', '--no-password'] }), { stdinPath: plain });
+    await run(pgToolInvocation('pg_restore', databaseUrl, { ...restoreTools, args: ['--no-owner', '--no-privileges', '--exit-on-error', '--no-password'] }), { stdinPath: plain });
   } finally {
     await fs.promises.rm(plain, { force: true });
   }
