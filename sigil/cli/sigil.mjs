@@ -1320,11 +1320,15 @@ function positiveIntFlag(args, flag, fallback) {
   return Number(raw);
 }
 
-function assertReplyUrl(replyUrl, flag) {
+// The bot is sent this URL, so it must not carry a credential. A bot on another
+// machine cannot reach a loopback URL either.
+function assertReplyUrl(replyUrl, flag, { allowLoopback = true } = {}) {
   let parsed = null;
   try { parsed = new URL(replyUrl); } catch { /* reported below */ }
-  const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
-  if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || (parsed.protocol === 'http:' && !loopback.has(parsed.hostname))) throw new Error(`--${flag} must use https, or http on loopback`);
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed?.hostname);
+  if (!allowLoopback && (parsed?.protocol !== 'https:' || loopback)) throw new Error(`--${flag} must use https on a public host`);
+  if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || (parsed.protocol === 'http:' && !loopback)) throw new Error(`--${flag} must use https, or http on loopback`);
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error(`--${flag} must not contain a user name, password, query string or fragment`);
 }
 
 // `sigil bot add` writes bot_id into the receive-only identity; the flag is
@@ -1404,7 +1408,7 @@ async function buildEmailRoomBridge({ args, identity, relayUrl }) {
   if (!EMAIL_PROVIDERS.includes(provider)) throw new Error(`--room-bridge email requires --email-provider ${EMAIL_PROVIDERS.join('|')}`);
   const replyUrl = opt(args, ['email-reply-url']);
   if (!replyUrl) throw new Error('--room-bridge email requires --email-reply-url <public relay URL>');
-  assertReplyUrl(replyUrl, 'email-reply-url');
+  assertReplyUrl(replyUrl, 'email-reply-url', { allowLoopback: false });
   const botId = resolveBotId(args, identity, 'email-bot-id', 'Email bridge');
   const wakeOn = (opt(args, ['email-wake-on']) ?? WAKE_KINDS.join(',')).split(',').map((kind) => kind.trim());
   const replyTimeoutMs = positiveIntFlag(args, 'reply-timeout-ms', 60 * 60_000);

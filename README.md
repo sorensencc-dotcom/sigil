@@ -238,7 +238,7 @@ Agent flags (`sigil agent run --room-bridge email`):
 
 - `--email-provider agentmail|resend` picks the email API. There is no default.
 - `--email-api-key-env`, `--email-from-env` and `--email-to-env <env_var>` name the variables that hold the API key, the sender address and the recipient address. Logs show none of the three. With AgentMail the sender address is also the inbox id.
-- `--email-reply-url <url>` is the public relay URL the bot posts its answer to.
+- `--email-reply-url <url>` is the public relay URL the bot posts its answer to. It must use https on a public host, without a user name, password or query string.
 - `--email-bot-id <id>` works like `--floor-warden-bot-id`.
 - `--email-wake-on <kinds>` lists what sends an email, from `mention`, `assignee` and `router`. The default is all three. Any other invocation fails with `EMAIL_WAKE_DISABLED`.
 - `--reply-timeout-ms <n>` sets the reply deadline. The default here is 60 minutes.
