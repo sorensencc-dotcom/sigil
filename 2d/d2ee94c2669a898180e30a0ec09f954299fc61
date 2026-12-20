@@ -1,0 +1,21 @@
+STATUS.md
+  s_b480c08b74f9a1::t_661487d3c7d84a 10,12
+.trail/learnings/2026-12-20-the-oauth-login-end-to-end-chris.md
+  s_b480c08b74f9a1::t_eb15757cbf87af 1-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2dd2ee94c2669a898180e30a0ec09f954299fc61",
+  "prompts": {},
+  "sessions": {
+    "s_b480c08b74f9a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55b75fdd-d09c-4d64-85e3-8c5d3db21cfa",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
