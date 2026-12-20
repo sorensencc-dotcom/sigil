@@ -98,6 +98,7 @@ const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString(undefined, {
 export function SignInMethods() {
   const queryClient = useQueryClient();
   const outcome = useOutcome();
+  const outcomeInfo = outcome ? OUTCOMES[outcome] : undefined;
   const now = useNow(15_000);
   const identities = useQuery({ queryKey: identitiesKey, queryFn: async () => normalize(await call<unknown>('GET', '/v1/auth/identities')) });
   const remove = useMutation({
@@ -115,7 +116,7 @@ export function SignInMethods() {
     <section aria-labelledby="sign-in-methods-title" className="settings-content sign-in-methods">
       <h2 id="sign-in-methods-title">Sign-in methods</h2>
       <p className="settings-note">Each of these signs you in to the same account. Accounts are never matched by email address.</p>
-      {outcome ? <p role="status" className={`sign-in-outcome ${OUTCOMES[outcome].good ? 'is-good' : 'is-bad'}`}>{OUTCOMES[outcome].text}</p> : null}
+      {outcomeInfo ? <p role="status" className={`sign-in-outcome ${outcomeInfo.good ? 'is-good' : 'is-bad'}`}>{outcomeInfo.text}</p> : null}
       {identities.isLoading ? <p>Loading sign-in methods…</p> : null}
       {identities.error ? <p className="settings-note">Sign-in methods could not be loaded.</p> : null}
       {data ? (

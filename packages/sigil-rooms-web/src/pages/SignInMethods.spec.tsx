@@ -38,7 +38,7 @@ describe('SignInMethods', () => {
     const list = await screen.findByRole('list');
     const items = within(list).getAllByRole('listitem');
     expect(items.map((li) => li.querySelector('.sign-in-name')?.textContent)).toEqual(['GitHub', 'Google']);
-    expect(within(items[0]).getByText('This session')).toBeInTheDocument();
+    expect(within(items[0]!).getByText('This session')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove GitHub' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Remove Google' })).toBeEnabled();
     const addForms = [...container.querySelectorAll('.sign-in-add form')];
