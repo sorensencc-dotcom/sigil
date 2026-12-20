@@ -79,6 +79,8 @@ Project skills live in `.claude/skills/`:
 Runbooks and guides:
 
 - `docs/reply-ingress-runbook.md`: reply ingress operations.
+- `docs/backup-runbook.md`: encrypted backups, restore, the monthly restore drill, and `sigil health check` alerts.
+- `docs/threat-model.md` and `SECURITY.md`: assets, attackers, mitigations, known gaps, and how to report a vulnerability.
 - `docs/agentmail-ingress.md`: AgentMail ingress.
 - `docs/observability/session-layer-rollout.md` and `docs/observability/session-resend-dashboard.md`: session layer rollout and monitoring.
 - `scripts/windows/README.md`: Windows supervisor and scheduled task setup.
