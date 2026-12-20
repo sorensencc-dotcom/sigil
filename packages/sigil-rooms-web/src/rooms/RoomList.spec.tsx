@@ -73,7 +73,8 @@ describe('RoomList pinning', () => {
       historyBefore: async () => ({ code: 'OK', items: [item], next_after_seq: '4', has_older: false }),
     });
     const build = await screen.findByRole('button', { name: 'build' });
-    await waitFor(() => expect(build.querySelector('.sender-avatar')).toHaveTextContent('CL'));
+    await waitFor(() => expect(build.querySelector('.sender-avatar')).toHaveAttribute('data-sender-kind', 'agent'));
+    expect(build.querySelector('.sender-avatar svg.agent-glyph')).not.toBeNull();
     expect(build).toHaveTextContent('Claude: shipped the fix');
     await waitFor(() => expect(build.querySelector('.working-dot')).not.toBeNull());
     expect(build.querySelector('time')).toHaveAttribute('dateTime', '2026-11-27T15:00:00Z');

@@ -1,20 +1,9 @@
 import { isAgentMember, type Member } from '../api/types';
 import { roomMemberName } from './resolveMentions';
 import type { LoginFor, NameFor, OwnerNameFor } from './useContacts';
+import { SenderAvatar } from './SenderAvatar';
 
 export type SenderKind = 'human' | 'agent' | 'unknown';
-
-export function senderMonogram(endpointId: string): string {
-  const id = endpointId.replace(/^ep[_-]/i, '').replace(/[^a-z0-9]/gi, '');
-  const letters = id.slice(0, 2).toUpperCase();
-  return letters.padEnd(2, letters[0] ?? '?');
-}
-
-export function senderAvatarColor(endpointId: string): number {
-  let hash = 0;
-  for (const character of endpointId) hash = (Math.imul(hash, 31) + character.charCodeAt(0)) >>> 0;
-  return hash % 6;
-}
 
 // Mirrors the relay's memberIsHuman: prefers explicit endpoint_kind/kind when present, otherwise a
 // member with a response mode is an agent. A sender outside the loaded roster claims nothing.
@@ -77,14 +66,7 @@ export function SenderChip({
   return (
     <span className="sender-chip" data-sender-kind={kind}>
       <span className="sender-line">
-        <span
-          className="sender-avatar"
-          data-sender-kind={kind}
-          data-color={senderAvatarColor(endpointId)}
-          aria-hidden="true"
-        >
-          {senderMonogram(endpointId)}
-        </span>
+        <SenderAvatar endpointId={endpointId} name={name} kind={kind} />
         <small className="sender">{name}</small>
         {kind !== 'unknown' ? <span className="kind-mark">{KIND_LABEL[kind]}</span> : null}
       </span>
