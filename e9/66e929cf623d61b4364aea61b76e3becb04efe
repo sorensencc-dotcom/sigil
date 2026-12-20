@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-20-check-a-merged-pull-request-holds-chris.md
+  s_74b8fdae49bf84::t_b2e37482a0e3e5 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e966e929cf623d61b4364aea61b76e3becb04efe",
+  "prompts": {},
+  "sessions": {
+    "s_74b8fdae49bf84": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_74b8fdae49bf84",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
