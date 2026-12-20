@@ -79,6 +79,24 @@ export function buildTranscript({ roomId, rows, endpoints, now = new Date() }) {
   };
 }
 
+/** Reads one room's full history and builds its transcript. Also used by `sigil backup drill`. */
+export async function exportRoomTranscript(repository, roomId, { now = new Date() } = {}) {
+  const rows = [];
+  let after = 0n;
+  for (;;) {
+    const page = await repository.listRoomMessages(roomId, after, PAGE);
+    rows.push(...page);
+    if (page.length < PAGE) break;
+    after = BigInt(page[page.length - 1].room_seq);
+  }
+  const endpoints = new Map();
+  for (const row of rows) {
+    const id = row.envelope.sender.endpoint_id;
+    if (!endpoints.has(id)) endpoints.set(id, await repository.lookupTrustedEndpoint(id));
+  }
+  return buildTranscript({ roomId, rows, endpoints, now });
+}
+
 /** `sigil room export`; `withRepository(fn)` supplies the database repository. */
 export async function runRoomExport(argv, { withRepository, now = () => new Date(), out = (line) => console.log(line) } = {}) {
   let values;
@@ -89,22 +107,7 @@ export async function runRoomExport(argv, { withRepository, now = () => new Date
   }
   if (!values.room) throw usageError(`${ROOM_EXPORT_USAGE} (missing --room)`);
   if (!values.out) throw usageError(`${ROOM_EXPORT_USAGE} (missing --out)`);
-  const transcript = await withRepository(async (repository) => {
-    const rows = [];
-    let after = 0n;
-    for (;;) {
-      const page = await repository.listRoomMessages(values.room, after, PAGE);
-      rows.push(...page);
-      if (page.length < PAGE) break;
-      after = BigInt(page[page.length - 1].room_seq);
-    }
-    const endpoints = new Map();
-    for (const row of rows) {
-      const id = row.envelope.sender.endpoint_id;
-      if (!endpoints.has(id)) endpoints.set(id, await repository.lookupTrustedEndpoint(id));
-    }
-    return buildTranscript({ roomId: values.room, rows, endpoints, now: now() });
-  });
+  const transcript = await withRepository((repository) => exportRoomTranscript(repository, values.room, { now: now() }));
   fs.writeFileSync(values.out, `${JSON.stringify(transcript, null, 2)}\n`);
   out(`exported ${transcript.count} entries and ${transcript.keys.length} keys from room ${values.room} to ${values.out}`);
   return transcript;
