@@ -75,8 +75,8 @@ Commands:
   init <name> [--owner <owner_id> | --federation-owner <federated_id>] [--registry path] [--domain domain]      Create a local identity and register it (domain defaults to "local"; --federation-owner allows an owner id whose domain differs from --domain)
   sign-contract --contract path --identity path [--output path]          Sign a TorqueQuery agent dispatch contract
   verify-contract --contract path --registry path                        Verify a signed TorqueQuery agent dispatch contract
-  agent run --identity path --relay-url url [--worker path] [--room-bridge claude|codex|copilot|router|floor-warden] [--room-sessions path] [--agent-command cmd] [--agent-cwd dir] [--router-model m] [--router-ollama-url u] [--router-timeout-ms n] [--router-context-messages n] [--router-sole-agent-fallback on|off] [--floor-warden-url-env N --floor-warden-key-env N [--floor-warden-key-header name] --floor-warden-reply-url url [--floor-warden-bot-id id] [--reply-timeout-ms n] [--floor-warden-post-timeout-ms n] [--floor-warden-retry-backoff-ms n,n,...]] [--stream-url url] [--poll-interval-ms n] [--safety-poll-ms n]
-                                                            Run the agent daemon; --room-bridge answers room.message deliveries via a local CLI (claude, codex, or copilot), or via a local Ollama router (--router-* flags: model, Ollama URL, timeout, context messages, sole-agent fallback on|off, default on), or forwards them to the Floor Warden webhook (--room-bridge floor-warden: webhook URL and key read from the named environment variables; a receive-only identity from sigil bot add is enough)
+  agent run --identity path --relay-url url [--worker path] [--room-bridge claude|codex|copilot|router|floor-warden|email] [--room-sessions path] [--agent-command cmd] [--agent-cwd dir] [--router-model m] [--router-ollama-url u] [--router-timeout-ms n] [--router-context-messages n] [--router-sole-agent-fallback on|off] [--floor-warden-url-env N --floor-warden-key-env N [--floor-warden-key-header name] --floor-warden-reply-url url [--floor-warden-bot-id id] [--reply-timeout-ms n] [--floor-warden-post-timeout-ms n] [--floor-warden-retry-backoff-ms n,n,...]] [--email-provider agentmail|resend --email-api-key-env N --email-from-env N --email-to-env N --email-reply-url url [--email-bot-id id] [--email-wake-on mention,assignee,router] [--reply-timeout-ms n] [--email-post-timeout-ms n]] [--stream-url url] [--poll-interval-ms n] [--safety-poll-ms n]
+                                                            Run the agent daemon; --room-bridge answers room.message deliveries via a local CLI (claude, codex, or copilot), or via a local Ollama router (--router-* flags: model, Ollama URL, timeout, context messages, sole-agent fallback on|off, default on), or forwards them to the Floor Warden webhook (--room-bridge floor-warden: webhook URL and key read from the named environment variables; a receive-only identity from sigil bot add is enough), or sends a wake email that carries ids only (--room-bridge email: API key, sender and recipient read from the named environment variables)
   agentmail provision --identity path --installation-id id [--registry path] [--audit-output path]
                                                             Explicitly provision non-mailbox ep_ingress; creates no grants or inbox mapping
   relay up [--registry path] [--port N] [--enable-mock-oidc] [--oidc-issuer-refresh-interval-ms N] [--domain domain] [--federation-mode sync|queue] [--federation-identity path] [--relay-request-freshness-ms N] [--room-system-identity path] [--browser-origin origin]... [--approval-origin origin]... [--rp-id host] [--room-human-identity path] [--public-origin origin] [--public-port N] [--enable-mock-oauth] [--room-key-wrap-key env_var] [--floor-warden-reply-token-env env_var [--floor-warden-reply-token-next-env env_var]] [--room-bot-key-wrap-key env_var] [--ingress-origin https_origin] [--ingress-port N] [--ingress-rate-per-minute N] [--ingress-allow-global-token] [--reconcile-kind endpoint_id=kind]... [--p2p [--p2p-identity path] [--p2p-listen multiaddr] [--p2p-no-mdns]] Run a local relay; --room-system-identity is a dedicated identity file (endpoint ep_relay_system, owner relay_system) that signs room.event envelopes, without it rooms emit no events and the router route answers 503 --browser-origin is an exact origin a browser may call from (repeatable; default none); --approval-origin is an exact origin whose page may complete a WebAuthn approval (repeatable, or SIGIL_APPROVAL_ORIGINS comma-separated; default the relay's own origin; a set list replaces that default, so list the relay's origin too if /approve should keep working);--rp-id is the WebAuthn rpId approvals are signed for (or SIGIL_RP_ID; default the relay's hostname);--room-human-identity is the human identity file the relay signs POST /v1/rooms/{id}/messages with (its key must match the registry key; without it the route answers 503); --public-origin requires --room-human-identity; --room-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps provisioned humans' signing keys (pass the same name to "human add"); --floor-warden-reply-token-env names the environment variable holding the Floor Warden reply token (at least 32 characters; the reply route POST /v1/rooms/{id}/replies exists only when this is set; --floor-warden-reply-token-next-env names a second variable accepted during rotation); --room-bot-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps room bots' signing keys; --ingress-origin enables the loopback reply ingress; --ingress-port overrides the relay port plus 5; --ingress-rate-per-minute defaults to 120; --ingress-allow-global-token enables the legacy global token on the ingress; --reconcile-kind sets one endpoint's Postgres kind to the registry file's kind after a REGISTRY_CONFLICT. If you front the relay with a proxy, do not log request URLs for /v1/stream: they carry single-use tickets (blocks; Ctrl+C to stop; set SIGIL_STREAM_SEQ_ENABLED=1 to stamp stream sequences)
@@ -1311,7 +1311,7 @@ async function cmdVerifyContract(argv) {
   console.log(JSON.stringify(valid ? { valid: true, key_id: contract.signature.key_id } : { valid: false, reason: 'SIGNATURE_INVALID' }));
   if (!valid) process.exitCode = 1;
 }
-const AGENT_RUN_USAGE = 'usage: sigil agent run --identity path --relay-url url [--worker path] [--room-bridge claude|codex|copilot|router|floor-warden] [--room-sessions path] [--agent-command cmd] [--agent-cwd dir] [--router-model m] [--router-ollama-url u] [--router-timeout-ms n] [--router-context-messages n] [--router-sole-agent-fallback on|off] [--floor-warden-url-env N --floor-warden-key-env N [--floor-warden-key-header name] --floor-warden-reply-url url [--floor-warden-bot-id id] [--reply-timeout-ms n] [--floor-warden-post-timeout-ms n] [--floor-warden-retry-backoff-ms n,n,...]] [--stream-url url] [--poll-interval-ms n] [--safety-poll-ms n]';
+const AGENT_RUN_USAGE = 'usage: sigil agent run --identity path --relay-url url [--worker path] [--room-bridge claude|codex|copilot|router|floor-warden|email] [--room-sessions path] [--agent-command cmd] [--agent-cwd dir] [--router-model m] [--router-ollama-url u] [--router-timeout-ms n] [--router-context-messages n] [--router-sole-agent-fallback on|off] [--floor-warden-url-env N --floor-warden-key-env N [--floor-warden-key-header name] --floor-warden-reply-url url [--floor-warden-bot-id id] [--reply-timeout-ms n] [--floor-warden-post-timeout-ms n] [--floor-warden-retry-backoff-ms n,n,...]] [--email-provider agentmail|resend --email-api-key-env N --email-from-env N --email-to-env N --email-reply-url url [--email-bot-id id] [--email-wake-on mention,assignee,router] [--reply-timeout-ms n] [--email-post-timeout-ms n]] [--stream-url url] [--poll-interval-ms n] [--safety-poll-ms n]';
 
 function positiveIntFlag(args, flag, fallback) {
   const raw = opt(args, [flag]);
@@ -1319,6 +1319,30 @@ function positiveIntFlag(args, flag, fallback) {
   if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new Error(`--${flag} must be a positive integer`);
   return Number(raw);
 }
+
+// The bot is sent this URL, so it must not carry a credential. A bot on another
+// machine cannot reach a loopback URL either.
+function assertReplyUrl(replyUrl, flag, { allowLoopback = true } = {}) {
+  let parsed = null;
+  try { parsed = new URL(replyUrl); } catch { /* reported below */ }
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed?.hostname);
+  if (!allowLoopback && (parsed?.protocol !== 'https:' || loopback)) throw new Error(`--${flag} must use https on a public host`);
+  if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || (parsed.protocol === 'http:' && !loopback)) throw new Error(`--${flag} must use https, or http on loopback`);
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error(`--${flag} must not contain a user name, password, query string or fragment`);
+}
+
+// `sigil bot add` writes bot_id into the receive-only identity; the flag is
+// the fallback for an identity file that lacks it.
+function resolveBotId(args, identity, flag, title) {
+  const identityBotId = typeof identity.bot_id === 'string' && identity.bot_id ? identity.bot_id : null;
+  const flagBotId = opt(args, [flag]) || null;
+  if (identityBotId && flagBotId && identityBotId !== flagBotId) throw new Error(`--${flag} does not match the bot_id in the identity file`);
+  const botId = identityBotId ?? flagBotId;
+  if (!botId) throw new Error(`${title} bot id missing: the identity file has no bot_id (re-create it with sigil bot add) and --${flag} was not given`);
+  return botId;
+}
+
+const roomSessionsPath = (args, identity) => opt(args, ['room-sessions']) ?? path.join('.sigil', `room-sessions-${identity.endpoint_id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
 
 // `--room-bridge floor-warden` (spec "CLI", "Secrets and token storage"). The
 // webhook URL and sender key come from environment variables named by flags,
@@ -1339,17 +1363,8 @@ async function buildFloorWardenRoomBridge({ args, identity, relayUrl }) {
   if (!parsedUrl || (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:')) throw new Error(`environment variable ${urlEnv} (named by --floor-warden-url-env) is not an http(s) URL`);
   const key = process.env[keyEnv];
   if (!key) throw new Error(`environment variable ${keyEnv} (named by --floor-warden-key-env) is not set`);
-  let parsedReply = null;
-  try { parsedReply = new URL(replyUrl); } catch { /* reported below */ }
-  const loopback = new Set(['127.0.0.1', 'localhost', '[::1]']);
-  if (!parsedReply || (parsedReply.protocol !== 'https:' && parsedReply.protocol !== 'http:') || (parsedReply.protocol === 'http:' && !loopback.has(parsedReply.hostname))) throw new Error('--floor-warden-reply-url must use https, or http on loopback');
-  // `sigil bot add` writes bot_id into the receive-only identity; the flag is
-  // the fallback for an identity file that lacks it.
-  const identityBotId = typeof identity.bot_id === 'string' && identity.bot_id ? identity.bot_id : null;
-  const flagBotId = opt(args, ['floor-warden-bot-id']) || null;
-  if (identityBotId && flagBotId && identityBotId !== flagBotId) throw new Error('--floor-warden-bot-id does not match the bot_id in the identity file');
-  const botId = identityBotId ?? flagBotId;
-  if (!botId) throw new Error('Floor Warden bot id missing: the identity file has no bot_id (re-create it with sigil bot add) and --floor-warden-bot-id was not given');
+  assertReplyUrl(replyUrl, 'floor-warden-reply-url');
+  const botId = resolveBotId(args, identity, 'floor-warden-bot-id', 'Floor Warden');
   const replyTimeoutMs = positiveIntFlag(args, 'reply-timeout-ms', 15 * 60_000);
   const postTimeoutMs = positiveIntFlag(args, 'floor-warden-post-timeout-ms', 10_000);
   const backoffRaw = opt(args, ['floor-warden-retry-backoff-ms']);
@@ -1362,7 +1377,7 @@ async function buildFloorWardenRoomBridge({ args, identity, relayUrl }) {
 
   const { createFloorWardenBridge } = await import('../bridges/v1/floor-warden-bridge.mjs');
   const { createSessionStore } = await import('../bridges/v1/session-store.mjs');
-  const sessionsPath = opt(args, ['room-sessions']) ?? path.join('.sigil', `room-sessions-${identity.endpoint_id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
+  const sessionsPath = roomSessionsPath(args, identity);
   const bridge = createFloorWardenBridge({
     identity,
     bot: { bot_id: botId },
@@ -1375,8 +1390,56 @@ async function buildFloorWardenRoomBridge({ args, identity, relayUrl }) {
     retryBackoffMs,
     logger,
   });
-  return { bridge, logger, botId, origin: parsedUrl.origin, sessionsPath };
+  return { bridge, logger, banner: `floor-warden (bot ${botId}, webhook ${parsedUrl.origin}, sessions in ${sessionsPath})` };
 }
+
+// `--room-bridge email`: the same bridge with a wake email in place of the
+// webhook. The API key and both addresses come from environment variables named
+// by flags. Errors name the flag or variable and never print a value.
+async function buildEmailRoomBridge({ args, identity, relayUrl }) {
+  const fromEnv = (flag, what) => {
+    const name = opt(args, [flag]);
+    if (!name) throw new Error(`--room-bridge email requires --${flag} <ENV_VAR> naming the environment variable that holds the ${what}`);
+    if (!process.env[name]) throw new Error(`environment variable ${name} (named by --${flag}) is not set`);
+    return process.env[name];
+  };
+  const { createEmailTransport, EMAIL_PROVIDERS, WAKE_KINDS } = await import('../bridges/v1/email-transport.mjs');
+  const provider = opt(args, ['email-provider']);
+  if (!EMAIL_PROVIDERS.includes(provider)) throw new Error(`--room-bridge email requires --email-provider ${EMAIL_PROVIDERS.join('|')}`);
+  const replyUrl = opt(args, ['email-reply-url']);
+  if (!replyUrl) throw new Error('--room-bridge email requires --email-reply-url <public relay URL>');
+  assertReplyUrl(replyUrl, 'email-reply-url', { allowLoopback: false });
+  const botId = resolveBotId(args, identity, 'email-bot-id', 'Email bridge');
+  const wakeOn = (opt(args, ['email-wake-on']) ?? WAKE_KINDS.join(',')).split(',').map((kind) => kind.trim());
+  const replyTimeoutMs = positiveIntFlag(args, 'reply-timeout-ms', 60 * 60_000);
+  const transport = createEmailTransport({
+    provider,
+    apiKey: fromEnv('email-api-key-env', 'email provider API key'),
+    from: fromEnv('email-from-env', 'sender address'),
+    to: fromEnv('email-to-env', 'recipient address'),
+    wakeOn,
+    postTimeoutMs: positiveIntFlag(args, 'email-post-timeout-ms', 10_000),
+  });
+
+  const { createRedactingLogger } = await import('./redacting-logger.mjs');
+  const { logger } = createRedactingLogger({ secrets: [...transport.secrets, identity.relay_token] });
+  const { createFloorWardenBridge } = await import('../bridges/v1/floor-warden-bridge.mjs');
+  const { createSessionStore } = await import('../bridges/v1/session-store.mjs');
+  const sessionsPath = roomSessionsPath(args, identity);
+  const bridge = createFloorWardenBridge({
+    identity,
+    bot: { bot_id: botId },
+    relay: new RelayClient({ baseUrl: relayUrl, token: identity.relay_token }),
+    sessions: createSessionStore(sessionsPath),
+    transport,
+    replyUrl,
+    replyTimeoutMs,
+    logger,
+  });
+  return { bridge, logger, banner: `email (bot ${botId}, provider ${provider}, wakes on ${wakeOn.join(',')}, reply deadline ${replyTimeoutMs} ms, sessions in ${sessionsPath})` };
+}
+
+const WATCHED_BRIDGES = { 'floor-warden': buildFloorWardenRoomBridge, email: buildEmailRoomBridge };
 
 // The relay serves its stream on the next port at /v1/stream (as `send --wait-for-receipt` assumes).
 function defaultStreamUrl(relayUrl) {
@@ -1388,7 +1451,7 @@ function defaultStreamUrl(relayUrl) {
   return url.toString();
 }
 
-export const AGENT_RUN_OPTIONS = { identity: { type: 'string' }, 'relay-url': { type: 'string' }, 'stream-url': { type: 'string' }, worker: { type: 'string' }, config: { type: 'string' }, 'room-bridge': { type: 'string' }, 'room-sessions': { type: 'string' }, 'agent-command': { type: 'string' }, 'agent-cwd': { type: 'string' }, 'router-model': { type: 'string' }, 'router-ollama-url': { type: 'string' }, 'router-timeout-ms': { type: 'string' }, 'router-context-messages': { type: 'string' }, 'router-sole-agent-fallback': { type: 'string' }, 'floor-warden-url-env': { type: 'string' }, 'floor-warden-key-env': { type: 'string' }, 'floor-warden-key-header': { type: 'string' }, 'floor-warden-reply-url': { type: 'string' }, 'floor-warden-bot-id': { type: 'string' }, 'reply-timeout-ms': { type: 'string' }, 'floor-warden-post-timeout-ms': { type: 'string' }, 'floor-warden-retry-backoff-ms': { type: 'string' }, 'poll-interval-ms': { type: 'string' }, 'safety-poll-ms': { type: 'string' } };
+export const AGENT_RUN_OPTIONS = { identity: { type: 'string' }, 'relay-url': { type: 'string' }, 'stream-url': { type: 'string' }, worker: { type: 'string' }, config: { type: 'string' }, 'room-bridge': { type: 'string' }, 'room-sessions': { type: 'string' }, 'agent-command': { type: 'string' }, 'agent-cwd': { type: 'string' }, 'router-model': { type: 'string' }, 'router-ollama-url': { type: 'string' }, 'router-timeout-ms': { type: 'string' }, 'router-context-messages': { type: 'string' }, 'router-sole-agent-fallback': { type: 'string' }, 'floor-warden-url-env': { type: 'string' }, 'floor-warden-key-env': { type: 'string' }, 'floor-warden-key-header': { type: 'string' }, 'floor-warden-reply-url': { type: 'string' }, 'floor-warden-bot-id': { type: 'string' }, 'reply-timeout-ms': { type: 'string' }, 'floor-warden-post-timeout-ms': { type: 'string' }, 'floor-warden-retry-backoff-ms': { type: 'string' }, 'email-provider': { type: 'string' }, 'email-api-key-env': { type: 'string' }, 'email-from-env': { type: 'string' }, 'email-to-env': { type: 'string' }, 'email-reply-url': { type: 'string' }, 'email-bot-id': { type: 'string' }, 'email-wake-on': { type: 'string' }, 'email-post-timeout-ms': { type: 'string' }, 'poll-interval-ms': { type: 'string' }, 'safety-poll-ms': { type: 'string' } };
 
 async function cmdAgentRun(argv) {
   const args = parseArgs({ args: argv, options: AGENT_RUN_OPTIONS });
@@ -1402,15 +1465,15 @@ async function cmdAgentRun(argv) {
   let onStop = null;
   let daemonLogger = console;
   if (bridgeKind) {
-    if (!isCliKind(bridgeKind) && bridgeKind !== 'router' && bridgeKind !== 'floor-warden') throw new Error(`--room-bridge must be ${CLI_KINDS.join(', ')}, router, or floor-warden`);
+    if (!isCliKind(bridgeKind) && bridgeKind !== 'router' && !Object.hasOwn(WATCHED_BRIDGES, bridgeKind)) throw new Error(`--room-bridge must be ${CLI_KINDS.join(', ')}, router, floor-warden, or email`);
     if (isCliKind(bridgeKind) && identity.receive_only === true) throw new Error(`--room-bridge ${bridgeKind} signs its replies and needs an identity with a private key; this identity is receive-only (made by sigil bot add)`);
-    if (bridgeKind === 'floor-warden') {
-      const floorWarden = await buildFloorWardenRoomBridge({ args, identity, relayUrl: resolved.relayUrl });
-      onRoomMessage = floorWarden.bridge.handle;
-      onStart = () => floorWarden.bridge.recover();
-      onStop = () => floorWarden.bridge.close();
-      daemonLogger = floorWarden.logger;
-      console.log(`Room bridge: floor-warden (bot ${floorWarden.botId}, webhook ${floorWarden.origin}, sessions in ${floorWarden.sessionsPath})`);
+    if (Object.hasOwn(WATCHED_BRIDGES, bridgeKind)) {
+      const { bridge, logger, banner } = await WATCHED_BRIDGES[bridgeKind]({ args, identity, relayUrl: resolved.relayUrl });
+      onRoomMessage = bridge.handle;
+      onStart = () => bridge.recover();
+      onStop = () => bridge.close();
+      daemonLogger = logger;
+      console.log(`Room bridge: ${banner}`);
     } else if (bridgeKind === 'router') {
       const { createRoomRouter, createOllamaClient } = await import('../bridges/v1/room-router.mjs');
       const model = opt(args, ['router-model']) ?? 'qwen2.5:7b';
@@ -1434,7 +1497,7 @@ async function cmdAgentRun(argv) {
     const { createSessionStore } = await import('../bridges/v1/session-store.mjs');
     const cliOptions = { command: opt(args, ['agent-command']) ?? bridgeKind, cwd: opt(args, ['agent-cwd']) ?? process.cwd() };
     const cli = createCli(bridgeKind, cliOptions);
-    const sessionsPath = opt(args, ['room-sessions']) ?? path.join('.sigil', `room-sessions-${identity.endpoint_id.replace(/[^A-Za-z0-9_-]/g, '_')}.json`);
+    const sessionsPath = roomSessionsPath(args, identity);
     const bridge = createRoomBridge({
       identity,
       relay: new RelayClient({ baseUrl: resolved.relayUrl, token: identity.relay_token }),

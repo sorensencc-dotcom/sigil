@@ -202,12 +202,13 @@ test('actual agent run guards every receive-only registry CLI while preserving r
     delete identity.private_key_pem;
     fs.writeFileSync(identityPath, JSON.stringify(identity));
     const cliPath = fileURLToPath(new URL('../../cli/sigil.mjs', import.meta.url));
-    for (const kind of [...CLI_KINDS, 'router', 'floor-warden']) {
+    for (const kind of [...CLI_KINDS, 'router', 'floor-warden', 'email']) {
       const result = spawnSync(process.execPath, [cliPath, 'agent', 'run', '--identity', identityPath, '--config', path.join(directory, 'config.json'), '--relay-url', 'http://127.0.0.1:1', '--room-bridge', kind, '--router-timeout-ms', '0'], { cwd: directory, env: agentEnv(), encoding: 'utf8', timeout: 10000, windowsHide: true });
       assert.equal(result.error, undefined);
       assert.equal(result.status, 1);
       assert.equal(result.stdout, '');
       if (kind === 'floor-warden') assert.match(result.stderr, /--room-bridge floor-warden requires --floor-warden-url-env/);
+      else if (kind === 'email') assert.match(result.stderr, /--room-bridge email requires --email-provider agentmail\|resend/);
       else if (kind === 'router') assert.match(result.stderr, /--router-timeout-ms must be a positive integer/);
       else assert.ok(result.stderr.includes(`--room-bridge ${kind} signs its replies and needs an identity with a private key; this identity is receive-only`), result.stderr);
     }

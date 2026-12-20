@@ -4,8 +4,10 @@
 // provisions the fixture bot (ep_test_bot, bot_test), whose receive-only
 // identity drives a real agent daemon running the Floor Warden bridge. The fake
 // Floor Warden is a node:http server on 127.0.0.1 with a random path and key;
-// it receives the payload and calls the relay's reply route. No real network
-// service runs. Skipped without SIGIL_TEST_DATABASE_URL.
+// it receives the payload and calls the relay's reply route. A second bot
+// (ep_test_torque, torque_test) runs the same bridge with the email transport
+// and a fake email API. No real network service runs and no email is sent.
+// Skipped without SIGIL_TEST_DATABASE_URL.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -24,6 +26,7 @@ import { createIdentity, identityKeys, loadIdentity, saveIdentity } from '../../
 import { createAgentDaemon } from '../../cli/agent-daemon.mjs';
 import { createRedactingLogger, floorWardenSecrets } from '../../cli/redacting-logger.mjs';
 import { createFloorWardenBridge } from '../../bridges/v1/floor-warden-bridge.mjs';
+import { createEmailTransport } from '../../bridges/v1/email-transport.mjs';
 import { createSessionStore } from '../../bridges/v1/session-store.mjs';
 import { RelayClient } from '../../connectors/v1/relay-client.mjs';
 import { LocalOutbox } from '../../connectors/v1/local-outbox.mjs';
@@ -35,6 +38,9 @@ const random = () => crypto.randomBytes(18).toString('base64url');
 
 const BOT_EP = 'ep_test_bot';
 const BOT_ID = 'bot_test';
+const MAIL_EP = 'ep_test_torque@local';
+const MAIL_ID = 'torque_test';
+const MAIL = { apiKey: random(), from: 'sigil@sender.example.test', to: 'torque@recipient.example.test' };
 const OWNER = 'usr_web@local';
 const AGENT_EP = 'ep_agent@local';
 const REPLY_TOKEN = crypto.randomBytes(32).toString('hex');
@@ -123,6 +129,44 @@ function startFakeFloorWarden() {
   };
 }
 
+// ---- fake email API and mailbox owner ----------------------------------------------
+// The mailbox owner treats an email as a notice: it reads the ids, checks them
+// against the relay with the bot's own relay token, and answers from what the
+// relay returns.
+
+function startFakeMail() {
+  const sent = [];
+  const plans = new Map();
+  const mailsFor = (roomId, type) => sent.filter((m) => m.roomId === roomId && m.json.type === type);
+  return {
+    sent,
+    plan(roomId, statuses) { plans.set(roomId, [...statuses]); },
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body);
+      const json = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(body.text)[1]);
+      const plan = plans.get(json.room.id) ?? [];
+      const status = plan.length ? plan.shift() : 200;
+      sent.push({ roomId: json.room.id, raw: JSON.stringify([url, init]), key: init.headers['idempotency-key'], messageId: body.headers['Message-ID'], body: init.body, json, status });
+      return new Response('{}', { status });
+    },
+    next: (roomId, { type = 'room.message', count = 1 } = {}) => waitFor(() => mailsFor(roomId, type)[count - 1], `${type} email #${count} for ${roomId}`),
+    async verify({ json }) {
+      const query = `endpoint_id=${encodeURIComponent(json.target_bot.endpoint_id)}&status=running`;
+      const running = await api('GET', `/v1/rooms/${json.room.id}/invocations?${query}`, { token: world.mailBot.identity.relay_token });
+      if (running.status !== 200) return false;
+      return running.body.items.some((row) => row.invocation_id === json.invocation.id && row.trigger_message_id === json.trigger.message_id);
+    },
+    async reply({ json }, text) {
+      const res = await fetch(json.reply.url, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${REPLY_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ room_id: json.room.id, target_bot_id: json.target_bot.bot_id, sender: json.target_bot.endpoint_id, in_reply_to: json.reply.in_reply_to, text, idempotency_key: json.reply.idempotency_key }),
+      });
+      return { status: res.status, body: await res.json() };
+    },
+  };
+}
+
 // ---- relay -----------------------------------------------------------------------
 
 function startRelay(cwd, args, env) {
@@ -150,19 +194,20 @@ function startRelay(cwd, args, env) {
 // second bridge with a short reply deadline (the timeout scenario); every other
 // room goes to a bridge whose deadline no scenario reaches. Both are real
 // bridges with their own session store, recovered on start and closed on stop.
-function startBotDaemon({ identityPath, relayUrl, webhookUrl, webhookKey, dir }) {
+// `outbound` is the bridge's webhook or transport, and `secretsFor` returns the
+// secrets `sigil agent run` hands its logger for it.
+function startBotDaemon({ identityPath, relayUrl, outbound, secretsFor, dir, name = 'sessions' }) {
   const identity = loadIdentity(identityPath);
-  // The same secrets `sigil agent run --room-bridge floor-warden` hands its logger.
-  const secrets = floorWardenSecrets({ webhookUrl, key: webhookKey, relayToken: identity.relay_token });
+  const secrets = secretsFor(identity);
   const sink = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map((level) => [level, (line) => logs.push(`bot ${level} ${line}`)]));
   const { logger } = createRedactingLogger({ secrets, sink });
   const bridgeFor = (replyTimeoutMs, sessions) => createFloorWardenBridge({
     identity, bot: { bot_id: identity.bot_id }, relay: new RelayClient({ baseUrl: relayUrl, token: identity.relay_token }),
-    sessions: createSessionStore(path.join(dir, sessions)), webhook: { url: webhookUrl, key: webhookKey },
+    sessions: createSessionStore(path.join(dir, sessions)), ...outbound,
     replyUrl: relayUrl, replyTimeoutMs, pollIntervalMs: 100, logger,
   });
-  const slow = bridgeFor(10 * 60_000, 'sessions.json');
-  const fast = bridgeFor(FAST_REPLY_TIMEOUT_MS, 'sessions-fast.json');
+  const slow = bridgeFor(10 * 60_000, `${name}.json`);
+  const fast = bridgeFor(FAST_REPLY_TIMEOUT_MS, `${name}-fast.json`);
   const fastRooms = new Set();
   const daemon = createAgentDaemon({
     identity, relayUrl, logger, pollIntervalMs: 100,
@@ -191,9 +236,12 @@ test.before(async () => {
   // `sigil bot add` needs the operator provisioned; the relay's registry seed does the same insert.
   await world.pool.query(`INSERT INTO humans (human_id, status, created_at) VALUES ($1, 'active', NOW()) ON CONFLICT DO NOTHING`, [OWNER]);
   const botIdentityPath = path.join(dir, '.sigil', `${BOT_EP}.json`);
-  await sigil(dir, ['bot', 'add', '--bot-id', BOT_ID, '--endpoint', BOT_EP, '--name', 'Test Bot',
-    '--identity', path.join(dir, '.sigil', 'web.identity.json'), '--config', path.join(dir, 'none.json'), '--out', botIdentityPath,
-    '--registry', path.join(dir, '.sigil', 'registry.json'), '--database-url', connectionString, '--room-bot-key-wrap-key', 'SIGIL_E2E_BOT_WRAP_KEY']);
+  const mailIdentityPath = path.join(dir, '.sigil', 'torque.json');
+  for (const [botId, endpoint, name, out] of [[BOT_ID, BOT_EP, 'Test Bot', botIdentityPath], [MAIL_ID, MAIL_EP, 'Torque', mailIdentityPath]]) {
+    await sigil(dir, ['bot', 'add', '--bot-id', botId, '--endpoint', endpoint, '--name', name,
+      '--identity', path.join(dir, '.sigil', 'web.identity.json'), '--config', path.join(dir, 'none.json'), '--out', out,
+      '--registry', path.join(dir, '.sigil', 'registry.json'), '--database-url', connectionString, '--room-bot-key-wrap-key', 'SIGIL_E2E_BOT_WRAP_KEY']);
+  }
   const systemPath = path.join(dir, 'system.identity.json');
   saveIdentity(systemPath, createIdentity({ ownerId: 'relay_system', endpointId: 'ep_relay_system', kind: 'system' }));
 
@@ -210,12 +258,22 @@ test.before(async () => {
 
   world.web = loadIdentity(path.join(dir, '.sigil', 'web.identity.json'));
   world.agent = loadIdentity(path.join(dir, '.sigil', 'agent.identity.json'));
-  world.bot = startBotDaemon({ identityPath: botIdentityPath, relayUrl: world.relayUrl, webhookUrl, webhookKey: world.fake.key, dir });
+  world.bot = startBotDaemon({
+    identityPath: botIdentityPath, relayUrl: world.relayUrl, dir, outbound: { webhook: { url: webhookUrl, key: world.fake.key } },
+    secretsFor: (identity) => floorWardenSecrets({ webhookUrl, key: world.fake.key, relayToken: identity.relay_token }),
+  });
   world.botIdentity = world.bot.identity;
+  world.mail = startFakeMail();
+  const transport = createEmailTransport({ provider: 'agentmail', ...MAIL, fetchImpl: world.mail.fetchImpl });
+  world.mailBot = startBotDaemon({
+    identityPath: mailIdentityPath, relayUrl: world.relayUrl, dir, name: 'sessions-mail', outbound: { transport },
+    secretsFor: (identity) => [...transport.secrets, identity.relay_token],
+  });
 }, { timeout: 90_000 });
 
 test.after(async () => {
   world.bot?.daemon.stop();
+  world.mailBot?.daemon.stop();
   await killTree(world.relayChild);
   await world.fake?.close();
   await world.pool?.end();
@@ -231,12 +289,12 @@ async function api(method, urlPath, { token = world.web.relay_token, body } = {}
 }
 
 let rooms = 0;
-async function newRoom(label, { withAgent = false } = {}) {
+async function newRoom(label, { withAgent = false, bot = BOT_EP } = {}) {
   const created = await api('POST', '/v1/rooms', { body: { name: `${label}-${rooms += 1}-${random().slice(0, 6)}` } });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const roomId = created.body.room.conversation_id;
   // Response mode lives on the membership row, so the bot joins as mentions_only explicitly.
-  const members = withAgent ? [BOT_EP, AGENT_EP] : [BOT_EP];
+  const members = withAgent ? [bot, AGENT_EP] : [bot];
   for (const endpointId of members) {
     const added = await api('POST', `/v1/rooms/${roomId}/members`, { body: { endpoint_id: endpointId, response_mode: 'mentions_only' } });
     assert.equal(added.status, 201, JSON.stringify(added.body));
@@ -257,7 +315,7 @@ async function messages(roomId) {
   return res.body.items;
 }
 
-const botMessages = async (roomId) => (await messages(roomId)).filter((m) => m.envelope.message_type === 'room.message' && m.envelope.sender.endpoint_id === BOT_EP);
+const botMessages = async (roomId, endpointId = BOT_EP) => (await messages(roomId)).filter((m) => m.envelope.message_type === 'room.message' && m.envelope.sender.endpoint_id === endpointId);
 const events = async (roomId, kind) => (await messages(roomId)).filter((m) => m.envelope.message_type === 'room.event' && (!kind || m.envelope.body.kind === kind));
 
 async function invocations(roomId, endpointId = BOT_EP) {
@@ -494,6 +552,69 @@ test('cap: the agent and the bot hand work back and forth to the cap, one agent_
   assert.deepEqual((await invocations(roomId, AGENT_EP)).map((row) => row.trigger_message_id), [root.message_id], 'the agent ran once, for the human');
 });
 
+test('email wake: an ids-only email, verified against the relay, gets a bot-signed reply in the thread, and a duplicate email posts nothing more', { skip, timeout: 30_000 }, async () => {
+  const { roomId, name } = await newRoom('mail', { bot: MAIL_EP });
+  world.mail.plan(roomId, [503]);
+  const root = await say(roomId, 'CANARY-ROOT earlier talk');
+  const trigger = await say(roomId, 'CANARY-TRIGGER hello @Torque', { mentions: [MAIL_EP], thread_root_id: root.message_id });
+  const first = await world.mail.next(roomId);
+  const mail = await world.mail.next(roomId, { count: 2 });
+  const inv = await waitForInvocation(roomId, trigger.message_id, 'running', MAIL_EP);
+
+  assert.deepEqual([first.status, mail.status], [503, 200]);
+  assert.deepEqual([mail.key, mail.messageId, mail.body], [first.key, first.messageId, first.body], 'the retry is the same email');
+  assert.equal(mail.messageId, `<${inv.invocation_id}@sender.example.test>`);
+  assert.deepEqual(mail.json.room, { id: roomId, name });
+  assert.deepEqual(mail.json.target_bot, { bot_id: MAIL_ID, endpoint_id: MAIL_EP, display_name: 'Torque' });
+  assert.deepEqual(mail.json.reply, { url: `${world.relayUrl}/v1/rooms/${roomId}/replies`, in_reply_to: trigger.message_id, idempotency_key: `${trigger.message_id}:${MAIL_EP}`, text_max: 16000 });
+  for (const { raw } of world.mail.sent) for (const text of ['CANARY-', REPLY_TOKEN]) assert.ok(!raw.includes(text), 'room text or the reply token reached the email API');
+
+  assert.equal(await world.mail.verify(mail), true);
+  const forged = structuredClone(mail);
+  forged.json.invocation.id = `inv_${crypto.randomUUID()}`;
+  assert.equal(await world.mail.verify(forged), false, 'a forged invocation id matches nothing');
+
+  const reply = await world.mail.reply(mail, 'Hello from Torque');
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  const [row] = await botMessages(roomId, MAIL_EP);
+  assert.equal(row.message_id, reply.body.message_id);
+  assert.deepEqual([row.envelope.body.thread_root_id, row.envelope.body.text, row.envelope.body.mentions], [root.message_id, 'Hello from Torque', []]);
+  const { public_key_pem: publicKey } = world.mailBot.identity;
+  assert.equal(crypto.verify(null, Buffer.from(row.canonical_bytes, 'base64url'), crypto.createPublicKey(publicKey), Buffer.from(row.envelope.signature.value, 'base64url')), true, 'signed with the relay-held bot key');
+  await waitForInvocation(roomId, trigger.message_id, 'completed', MAIL_EP);
+
+  assert.equal(await world.mail.verify(mail), false, 'an answered invocation is no longer running');
+  const again = await world.mail.reply(first, 'changed text');
+  assert.deepEqual([again.status, again.body.duplicate, again.body.message_id], [202, true, reply.body.message_id]);
+  assert.equal((await botMessages(roomId, MAIL_EP)).length, 1);
+});
+
+test('email stop: Stop sends one ids-only halt email and the late reply is refused', { skip, timeout: 30_000 }, async () => {
+  const { roomId } = await newRoom('mail-stop', { bot: MAIL_EP });
+  const trigger = await say(roomId, 'long job @Torque', { mentions: [MAIL_EP] });
+  const mail = await world.mail.next(roomId);
+  assert.equal((await api('POST', `/v1/rooms/${roomId}/stop`, { body: {} })).status, 200);
+  const halt = await world.mail.next(roomId, { type: 'halt' });
+  assert.equal(halt.json.delivery_key, `halt:${mail.json.invocation.id}`);
+  assert.deepEqual(halt.json.trigger, { message_id: trigger.message_id });
+  assert.ok(!halt.raw.includes('long job'));
+  const late = await world.mail.reply(mail, 'too late');
+  assert.deepEqual([late.status, late.body.code], [403, 'ROOM_NOT_INVOKED']);
+  assert.equal((await botMessages(roomId, MAIL_EP)).length, 0);
+});
+
+test('email timeout and rejection: REPLY_TIMEOUT and EMAIL_REJECTED both show in the room', { skip, timeout: 30_000 }, async () => {
+  const { roomId } = await newRoom('mail-fail', { bot: MAIL_EP });
+  world.mailBot.fastRooms.add(roomId);
+  const silent = await say(roomId, 'are you there @Torque', { mentions: [MAIL_EP] });
+  assert.equal((await waitForInvocation(roomId, silent.message_id, 'failed', MAIL_EP)).reason, 'REPLY_TIMEOUT');
+  world.mail.plan(roomId, [403]);
+  const rejected = await say(roomId, 'again @Torque', { mentions: [MAIL_EP] });
+  assert.equal((await waitForInvocation(roomId, rejected.message_id, 'failed', MAIL_EP)).reason, 'EMAIL_REJECTED');
+  const failures = await waitFor(async () => { const rows = await events(roomId, 'invocation_failed'); return rows.length === 2 && rows; }, 'two invocation_failed events');
+  assert.deepEqual(failures.map((row) => row.envelope.body.reason), ['REPLY_TIMEOUT', 'EMAIL_REJECTED']);
+});
+
 test('disabled bot: after sigil bot disable, a reply answers 403 BOT_NOT_ON_ROSTER', { skip, timeout: 30_000 }, async () => {
   const { roomId } = await newRoom('disabled');
   const trigger = await say(roomId, 'last one @Test Bot', { mentions: [BOT_EP] });
@@ -512,6 +633,7 @@ test('secrets: the combined relay, bridge and fake logs hold no reply token, sen
   assert.match(text, /floor warden: forwarded inv_/, 'bridge output was captured');
   assert.match(text, /webhook .*unavailable for inv_/, 'bridge warnings were captured');
   assert.match(text, /fake floor warden: reply to /, 'fake output was captured');
+  assert.match(text, /email wake: forwarded inv_/, 'email bridge output was captured');
   const secrets = {
     'reply token': REPLY_TOKEN,
     'sender key': world.fake.key,
@@ -521,6 +643,10 @@ test('secrets: the combined relay, bridge and fake logs hold no reply token, sen
     'web relay token': world.web.relay_token,
     'agent relay token': world.agent.relay_token,
     'bot wrap key': BOT_WRAP_KEY,
+    'email API key': MAIL.apiKey,
+    'email sender': MAIL.from,
+    'email recipient': MAIL.to,
+    'email bot relay token': world.mailBot.identity.relay_token,
   };
   for (const [label, secret] of Object.entries(secrets)) assert.equal(text.includes(secret), false, `${label} leaked into the logs`);
 });

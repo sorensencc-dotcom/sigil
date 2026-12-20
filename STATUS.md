@@ -2,6 +2,15 @@
 
 Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent entries here; move the oldest to the archive when adding a new one.
 
+## Session update: 2026-12-19 Email wake bridge for Torque
+
+- **Goal:** Let a room mention or router pick reach Torque, which has no webhook and no local CLI, and get a signed answer in the thread.
+- **Completed:** `sigil agent run --room-bridge email` (AgentMail or Resend), as a second transport of `createFloorWardenBridge`. The webhook code moved to `floor-warden-webhook-transport.mjs`. `sigil service` accepts `room_bridge: "email"`. Spec and decisions: `docs/superpowers/specs/2026-12-19-sigil-rooms-email-wake-bridge-design.md`.
+- **Decisions:** The email carries ids and names only. The first render is stored and resent unchanged, because the providers refuse a reused idempotency key with a new body. No roster migration: nothing at run time would read a transport column.
+- **Tests:** Email transport 29/29, email CLI 15/15, end to end on a real relay and Postgres 12/12 (3 new). Live suites: 452 passed, 1 skipped. `oauth-login.e2e`, rerun alone with the rooms-web build: passed once and failed twice with `ECONNRESET`. The cause is in the test: the blocking `invite` CLI call can outlast the proxy's 5 second keep-alive, and the next request reuses the closed connection. `npm run pack:check` was stopped after its `prepack` test run hit four time limits; the dry-run pack without scripts and both audits pass. The full suite never finished green in one run: the PC was at 100% CPU, so CLI-spawning tests hit fixed 10 to 60 second limits. Those files passed in split runs, two of them only with their spawn timers stretched 10 times.
+- **Blockers:** Torque cannot read the relay from outside yet. The public ingress serves only the reply route, so the verify step has no read origin. No live email has been sent.
+- **Next action:** Review the draft PR once CI is green. Turn off connection reuse in the `oauth-login.e2e` client as a separate fix. Then Chris picks the email provider and the read origin, then provisions `ep_torque@rewritelabs.io`. The steps are in the PR.
+
 ## Session update: 2026-11-25 pwsh test skip, quiet test logs, and probe hardening (PRs #308, #309)
 
 - **Goal:** Stop the pre-push gate from failing on machines without `pwsh`, and cut `sigil.hop` noise from `npm test` output.
@@ -46,12 +55,3 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Rollback:** DB copy `sigil_pre219` (template) and `C:\Users\soren\.sigil-secrets\backup-219-db\sigil-pre219.dump`; file backups in `C:\Users\soren\.sigil-secrets\backup-219-20261119-132138\`. The scripts take `-v reverse=1` / `-Reverse`.
 - **Not verified:** A room message reaching chief (that would call the external Floor Warden webhook). The 16 old deliveries queued to antigravity (Oct 29 to Nov 11) still carry bare ids in their signed bodies.
 - **Next action:** Restart the 5 `mcp-stdio-server` connectors. Send one room message to chief. Commit the launcher change and the trail learnings. Close #219.
-
-## Session update: 2026-11-14 Sigil 0.2.3 release gate repair
-
-- **Goal:** Repair the release workflow failure before the 0.2.3 npm publish.
-- **Completed:** Changed the PostgreSQL service database and live-test URL to `sigil_test`; added an exact-name regression test for both workflow values. Set `npm test` and package `prepack` tests to one test file at a time, and updated the test command in `CLAUDE.md`.
-- **Tests:** The workflow regression failed against the prior `sigil` configuration and passed after the fix (1/1). Affected tests passed serially (39 passed, 1 skipped); the concurrency suite passed 6/6. `git diff --check` passed.
-- **CI:** All four required checks passed on PR head `5738701`. The review fixes still need CI on their new commit.
-- **Blockers:** The existing `v0.2.3` tag points to the failed workflow run; it must not be moved. No npm publish occurred.
-- **Next action:** Push the review fixes and verify their PR checks. Select a safe release trigger after the fix merges.
