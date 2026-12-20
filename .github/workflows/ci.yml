@@ -96,6 +96,10 @@ jobs:
         if: needs.changes.outputs.core == 'true'
         run: npm test
 
+      - name: Verify test suites were read-only
+        if: needs.changes.outputs.core == 'true'
+        run: git diff --exit-code -- .
+
       # sigil/integration/oauth-login.e2e.test.mjs serves the built web client; without dist/ it times out.
       - name: Build web client for the live gate
         if: needs.changes.outputs.core == 'true'
@@ -139,6 +143,10 @@ jobs:
         if: needs.changes.outputs.core == 'true'
         run: npm test
 
+      - name: Verify test suites were read-only
+        if: needs.changes.outputs.core == 'true'
+        run: git diff --exit-code -- .
+
   web:
     name: Web client
     needs: changes
@@ -173,6 +181,9 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Verify test suites were read-only
+        run: git diff --exit-code -- .
 
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
@@ -258,3 +269,25 @@ jobs:
         run: |
           export TLA2TOOLS="$HOME/.tla/tla2tools.jar"
           node verify/pre-push-gate/check.mjs
+
+  # Autonomous factory PRs are size-capped before merge review. This job also makes
+  # read-only test execution and every applicable CI gate mandatory.
+  autonomous-pr-policy:
+    name: Autonomous PR policy
+    if: always() && github.event_name == 'pull_request'
+    needs: [secret-scan, test-linux, test-windows, web, relay-jobs-verification, formal-verification]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Enforce autonomous PR size and CI gates
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_EVENT_PATH: ${{ github.event_path }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          AUTONOMOUS_PR_READ_ONLY_COMMANDS: npm run audit:jcs,npm test
+          AUTONOMOUS_PR_GATE_RESULTS: ${{ toJSON(needs) }}
+        run: node sigil/scripts/autonomous-pr-policy.mjs
