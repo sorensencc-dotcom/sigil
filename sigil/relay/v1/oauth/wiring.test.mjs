@@ -158,3 +158,36 @@ test('readBody rejects on overflow and returns small bodies', async () => {
   assert.equal(await readBody(Readable.from(['abc']), 10), 'abc');
   await assert.rejects(readBody(Readable.from(['x'.repeat(20)]), 10), (e) => e.code === 'REQUEST_TOO_LARGE');
 });
+
+test('buildOAuthProviders: Google alone, GitHub alone, or both, in sign-in page order (Google first)', async () => {
+  const { buildOAuthProviders } = await import('./wiring.mjs');
+  const google = { GOOGLE_OAUTH_CLIENT_ID: 'g', GOOGLE_OAUTH_CLIENT_SECRET: 'gs' };
+  const github = { GITHUB_OAUTH_CLIENT_ID: 'i', GITHUB_OAUTH_CLIENT_SECRET: 's' };
+  assert.deepEqual(Object.keys(buildOAuthProviders({ env: google })), ['google']);
+  assert.deepEqual(Object.keys(buildOAuthProviders({ env: github })), ['github']);
+  const both = buildOAuthProviders({ env: { ...github, ...google } });
+  assert.deepEqual(Object.keys(both), ['google', 'github']);
+  assert.equal(both.google.issuer, 'https://accounts.google.com');
+  assert.equal(both.google.label, 'Google');
+  assert.equal(both.github.label, 'GitHub');
+});
+
+test('buildOAuthProviders: no provider, or half of one, stops startup naming the variables', async () => {
+  const { buildOAuthProviders } = await import('./wiring.mjs');
+  assert.throws(() => buildOAuthProviders({ env: {} }), /at least one sign-in provider.*GOOGLE_OAUTH_CLIENT_ID.*GITHUB_OAUTH_CLIENT_ID/);
+  assert.throws(() => buildOAuthProviders({ env: { GOOGLE_OAUTH_CLIENT_ID: 'g' } }), /GOOGLE_OAUTH_CLIENT_SECRET is required/);
+  assert.throws(() => buildOAuthProviders({ env: { GOOGLE_OAUTH_CLIENT_SECRET: 'gs', GITHUB_OAUTH_CLIENT_ID: 'i', GITHUB_OAUTH_CLIENT_SECRET: 's' } }), /GOOGLE_OAUTH_CLIENT_ID is required/);
+});
+
+test('buildOAuthProviders: mock OAuth offers only the mock GitHub, never a configured Google', async () => {
+  const { buildOAuthProviders } = await import('./wiring.mjs');
+  const providers = buildOAuthProviders({ enableMockOAuth: true, env: { SIGIL_MOCK_OAUTH_BASE_URL: 'http://127.0.0.1:9', GOOGLE_OAUTH_CLIENT_ID: 'g', GOOGLE_OAUTH_CLIENT_SECRET: 'gs' } });
+  assert.deepEqual(Object.keys(providers), ['github']);
+  assert.equal(providers.github.issuer, MOCK_OAUTH_ISSUER);
+});
+
+test('validateOAuthConfig refuses Google when its issuer is in the OIDC allowlist', async () => {
+  const { buildOAuthProviders } = await import('./wiring.mjs');
+  const providers = Object.values(buildOAuthProviders({ env: { GOOGLE_OAUTH_CLIENT_ID: 'g', GOOGLE_OAUTH_CLIENT_SECRET: 'gs' } }));
+  assert.throws(() => validateOAuthConfig({ ...GOOD, providers, oidcIssuerAllowlist: new Set(['https://accounts.google.com']) }), /accounts\.google\.com.*allowlist/);
+});

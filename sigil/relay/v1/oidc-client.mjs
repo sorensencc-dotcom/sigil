@@ -109,7 +109,14 @@ function jwkToKeyObject(jwk) {
   return crypto.createPublicKey({ key: jwk, format: 'jwk' });
 }
 
-export async function verifyRealIdToken(token, { issuer, clientId, jwksCache, jwksUri, now = () => new Date() } = {}) {
+// `expectedNonce`, when given, must equal the token's `nonce` claim (OpenID
+// Connect Core 3.1.3.7 step 11); the sign-in flow store minted it. Leave it
+// unset for a caller that sent no nonce (POST /v1/auth/login).
+// `issuerAliases` maps an exact raw `iss` value to its canonical issuer, for an
+// IdP that signs a bare host (Google signs `accounts.google.com` as well as
+// `https://accounts.google.com`). `iss` is inside the signed payload, so the
+// alias is applied only after the signature checks out.
+export async function verifyRealIdToken(token, { issuer, clientId, jwksCache, jwksUri, now = () => new Date(), expectedNonce, issuerAliases = {} } = {}) {
   if (typeof token !== 'string') throw invalidToken('ID token must be a string');
   const segments = token.split('.');
   if (segments.length !== 3) throw invalidToken('Malformed compact JWS');
@@ -154,8 +161,9 @@ export async function verifyRealIdToken(token, { issuer, clientId, jwksCache, jw
   // (trailing slash, non-default port, host case). Normalize it before
   // comparing so that harmless variance doesn't fail a legitimate token.
   let normalizedTokenIssuer;
+  const rawIssuer = typeof payload.iss === 'string' && Object.prototype.hasOwnProperty.call(issuerAliases, payload.iss) ? issuerAliases[payload.iss] : payload.iss;
   try {
-    normalizedTokenIssuer = normalizeIssuer(payload.iss);
+    normalizedTokenIssuer = normalizeIssuer(rawIssuer);
   } catch {
     throw invalidToken('Unexpected issuer');
   }
@@ -167,11 +175,18 @@ export async function verifyRealIdToken(token, { issuer, clientId, jwksCache, jw
   // in aud -- Google notably does this. Only enforced when present.
   if ('azp' in payload && payload.azp !== clientId) throw invalidToken('azp does not match the expected client_id');
 
+  if (expectedNonce !== undefined) {
+    if (typeof expectedNonce !== 'string' || !expectedNonce || typeof payload.nonce !== 'string') throw invalidToken('nonce does not match');
+    const a = Buffer.from(payload.nonce); const b = Buffer.from(expectedNonce);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw invalidToken('nonce does not match');
+  }
+
   const nowSeconds = Math.floor((typeof now === 'function' ? now() : now).getTime() / 1000);
   if (nowSeconds > Number(payload.exp) + CLOCK_SKEW_SECONDS) throw invalidToken('ID token has expired');
   if (nowSeconds < Number(payload.iat) - CLOCK_SKEW_SECONDS) throw invalidToken('ID token is not yet valid');
 
-  return { issuer: normalizedTokenIssuer, subject: payload.sub, email: payload.email, jti: payload.jti, exp: Number(payload.exp) };
+  if (typeof payload.sub !== 'string' || !payload.sub) throw invalidToken('sub must be a non-empty string');
+  return { issuer: normalizedTokenIssuer, subject: payload.sub, email: payload.email, jti: payload.jti, exp: Number(payload.exp), name: typeof payload.name === 'string' && payload.name ? payload.name : undefined };
 }
 
 // Cache keyed by (normalized) issuer -- mirrors createJwksCache's shape and

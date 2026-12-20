@@ -125,6 +125,8 @@ The top-level `secrets` block lists where values come from. `relay.secrets` name
 }
 ```
 
+Google sign-in for rooms is off until its two variables are set. Put `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` in a file listed in `env_files` (for example `google-oauth.env`), and add both names to `required` once the relay must not start without them. GitHub works the same way with its pair; the relay needs at least one provider.
+
 All ports defined across `relay`, `relay.stream_port`, `relay.ingress_port`, `relay.public_port`, `rooms_web.port`, and `connectors[].port` must be unique within a service config. `sigil doctor` enforces port disjointness.
 
 ### Standalone MCP connector service

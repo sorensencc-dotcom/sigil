@@ -4,13 +4,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvitePage } from './InvitePage';
 import { LoginPage } from './LoginPage';
 
-describe('InvitePage', () => {
-  afterEach(() => window.history.replaceState(null, '', '/'));
+function stubProviders(body: unknown, status = 200) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/v1/auth/providers' ? new Response(JSON.stringify(body), { status }) : new Response('{}', { status: 404 }))));
+}
 
-  it('posts the token as a form field, keeps it out of the URL, and clears the fragment', () => {
+describe('InvitePage', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('posts the token as a form field, keeps it out of the URL, and clears the fragment', async () => {
+    stubProviders({ providers: [{ name: 'github', label: 'GitHub' }] });
     window.history.replaceState(null, '', '/invite#tok_secret');
     const replace = vi.spyOn(window.history, 'replaceState');
     const { container } = render(<InvitePage />);
+    await screen.findByRole('button', { name: 'Continue with GitHub' });
     const form = container.querySelector('form')!;
     expect(form.getAttribute('method')?.toLowerCase()).toBe('post');
     expect(form.getAttribute('action')).toBe('/v1/auth/oauth/github/start');
@@ -22,13 +31,28 @@ describe('InvitePage', () => {
     expect(localStorage.length + sessionStorage.length).toBe(0);
     replace.mockRestore();
   });
+
+  it('carries the invite token in every provider form', async () => {
+    stubProviders({ providers: [{ name: 'google', label: 'Google' }, { name: 'github', label: 'GitHub' }] });
+    window.history.replaceState(null, '', '/invite#tok_two');
+    const { container } = render(<InvitePage />);
+    await screen.findByRole('button', { name: 'Continue with Google' });
+    const forms = [...container.querySelectorAll('form')];
+    expect(forms.map((f) => f.getAttribute('action'))).toEqual(['/v1/auth/oauth/google/start', '/v1/auth/oauth/github/start']);
+    for (const form of forms) expect((form.querySelector('input[name="invite"]') as HTMLInputElement).value).toBe('tok_two');
+  });
 });
 
 describe('LoginPage', () => {
-  afterEach(() => window.history.replaceState(null, '', '/'));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
 
-  it('posts to start with no invite field', () => {
+  it('posts to start with no invite field', async () => {
+    stubProviders({ providers: [{ name: 'github', label: 'GitHub' }] });
     const { container } = render(<LoginPage />);
+    await screen.findByRole('button', { name: 'Continue with GitHub' });
     const form = container.querySelector('form')!;
     expect(form.getAttribute('method')?.toLowerCase()).toBe('post');
     expect(form.getAttribute('action')).toBe('/v1/auth/oauth/github/start');
@@ -48,9 +72,33 @@ describe('LoginPage', () => {
       unmount();
     }
     expect(new Set(seen.values()).size).toBe(4);
+    // provider_error names no single provider: several can be on.
+    expect(seen.get('provider_error')).not.toMatch(/GitHub|Google/);
     window.history.replaceState(null, '', '/login?error=bogus');
     const { container } = render(<LoginPage />);
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+});
+
+describe('LoginPage providers', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('shows one button per provider the relay lists, in its order', async () => {
+    stubProviders({ providers: [{ name: 'google', label: 'Google' }, { name: 'github', label: 'GitHub' }] });
+    const { container } = render(<LoginPage />);
+    await screen.findByRole('button', { name: 'Continue with Google' });
+    expect(screen.getAllByRole('button', { name: /^Continue with / }).map((b) => b.textContent)).toEqual(['Continue with Google', 'Continue with GitHub']);
+    expect([...container.querySelectorAll('form')].map((f) => f.getAttribute('action'))).toEqual(['/v1/auth/oauth/google/start', '/v1/auth/oauth/github/start']);
+  });
+
+  it('falls back to GitHub when the relay does not list providers', async () => {
+    stubProviders({ code: 'NOT_FOUND' }, 404);
+    render(<LoginPage />);
+    expect(await screen.findByRole('button', { name: 'Continue with GitHub' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue with Google' })).toBeNull();
   });
 });
 

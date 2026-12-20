@@ -360,3 +360,37 @@ test('createDiscoveryCache caches per issuer independently', async () => {
   await cache.getJwksUri(otherIssuer, t0);
   assert.equal(fetchCount, 2);
 });
+
+// --- expectedNonce and issuerAliases (sign-in providers, #434) -----------
+
+const verifyOpts = (extra = {}) => ({ issuer: ISSUER, clientId: CLIENT_ID, jwksCache: makeCache([rsaJwk]), jwksUri: JWKS_URI, now: () => FIXED_NOW, ...extra });
+const rsaToken = (overrides) => signToken({ privateKey: rsaKeyPair.privateKey, alg: 'RS256', header: { kid: 'rsa-key-1' }, payload: basePayload(overrides) });
+
+test('verifyRealIdToken: a matching expectedNonce passes and name is returned', async () => {
+  const claims = await verifyRealIdToken(rsaToken({ nonce: 'n-123', name: 'Ada Lovelace' }), verifyOpts({ expectedNonce: 'n-123' }));
+  assert.equal(claims.subject, 'sub_1');
+  assert.equal(claims.name, 'Ada Lovelace');
+});
+
+test('verifyRealIdToken: a wrong or missing nonce is rejected when one is expected', async () => {
+  await assert.rejects(() => verifyRealIdToken(rsaToken({ nonce: 'other' }), verifyOpts({ expectedNonce: 'n-123' })), /nonce does not match/);
+  await assert.rejects(() => verifyRealIdToken(rsaToken({}), verifyOpts({ expectedNonce: 'n-123' })), /nonce does not match/);
+  await assert.rejects(() => verifyRealIdToken(rsaToken({ nonce: 'n-123' }), verifyOpts({ expectedNonce: '' })), /nonce does not match/);
+});
+
+test('verifyRealIdToken: with no expectedNonce the nonce claim is not checked (step-up login unchanged)', async () => {
+  const claims = await verifyRealIdToken(rsaToken({ nonce: 'anything' }), verifyOpts());
+  assert.equal(claims.subject, 'sub_1');
+});
+
+test('verifyRealIdToken: issuerAliases maps an exact bare-host iss to the canonical issuer', async () => {
+  const claims = await verifyRealIdToken(rsaToken({ iss: 'idp.example' }), verifyOpts({ issuerAliases: { 'idp.example': ISSUER } }));
+  assert.equal(claims.issuer, ISSUER);
+  await assert.rejects(() => verifyRealIdToken(rsaToken({ iss: 'idp.example' }), verifyOpts()), /Unexpected issuer/);
+  // An alias only maps to the canonical issuer the caller expects.
+  await assert.rejects(() => verifyRealIdToken(rsaToken({ iss: 'evil.example' }), verifyOpts({ issuerAliases: { 'idp.example': ISSUER } })), /Unexpected issuer/);
+});
+
+test('verifyRealIdToken: a non-string sub is rejected', async () => {
+  await assert.rejects(() => verifyRealIdToken(rsaToken({ sub: 12345 }), verifyOpts()), /sub must be a non-empty string/);
+});

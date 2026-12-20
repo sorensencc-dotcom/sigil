@@ -540,3 +540,67 @@ test('14. denial audits use the human id for a known human and flow:<flowId> oth
     }
   }
 });
+
+// Google sign-in (#434): a targeted invite can pin a verified email address,
+// since Google's subject is unknown until the person signs in.
+const GOOGLE = 'https://accounts.google.com';
+const googleIdentity = (sub, email, emailVerified = true) => ({ issuer: GOOGLE, subject: sub, email, emailVerified, displayName: 'Ada G' });
+
+test('15. a --self invite pinned to a Google email links the operator\'s Google sign-in to the same human, matching only a verified email without case', { skip }, async (t) => {
+  const { pool, repository, operator } = await setup(t);
+  const { inviteId, token } = await makeInviteFor(pool, operator, {
+    ttlMs: 10 * 60_000, name: 'ada@example.com',
+    target: { humanId: operator.human_id, endpointId: operator.endpoint_id, issuer: GOOGLE, email: 'ada@example.com' },
+  });
+  const before = await counts(pool);
+  // Another address, an unverified one, and the right address at another issuer are all denied and consume nothing.
+  for (const who of [googleIdentity('g-2', 'eve@example.com'), googleIdentity('g-3', 'ada@example.com', false), { ...googleIdentity('g-4', 'ada@example.com'), issuer: GITHUB }]) {
+    const denied = await login(repository, { identity: who, inviteToken: token });
+    assert.equal(denied.outcome, 'denied');
+  }
+  assert.deepEqual(await counts(pool), before);
+  assert.equal((await inviteRow(pool, inviteId)).consumed_at, null);
+
+  const ok = await login(repository, { identity: googleIdentity('g-1', 'Ada@Example.COM'), inviteToken: token });
+  assert.equal(ok.outcome, 'login');
+  assert.equal(ok.human_id, operator.human_id);
+  assert.equal(ok.endpoint_id, operator.endpoint_id);
+  assert.equal((await counts(pool)).humans, before.humans, 'no second human');
+  const idRow = await identityRow(pool, { issuer: GOOGLE, subject: 'g-1' });
+  assert.equal(idRow.human_id, operator.human_id);
+  assert.equal(idRow.verified_via, 'oauth');
+  assert.equal((await inviteRow(pool, inviteId)).consumed_by_human_id, operator.human_id);
+  // The identity is keyed on sub: a later login needs no invite and no email match.
+  const again = await login(repository, { identity: googleIdentity('g-1', 'renamed@example.com') });
+  assert.equal(again.outcome, 'login');
+  assert.equal(again.human_id, operator.human_id);
+});
+
+test('16. an open invite redeemed with Google provisions a human whose name attribute is sourced google', { skip }, async (t) => {
+  const { pool, repository, operator } = await setup(t);
+  const { token } = await makeInviteFor(pool, operator, { name: 'Pat' });
+  const result = await completeLogin({ repository, identity: googleIdentity('g-9', 'pat@example.com'), inviteToken: token, flowId: 'flow_g', sessionId: freshSessionId(), wrapKey, authenticationMethod: 'oauth_google', provider: 'google', now: NOW });
+  assert.equal(result.outcome, 'login');
+  const sources = (await pool.query(`SELECT source FROM human_attributes WHERE human_id = $1 AND kind = 'name' ORDER BY source`, [result.human_id])).rows;
+  assert.deepEqual(sources.map((r) => r.source), ['google', 'operator']);
+  const session = (await pool.query('SELECT * FROM human_sessions WHERE human_id = $1', [result.human_id])).rows[0];
+  assert.equal(session.authentication_method, 'oauth_google');
+  assert.equal(session.identity_issuer, GOOGLE);
+});
+
+test('17. migration 049: a targeted invite pins exactly one of a subject and an email', { skip }, async (t) => {
+  const { pool, operator } = await setup(t);
+  const insert = (subject, email) => pool.query(
+    `INSERT INTO room_invites (invite_id, token_hash, name, created_by_human_id, target_human_id, target_endpoint_id, target_issuer, target_subject, target_email, created_at, expires_at)
+     VALUES ($1, $2, 'x', $3, $3, $4, $5, $6, $7, $8, $9)`,
+    [`inv_${crypto.randomBytes(6).toString('hex')}`, crypto.randomBytes(32).toString('hex'), operator.human_id, operator.endpoint_id, GOOGLE, subject, email, NOW, new Date(NOW.getTime() + DAY)]);
+  await assert.rejects(insert('s', 'a@example.com'), /room_invites_target_all_or_none_check/);
+  await assert.rejects(insert(null, null), /room_invites_target_all_or_none_check/);
+  await insert(null, 'a@example.com');
+  await insert('s', null);
+  await assert.rejects(pool.query(
+    `INSERT INTO room_invites (invite_id, token_hash, name, created_by_human_id, target_email, created_at, expires_at) VALUES ('inv_bad', $1, 'x', $2, 'a@example.com', $3, $4)`,
+    [crypto.randomBytes(32).toString('hex'), operator.human_id, NOW, new Date(NOW.getTime() + DAY)]), /room_invites_target_all_or_none_check/);
+  // createInvite refuses both or neither before reaching the database.
+  await assert.rejects(makeInviteFor(pool, operator, { target: { humanId: operator.human_id, endpointId: operator.endpoint_id, issuer: GOOGLE, subject: 's', email: 'a@example.com' } }), { code: 'INVALID_TARGET' });
+});

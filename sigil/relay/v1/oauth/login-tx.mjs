@@ -54,7 +54,22 @@ async function lockActiveHumanEndpoint(client, humanId, endpointId) {
   return h.rows[0]?.status === 'active' && e.rows[0]?.status === 'active' && e.rows[0]?.kind === 'human' && e.rows[0]?.owner_id === humanId;
 }
 
-const pinMatches = (invite, identity) => invite.target_issuer === identity.issuer && invite.target_subject === identity.subject;
+const PROVIDER_SOURCES = new Set(['github', 'google']);
+const providerSource = (provider, identity) => (PROVIDER_SOURCES.has(provider) ? provider : identity.issuer === GITHUB_ISSUER ? 'github' : 'provider');
+
+// A pin names the identity that may redeem a targeted invite: an immutable
+// subject (GitHub's numeric id), or for Google an email address, which matches
+// only a verified email from the ID token, compared without case. Either way
+// the issuer must match too.
+export function pinMatches(invite, identity) {
+  if (invite.target_issuer !== identity.issuer) return false;
+  if (invite.target_subject) return invite.target_subject === identity.subject;
+  if (invite.target_email) {
+    return identity.emailVerified === true && typeof identity.email === 'string'
+      && identity.email.toLowerCase() === String(invite.target_email).toLowerCase();
+  }
+  return false;
+}
 
 // addHumanToRoomsTx re-checks the creator itself; its refusal means the invite
 // can no longer be honoured, which the callback reports as invite_expired.
@@ -81,7 +96,7 @@ async function admitToRooms(client, { invite, rooms, humanId, endpointId, reposi
   }
 }
 
-export async function completeLogin({ repository, identity, inviteToken = null, flowId, sessionId, wrapKey, authenticationMethod = 'oauth_github', now = new Date() }) {
+export async function completeLogin({ repository, identity, inviteToken = null, flowId, sessionId, wrapKey, authenticationMethod = 'oauth_github', provider = null, now = new Date() }) {
   const tokenHash = inviteToken ? hashInviteToken(inviteToken) : null;
   try {
     return await repository.withTransaction(async (client) => {
@@ -193,7 +208,9 @@ export async function completeLogin({ repository, identity, inviteToken = null, 
       humanId = invite.target_human_id; endpointId = invite.target_endpoint_id;
     } else {
       const attributes = [{ kind: 'name', value: invite.name, source: 'operator' }];
-      if (identity.displayName) attributes.push({ kind: 'name', value: identity.displayName, source: identity.issuer === GITHUB_ISSUER ? 'github' : 'provider' });
+      // The source is the provider's name (github, google); an issuer this
+      // relay does not name a provider for stays 'provider'.
+      if (identity.displayName) attributes.push({ kind: 'name', value: identity.displayName, source: providerSource(provider, identity) });
       const provisioned = await provisionHumanTx(client, { displayName: invite.name, attributes, wrapKey, now });
       humanId = provisioned.human_id; endpointId = provisioned.endpoint_id;
     }

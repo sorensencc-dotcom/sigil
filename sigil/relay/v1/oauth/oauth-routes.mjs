@@ -75,15 +75,16 @@ export function createOAuthRoutes({ repository, providers, flowStore, ticketStor
     if (inviteRow && !(await quota('invite', inviteRow.invite_id))) return json(response, 429, { code: 'RATE_LIMITED' });
     let identity;
     try {
-      const { accessToken } = await provider.exchangeCode({ code: parsedUrl.searchParams.get('code') ?? '', codeVerifier: flow.pkceVerifier, redirectUri: redirectUri(flow.provider) });
-      identity = await provider.resolveIdentity({ accessToken, expectedNonce: flow.nonce });
+      // GitHub returns an access token, Google an ID token; each provider reads its own.
+      const tokens = await provider.exchangeCode({ code: parsedUrl.searchParams.get('code') ?? '', codeVerifier: flow.pkceVerifier, redirectUri: redirectUri(flow.provider) });
+      identity = await provider.resolveIdentity({ ...tokens, expectedNonce: flow.nonce });
     } catch (error) {
       logger?.warn?.({ event: 'oauth.provider_failed', flow_id: flow.flow_id, code: error?.code });
       return loginError(response, 'provider_error', clearFlow);
     }
     if (!(await quota('oauth_provider_subject', `${identity.issuer}|${identity.subject}`))) return json(response, 429, { code: 'RATE_LIMITED' });
     const session = newCookieSecret();
-    const result = await completeLoginImpl({ repository, identity, inviteToken, flowId: flow.flow_id, sessionId: session.hash, wrapKey, authenticationMethod: `oauth_${flow.provider}`, now: now() });
+    const result = await completeLoginImpl({ repository, identity, inviteToken, flowId: flow.flow_id, sessionId: session.hash, wrapKey, authenticationMethod: `oauth_${flow.provider}`, provider: flow.provider, now: now() });
     if (result.outcome !== 'login') return loginError(response, result.outcome, clearFlow);
     // A queued join request (#272) refreshes the room's manager panels; best effort, after commit.
     for (const { room_id: roomId } of result.join_requests ?? []) {
@@ -101,6 +102,14 @@ export function createOAuthRoutes({ repository, providers, flowStore, ticketStor
 
   return {
     async handleOAuthPublicRoute({ request, response, parsedUrl }) {
+      // The sign-in page asks which providers are on. Names and labels only:
+      // nothing about client ids or whether anyone is linked.
+      if (parsedUrl.pathname === '/v1/auth/providers') {
+        if (request.method !== 'GET') return false;
+        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+        response.end(JSON.stringify({ providers: Object.entries(providers).map(([name, provider]) => ({ name, label: provider.label ?? name })) }));
+        return true;
+      }
       const [, , , , providerName, action] = parsedUrl.pathname.split('/');
       if (action === 'start') { await start(request, response, providerName); return true; }
       if (action === 'callback') { await callback(request, response, providerName, parsedUrl); return true; }

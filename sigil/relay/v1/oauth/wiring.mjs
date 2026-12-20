@@ -1,4 +1,5 @@
 import { createGitHubProvider } from './providers/github.mjs';
+import { createGoogleProvider } from './providers/google.mjs';
 import { createFlowStore } from './flow-store.mjs';
 import { createCookieAuthenticator } from './session-auth.mjs';
 import { createOAuthRoutes } from './oauth-routes.mjs';
@@ -37,6 +38,12 @@ export function validateOAuthConfig({ databaseUrl, publicOrigin, port, publicPor
   if (!port) throw new Error('sigil relay up: --public-origin requires a non-zero --port');
   if (!roomKeyWrapKey) throw new Error('sigil relay up: --public-origin requires --room-key-wrap-key');
   if (!roomHumanIdentity) throw new Error('sigil relay up: --public-origin requires --room-human-identity');
+  assertProviderIssuersNotAllowlisted({ providers, oidcIssuerAllowlist });
+}
+
+// A provider issuer in the OIDC allowlist would let POST /v1/identities plant
+// an unproven row for someone's subject, so startup refuses it.
+export function assertProviderIssuersNotAllowlisted({ providers = [], oidcIssuerAllowlist = new Set() }) {
   const allowed = new Set(oidcIssuerAllowlist);
   for (const provider of providers) {
     const issuer = typeof provider === 'string' ? provider : provider.issuer;
@@ -44,29 +51,50 @@ export function validateOAuthConfig({ databaseUrl, publicOrigin, port, publicPor
   }
 }
 
-function buildGitHubProvider({ env, enableMockOAuth }) {
-  if (enableMockOAuth) {
-    // Test-only: fixed fake credentials (never real env secrets), distinct issuer,
-    // and a loopback-only mock server.
-    let base;
-    try { base = new URL(env.SIGIL_MOCK_OAUTH_BASE_URL ?? ''); } catch { base = null; }
-    if (!base || !['http:', 'https:'].includes(base.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) {
-      throw new Error('sigil relay up: --enable-mock-oauth requires SIGIL_MOCK_OAUTH_BASE_URL to be a loopback http(s) URL (127.0.0.1, localhost, or [::1])');
-    }
-    const root = base.origin;
-    return createGitHubProvider({
-      clientId: 'mock-client', clientSecret: 'mock-secret', issuer: MOCK_OAUTH_ISSUER,
-      endpoints: { authorize: `${root}/authorize`, tokenUrl: `${root}/token`, api: root },
-    });
+function buildMockGitHubProvider(env) {
+  // Test-only: fixed fake credentials (never real env secrets), distinct issuer,
+  // and a loopback-only mock server.
+  let base;
+  try { base = new URL(env.SIGIL_MOCK_OAUTH_BASE_URL ?? ''); } catch { base = null; }
+  if (!base || !['http:', 'https:'].includes(base.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) {
+    throw new Error('sigil relay up: --enable-mock-oauth requires SIGIL_MOCK_OAUTH_BASE_URL to be a loopback http(s) URL (127.0.0.1, localhost, or [::1])');
   }
-  for (const name of ['GITHUB_OAUTH_CLIENT_ID', 'GITHUB_OAUTH_CLIENT_SECRET']) {
-    if (!env[name]) throw new Error(`sigil relay up: ${name} is required for --public-origin`);
-  }
-  return createGitHubProvider({ clientId: env.GITHUB_OAUTH_CLIENT_ID, clientSecret: env.GITHUB_OAUTH_CLIENT_SECRET });
+  const root = base.origin;
+  return createGitHubProvider({
+    clientId: 'mock-client', clientSecret: 'mock-secret', issuer: MOCK_OAUTH_ISSUER,
+    endpoints: { authorize: `${root}/authorize`, tokenUrl: `${root}/token`, api: root },
+  });
 }
 
-export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHumanId, ticketStore, stream, roomRouteContext, env = process.env, enableMockOAuth = false, logger = null }) {
-  const providers = { github: buildGitHubProvider({ env, enableMockOAuth }) };
+// The sign-in providers this relay offers, in the order the sign-in page shows
+// them. A provider is on when both of its environment variables are set and
+// off when neither is; one without the other is a configuration mistake and
+// stops startup. At least one provider must be on. Client ids and secrets come
+// only from the environment, never from flags or committed files.
+export const OAUTH_PROVIDER_SPECS = [
+  { name: 'google', idVar: 'GOOGLE_OAUTH_CLIENT_ID', secretVar: 'GOOGLE_OAUTH_CLIENT_SECRET', create: ({ clientId, clientSecret }) => createGoogleProvider({ clientId, clientSecret }) },
+  { name: 'github', idVar: 'GITHUB_OAUTH_CLIENT_ID', secretVar: 'GITHUB_OAUTH_CLIENT_SECRET', create: ({ clientId, clientSecret }) => createGitHubProvider({ clientId, clientSecret }) },
+];
+
+export function buildOAuthProviders({ env = process.env, enableMockOAuth = false } = {}) {
+  if (enableMockOAuth) return { github: buildMockGitHubProvider(env) };
+  const providers = {};
+  for (const spec of OAUTH_PROVIDER_SPECS) {
+    const clientId = env[spec.idVar]; const clientSecret = env[spec.secretVar];
+    if (!clientId && !clientSecret) continue;
+    for (const name of [spec.idVar, spec.secretVar]) {
+      if (!env[name]) throw new Error(`sigil relay up: ${name} is required when ${name === spec.idVar ? spec.secretVar : spec.idVar} is set (${spec.name} sign-in)`);
+    }
+    providers[spec.name] = spec.create({ clientId, clientSecret });
+  }
+  if (!Object.keys(providers).length) {
+    const names = OAUTH_PROVIDER_SPECS.map((spec) => `${spec.idVar} and ${spec.secretVar}`).join(', or ');
+    throw new Error(`sigil relay up: --public-origin needs at least one sign-in provider: set ${names}`);
+  }
+  return providers;
+}
+
+export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHumanId, ticketStore, stream, roomRouteContext, env = process.env, enableMockOAuth = false, logger = null, providers = buildOAuthProviders({ env, enableMockOAuth }) }) {
   const flowStore = createFlowStore();
   // completeLoginImpl is deliberately not passed: it is a test-only seam.
   const routes = createOAuthRoutes({ repository, providers, flowStore, ticketStore, stream, publicOrigin, wrapKey, operatorHumanId, readBody, logger });
