@@ -78,6 +78,11 @@ describe('RoomList pinning', () => {
     expect(build).toHaveTextContent('Claude: shipped the fix');
     await waitFor(() => expect(build.querySelector('.working-dot')).not.toBeNull());
     expect(build.querySelector('time')).toHaveAttribute('dateTime', '2026-11-27T15:00:00Z');
+    // A short time beside the name; the full local time stays in the accessible description.
+    const full = new Date('2026-11-27T15:00:00Z').toLocaleString();
+    expect(build.querySelector('.room-btn__top .room-btn__time')).not.toBeNull();
+    expect(build.querySelector('.room-btn__time [aria-hidden="true"]')?.textContent).not.toBe(full);
+    expect(build).toHaveAccessibleDescription(new RegExp(full.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   });
 
   // Contract the end-to-end test relies on (e2e/rooms.e2e.ts finds rooms by exact button name).
@@ -104,6 +109,8 @@ describe('RoomList pinning', () => {
     await waitFor(() => expect(build).toHaveAccessibleDescription(/Claude: build is green/));
     expect(build).toHaveAccessibleName('build');
     expect(build).toHaveAccessibleDescription(/the build room/);
+    // The purpose is read out but not shown in the list; the room header shows it.
+    expect(build.querySelector('.room-btn__purpose')).toHaveClass('sr-only');
     expect(screen.getByRole('button', { name: 'ops' })).toHaveAccessibleName('ops');
     // The preview text is not part of any button's name, so a search for it never lands on the sidebar.
     expect(screen.queryByRole('button', { name: /build is green/ })).toBeNull();

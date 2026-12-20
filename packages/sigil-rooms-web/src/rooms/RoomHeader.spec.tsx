@@ -44,6 +44,16 @@ describe('RoomHeader', () => {
     expect(screen.getByRole('button', { name: 'Trust' })).toHaveAttribute('aria-expanded', 'true');
   });
 
+  it('shows member faces inside the Roster button without renaming it', async () => {
+    renderWithClient(<RoomHeader roomId="room_1" name="build" sender="ep_web" onGone={() => {}} />, { listMembers });
+    const roster = await screen.findByRole('button', { name: 'Roster' });
+    await screen.findByText('2 members');
+    const faces = roster.querySelectorAll('.avatar-stack .sender-avatar');
+    expect(faces).toHaveLength(2);
+    expect(roster.querySelector('.avatar-stack')).toHaveAttribute('aria-hidden', 'true');
+    expect(roster.querySelector('.sender-avatar[data-sender-kind="agent"] svg')).not.toBeNull();
+  });
+
   it('keeps Stop out of the header', async () => {
     renderWithClient(<RoomHeader roomId="room_1" name="build" sender="ep_web" onGone={() => {}} />, { listMembers });
     expect(await screen.findByRole('button', { name: 'Roster' })).toBeInTheDocument();

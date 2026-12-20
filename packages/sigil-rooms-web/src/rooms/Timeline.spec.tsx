@@ -112,7 +112,7 @@ describe('Timeline', () => {
   it('renders a room.event row as a system line', async () => {
     const history = vi.fn(async () => ({ code: 'OK', items: [msg(1, 'e1', 'stopped by user', 'room.event')], next_after_seq: '1' }));
     renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} />, { history });
-    expect(await screen.findByText(/invocation_stopped/)).toBeInTheDocument();
+    expect(await screen.findByText('Stopped an agent')).toBeInTheDocument();
   });
 
   it('reports the highest rendered room_seq', async () => {

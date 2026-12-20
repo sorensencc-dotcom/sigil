@@ -26,6 +26,7 @@ describe('RowView cap row', () => {
   it('renders the cap text and a Continue button that calls onContinue with the thread root', () => {
     const onContinue = vi.fn();
     render(<ul><RowView row={eventRow('agent_cap_reached', { thread_root_id: 'msg_root' })} sender={null} onContinue={onContinue} /></ul>);
+    expect(screen.getByText('Agents reached the turn limit for this thread')).toBeInTheDocument();
     expect(screen.getByText(/agent turn cap of 6 reached/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(onContinue).toHaveBeenCalledWith('msg_root');
@@ -41,9 +42,10 @@ describe('RowView cap row', () => {
     expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
   });
 
-  it('leaves other event kinds unchanged', () => {
+  it('gives other event kinds a sentence and their reason, but no Continue button', () => {
     render(<ul><RowView row={eventRow('invocation_refused', { thread_root_id: 'msg_root', reason: 'hop_budget' })} sender={null} onContinue={vi.fn()} /></ul>);
-    expect(screen.getByText('invocation_refused: hop_budget')).toBeInTheDocument();
+    expect(screen.getByText('ep_claude was not started')).toBeInTheDocument();
+    expect(screen.getByText('hop_budget')).toHaveClass('event-reason');
     expect(screen.queryByRole('button', { name: 'Continue' })).toBeNull();
   });
 });
