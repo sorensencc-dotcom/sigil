@@ -26,6 +26,9 @@ export function matchPublicRoute(method, rawUrl) {
   if (b === 'connector-oauth' && c === 'authorize' && segments.length === 3) return method === 'GET' || method === 'POST' ? 'connector_authorize' : null;
   if (b === 'rooms') return method === 'GET' || method === 'POST' ? 'rooms' : null;
   if (b === 'mentions' && segments.length === 2) return method === 'GET' ? 'rooms' : null;
+  // The requester's own join requests (#272): the list, and withdraw on one of them.
+  if (b === 'join-requests' && segments.length === 2) return method === 'GET' ? 'rooms' : null;
+  if (b === 'join-requests' && c && d === 'withdraw' && segments.length === 4) return method === 'POST' ? 'rooms' : null;
   return null;
 }
 

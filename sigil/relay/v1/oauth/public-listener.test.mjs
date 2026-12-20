@@ -49,6 +49,8 @@ test('non-allowlisted requests 404 and run no handler', async () => {
       ['GET', '/v1/rooms%2Ffoo'], ['GET', '/v1/rooms%5cfoo'], ['PUT', '/v1/auth/oauth/github/start'],
       ['POST', '/v1/auth/oauth/github/callback'], ['DELETE', '/v1/rooms/r1'], ['PUT', '/v1/rooms'], ['PATCH', '/v1/rooms/r1'],
       ['GET', '/v1/auth/oauth/github/start/extra'], ['GET', '/v1/mentions/x'], ['POST', '/v1/mentions'],
+      ['POST', '/v1/join-requests'], ['GET', '/v1/join-requests/jreq_1'], ['GET', '/v1/join-requests/jreq_1/withdraw'],
+      ['POST', '/v1/join-requests/jreq_1/withdraw/x'],
     ];
     for (const [m, p] of cases) {
       const res = await t.send(m, p, { origin: O, 'x-sigil-csrf': '1', cookie: 'c=1' });
@@ -159,6 +161,13 @@ test('matchPublicRoute exact segments', () => {
   assert.equal(matchPublicRoute('PATCH', '/v1/me/contacts'), null);
   assert.equal(matchPublicRoute('GET', '/v1/me/contacts/ct_1'), null);
   assert.equal(matchPublicRoute('GET', '/v1/me/other'), null);
+  // The sidebar lists the viewer's own join requests over the cookie listener; a missing route
+  // showed "Not found" above the room list.
+  assert.equal(matchPublicRoute('GET', '/v1/join-requests'), 'rooms');
+  assert.equal(matchPublicRoute('POST', '/v1/join-requests/jreq_0123456789abcdef0123456789abcdef/withdraw'), 'rooms');
+  assert.equal(matchPublicRoute('POST', '/v1/join-requests'), null);
+  assert.equal(matchPublicRoute('GET', '/v1/join-requests/jreq_1/withdraw'), null);
+  assert.equal(matchPublicRoute('POST', '/v1/join-requests//withdraw'), null);
 });
 
 test('contacts require a cookie and dispatch to the contacts handler', async () => {

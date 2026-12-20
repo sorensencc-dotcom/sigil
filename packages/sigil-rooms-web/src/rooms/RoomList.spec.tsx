@@ -34,6 +34,28 @@ describe('RoomList', () => {
 });
 
 describe('RoomList pinning', () => {
+  it('shows a pinned room as an ordinary row, with the pin after the room, under a Pinned heading', async () => {
+    localStorage.clear();
+    localStorage.setItem('sigil.pins', JSON.stringify(['room_2']));
+    renderWithClient(<RoomList selectedId={null} onSelect={() => {}} />, { listRooms: async () => rooms });
+    const ops = await screen.findByRole('button', { name: 'ops' });
+    const row = ops.closest('li')!;
+    expect(row.parentElement).toHaveClass('pinned-shelf');
+    // Same row markup as an unpinned room: the room button first, then its pin.
+    expect(row.children[0]).toBe(ops);
+    expect(row.children[1]).toBe(screen.getByRole('button', { name: 'Unpin ops' }));
+    expect(screen.getByText('Pinned')).toHaveClass('sidebar-heading');
+    expect(screen.getByText('Rooms')).toHaveClass('sidebar-heading');
+    localStorage.clear();
+  });
+
+  it('shows no section headings when nothing is pinned', async () => {
+    localStorage.clear();
+    renderWithClient(<RoomList selectedId={null} onSelect={() => {}} />, { listRooms: async () => rooms });
+    await screen.findByRole('button', { name: 'ops' });
+    expect(document.querySelector('.sidebar-heading')).toBeNull();
+  });
+
   it('floats a pinned room to the top, remembers it, and unpins', async () => {
     localStorage.clear();
     const view = renderWithClient(<RoomList selectedId={null} onSelect={() => {}} />, { listRooms: async () => rooms });
