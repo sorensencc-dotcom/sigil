@@ -52,7 +52,8 @@ test('linking a Google sign-in attaches it to the same human; that Google accoun
   assert.deepEqual(await link(pool, repository, ada, gg('g-1')), { outcome: 'linked' });
   assert.deepEqual(await link(pool, repository, ada, gg('g-1')), { outcome: 'already_linked' });
   const rows = await listIdentities(pool, { humanId: ada.humanId });
-  assert.deepEqual(rows.map((r) => `${r.issuer}|${r.subject}`), [`${GITHUB}|1`, `${GOOGLE}|g-1`]);
+  // Both rows carry the test's fixed clock, so compare as a set.
+  assert.deepEqual(rows.map((r) => `${r.issuer}|${r.subject}`).sort(), [`${GOOGLE}|g-1`, `${GITHUB}|1`].sort());
   const viaGoogle = await completeLogin({ repository, identity: gg('g-1'), flowId: 'f2', sessionId: crypto.randomBytes(32).toString('hex'), wrapKey, now: NOW });
   assert.equal(viaGoogle.outcome, 'login');
   assert.equal(viaGoogle.human_id, ada.humanId);
