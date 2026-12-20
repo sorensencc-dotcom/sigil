@@ -33,14 +33,28 @@ function hasMatchingTools(major) {
   return dirs.some((dir) => ['pg_dump', 'pg_restore'].every((tool) => toolMajor(tool, dir) === major));
 }
 
+// Without matching tools on the host (CI runners carry newer ones), use the
+// Postgres container that publishes the test database's port: the same docker
+// mode an operator uses with SIGIL_BACKUP_DOCKER_CONTAINER.
+function containerPublishing(port) {
+  const res = spawnSync('docker', ['ps', '--format', '{{.Names}}\t{{.Ports}}'], { encoding: 'utf8' });
+  if (res.status !== 0) return null;
+  for (const line of res.stdout.split('\n')) {
+    const [name, ports = ''] = line.split('\t');
+    if (name && new RegExp(`:${port}->5432/tcp`).test(ports)) return name;
+  }
+  return null;
+}
+
 test('backup create and backup drill round-trip a real room through an encrypted backup', { skip: !connectionString }, async (t) => {
   assertDisposableTestDatabase(connectionString);
   await applyMigrations(connectionString, { reset: true });
   const pool = new pg.Pool({ connectionString });
   t.after(() => pool.end());
   const serverMajor = Math.floor(Number((await pool.query('SHOW server_version_num')).rows[0].server_version_num) / 10000);
-  if (toolMajor('psql') === null || !hasMatchingTools(serverMajor)) {
-    t.skip(`needs psql, and pg_dump and pg_restore version ${serverMajor}`);
+  const container = hasMatchingTools(serverMajor) && toolMajor('psql') !== null ? null : containerPublishing(new URL(connectionString).port || '5432');
+  if (!container && (toolMajor('psql') === null || !hasMatchingTools(serverMajor))) {
+    t.skip(`needs psql, pg_dump and pg_restore version ${serverMajor}, or the database's Postgres container`);
     return;
   }
 
@@ -73,6 +87,7 @@ test('backup create and backup drill round-trip a real room through an encrypted
     SIGIL_BACKUP_KEY: crypto.randomBytes(32).toString('base64'),
     SIGIL_BACKUP_TARGET: `dir:${path.join(dir, 'off-host')}`,
     SIGIL_DATABASE_URL: connectionString,
+    ...(container ? { SIGIL_BACKUP_DOCKER_CONTAINER: container } : {}),
   };
   const created = await createBackup({ 'status-file': path.join(dir, 'status.json') }, { env, out: () => {} });
   assert.ok(created.bytes > 0);
