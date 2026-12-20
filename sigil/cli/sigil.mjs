@@ -61,6 +61,8 @@ import { cmdService } from './service-command.mjs';
 import { cmdSecret } from './secret-command.mjs';
 import { cmdSchema, cmdTemplate } from './schema-commands.mjs';
 import { cmdSessionStatus } from './session-status-command.mjs';
+import { cmdBackup } from './backup-command.mjs';
+import { runHealthCheck } from './health-check-command.mjs';
 
 const DEFAULT_CLI_CONFIG = path.join('.sigil', 'config.json');
 
@@ -137,6 +139,11 @@ Commands:
   resend --identity path --relay-url url --conversation C --from N --to M --sender ep_X
   session-status <conversation> [--database-url url] [--json]
                                                             Show one conversation's stream_seq high-water marks, unrecovered gaps, outstanding resend requests, and relay_jobs
+  backup create [--target dir:<path>|s3] [--database-url url] [--key ref] [--keep N] [--service-config path] [--pg-bin dir | --docker-container name]
+                                                            Encrypted pg_dump copied to a folder or an S3-compatible bucket (see docs/backup-runbook.md)
+  backup list | restore | drill [options]                  List backups; restore one into an empty database; or run the restore drill (restore into a *_drill database, export and verify every room, record the result)
+  health check [--service-config path] [--relay-url url] [--public-url url]... [--json]
+                                                            Relay health, dead letters, relay_jobs backlog and backup age; alerts a webhook and pings a heartbeat URL. Exit 0: all passed. Exit 1: a check failed
   service <install|start|stop|status|uninstall> [--service-config path] [--dry-run] [--json]
                                                             Manage supervisor service lifecycle (dry-run plan)
   secret <set|get|delete> <target> [options]               Manage secrets in OS credential store (Windows Credential Manager)
@@ -2343,6 +2350,11 @@ export async function main() {
     else if (command === 'agentmail' && sub === 'provision') await cmdAgentmailProvision(rest);
     else if (command === 'doctor') await cmdDoctor(process.argv.slice(3));
     else if (command === 'service') await cmdService(process.argv.slice(3));
+    else if (command === 'backup') await cmdBackup(process.argv.slice(3));
+    else if (command === 'health' && sub === 'check') {
+      const code = await runHealthCheck(rest);
+      if (code) process.exitCode = code;
+    }
     else if (command === 'secret') await cmdSecret(process.argv.slice(3));
     else if (command === 'send') await cmdSend(process.argv.slice(3));
     else if (command === 'resend') await cmdResend(process.argv.slice(3));
