@@ -24,3 +24,8 @@ export function parseProviders(body: unknown): SignInProvider[] {
   });
   return providers.length ? providers : FALLBACK_PROVIDERS;
 }
+
+/** True only when the relay says passkey sign-in is on. */
+export function parsePasskeys(body: unknown): boolean {
+  return (body as { passkeys?: unknown } | null)?.passkeys === true;
+}

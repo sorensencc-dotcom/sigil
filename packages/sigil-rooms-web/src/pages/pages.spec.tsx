@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { InvitePage } from './InvitePage';
 import { LoginPage } from './LoginPage';
+import { stubWebAuthn, unstubWebAuthn } from '../testUtils';
 
 function stubProviders(body: unknown, status = 200) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => (url === '/v1/auth/providers' ? new Response(JSON.stringify(body), { status }) : new Response('{}', { status: 404 }))));
@@ -99,6 +100,61 @@ describe('LoginPage providers', () => {
     render(<LoginPage />);
     expect(await screen.findByRole('button', { name: 'Continue with GitHub' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Continue with Google' })).toBeNull();
+  });
+});
+
+describe('passkey sign-in button', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    unstubWebAuthn();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('shows after the providers when the relay takes passkeys and the browser can use them', async () => {
+    stubWebAuthn();
+    stubProviders({ providers: [{ name: 'github', label: 'GitHub' }], passkeys: true });
+    render(<LoginPage />);
+    await screen.findByRole('button', { name: 'Sign in with a passkey' });
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Continue with GitHub', 'Sign in with a passkey']);
+  });
+
+  it('stays hidden when the relay or the browser lacks passkeys, and on an invite link', async () => {
+    stubProviders({ providers: [{ name: 'github', label: 'GitHub' }], passkeys: true });
+    const first = render(<LoginPage />);
+    await screen.findByRole('button', { name: 'Continue with GitHub' });
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
+    first.unmount();
+
+    stubWebAuthn();
+    stubProviders({ providers: [{ name: 'github', label: 'GitHub' }] });
+    const second = render(<LoginPage />);
+    await screen.findByRole('button', { name: 'Continue with GitHub' });
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
+    second.unmount();
+
+    stubProviders({ providers: [{ name: 'github', label: 'GitHub' }], passkeys: true });
+    window.history.replaceState(null, '', '/invite#tok_secret');
+    render(<InvitePage />);
+    await screen.findByRole('button', { name: 'Continue with GitHub' });
+    expect(screen.queryByRole('button', { name: 'Sign in with a passkey' })).toBeNull();
+  });
+
+  it('explains a passkey the relay does not know, and says nothing when the person closes the prompt', async () => {
+    const credentials = stubWebAuthn({ get: async () => ({ id: 'c', type: 'public-key', response: { clientDataJSON: new ArrayBuffer(1), authenticatorData: new ArrayBuffer(1), signature: new ArrayBuffer(1), userHandle: null } }) });
+    const options = { publicKey: { challenge: 'AQID', rpId: 'r', timeout: 1, userVerification: 'required', allowCredentials: [] } };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/v1/auth/providers') return new Response(JSON.stringify({ providers: [{ name: 'github', label: 'GitHub' }], passkeys: true }), { status: 200 });
+      if (url === '/v1/auth/passkey/options') return new Response(JSON.stringify(options), { status: 200 });
+      if (url === '/v1/auth/passkey/verify') return new Response(JSON.stringify({ code: 'PASSKEY_DENIED', message: 'x' }), { status: 401 });
+      return new Response('{}', { status: 404 });
+    }));
+    render(<LoginPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in with a passkey' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('isn’t set up for this site');
+
+    credentials.get.mockImplementationOnce(async () => { throw Object.assign(new Error('closed'), { name: 'NotAllowedError' }); });
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in with a passkey' }));
+    await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 });
 

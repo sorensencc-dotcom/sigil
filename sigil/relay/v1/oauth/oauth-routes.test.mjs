@@ -283,7 +283,7 @@ test('GET /v1/auth/providers lists the configured providers by name and label, w
   const res = await h.send('GET', '/v1/auth/providers');
   assert.equal(res.status, 200);
   assert.equal(res.headers['cache-control'], 'no-store');
-  assert.deepEqual(JSON.parse(res.body), { providers: [{ name: 'github', label: 'GitHub' }] });
+  assert.deepEqual(JSON.parse(res.body), { providers: [{ name: 'github', label: 'GitHub' }], passkeys: true });
   assert.equal((await h.send('POST', '/v1/auth/providers', { headers: startHeaders, body: '{}' })).status, 404);
 });
 
@@ -326,7 +326,7 @@ function accountsRepo({ issuedAt = NOW, identities = [], txClient = null, sessio
           if (/FROM human_sessions WHERE session_id/.test(sql)) {
             return { rows: params[0] === PRINCIPAL.session_id ? [{ human_id: PRINCIPAL.human_id, endpoint_id: PRINCIPAL.endpoint_id, issued_at: issuedAt, identity_issuer: sessionIssuer, identity_subject: sessionSubject }] : [] };
           }
-          if (/FROM oidc_identities\s+WHERE human_id/.test(sql)) return { rows: identities };
+          if (/FROM oidc_identities i\s+LEFT JOIN sign_in_passkeys/.test(sql)) return { rows: identities };
           return { rows: [] };
         },
       },
@@ -452,5 +452,168 @@ test('start accepts return_to=/settings for the fresh sign-in Connected accounts
   for (const bad of ['/settings/x', '//evil.example/settings', 'https://evil.example/settings', '/rooms']) {
     const res = await h.send('POST', '/v1/auth/oauth/github/start', { headers: { origin: O, 'content-type': 'application/x-www-form-urlencoded' }, body: `return_to=${encodeURIComponent(bad)}` });
     assert.equal(h.flowStore.take(cookieOf(res, FLOW_COOKIE)).returnTo, null, bad);
+  }
+});
+
+// --- Passkeys (#434 step 5) ----------------------------------------------
+
+const RP = new URL(O).hostname;
+
+// A fake database holding one passkey row, enough for the passkey routes.
+function passkeyRepo({ issuedAt = NOW, stored = null, identityStatus = 'active', humanStatus = 'active', counterWins = true, existingIds = [] } = {}) {
+  const writes = [];
+  const sessions = [];
+  const txClient = {
+    query: async (sql, params) => {
+      if (/FROM oidc_identities WHERE issuer = \$1 AND subject = \$2 AND verified_via = 'passkey' FOR UPDATE/.test(sql)) {
+        return { rows: stored && params[1] === stored.credential_id ? [{ human_id: stored.human_id, endpoint_id: stored.endpoint_id, status: identityStatus }] : [] };
+      }
+      if (/FROM humans WHERE human_id/.test(sql)) return { rows: [{ status: humanStatus }] };
+      if (/FROM endpoints WHERE endpoint_id/.test(sql)) return { rows: [{ status: 'active', kind: 'human', owner_id: params[0] === 'ep_ada' ? 'usr_ada' : null }] };
+      if (/^\s*UPDATE sign_in_passkeys/.test(sql)) { writes.push({ sql, params }); return { rowCount: counterWins ? 1 : 0, rows: [] }; }
+      if (/count\(\*\)::int AS n FROM sign_in_passkeys/.test(sql)) return { rows: [{ n: existingIds.length }] };
+      if (/SELECT 1 FROM oidc_identities/.test(sql)) return { rows: [] };
+      if (/^\s*INSERT/.test(sql)) { writes.push({ sql, params }); return { rows: [] }; }
+      return { rows: [] };
+    },
+  };
+  return {
+    writes,
+    sessions,
+    repoOverrides: {
+      pool: {
+        query: async (sql, params) => {
+          if (/FROM human_sessions WHERE session_id/.test(sql)) {
+            return { rows: [{ human_id: PRINCIPAL.human_id, endpoint_id: PRINCIPAL.endpoint_id, issued_at: issuedAt, identity_issuer: GH, identity_subject: '1' }] };
+          }
+          if (/SELECT \* FROM sign_in_passkeys WHERE credential_id/.test(sql)) return { rows: stored && params[0] === stored.credential_id ? [stored] : [] };
+          if (/SELECT credential_id FROM sign_in_passkeys WHERE human_id/.test(sql)) return { rows: existingIds.map((credential_id) => ({ credential_id })) };
+          return { rows: [] };
+        },
+      },
+      withTransaction: async (fn) => fn(txClient),
+      createHumanSession: async (args) => { sessions.push(args); return args; },
+    },
+  };
+}
+
+async function registeredPasskey() {
+  const { createSoftAuthenticator } = await import('../../../integration/fixtures/soft-authenticator.mjs');
+  const { verifyRegistration } = await import('./passkeys.mjs');
+  const auth = createSoftAuthenticator({ rpId: RP, origin: O });
+  const reg = verifyRegistration({ credential: auth.create({ challenge: 'x' }), challenge: 'x', origin: O, rpId: RP });
+  return { auth, stored: { credential_id: reg.credentialId, human_id: 'usr_ada', endpoint_id: 'ep_ada', public_key: reg.spki, algorithm: reg.algorithm, sign_count: '0' } };
+}
+
+const json = (headers = {}) => ({ origin: O, 'content-type': 'application/json', ...headers });
+
+test('passkey options need this site\'s Origin, and hand out a one-time challenge tied to a cookie', async (t) => {
+  const h = await harness(t);
+  assert.equal((await h.send('POST', '/v1/auth/passkey/options', { headers: { origin: 'https://evil.example', 'content-type': 'application/json' }, body: '{}' })).status, 403);
+  const res = await h.send('POST', '/v1/auth/passkey/options', { headers: json(), body: '{}' });
+  assert.equal(res.status, 200);
+  const { publicKey } = JSON.parse(res.body);
+  assert.equal(publicKey.rpId, RP);
+  assert.equal(publicKey.userVerification, 'required');
+  assert.deepEqual(publicKey.allowCredentials, []);
+  assert.match(publicKey.challenge, /^[A-Za-z0-9_-]{20,}$/);
+  assert.ok(cookieOf(res, '__Host-sigil_passkey'));
+});
+
+test('signing in with a passkey opens a session; the challenge works once', async (t) => {
+  const { auth, stored } = await registeredPasskey();
+  const repo = passkeyRepo({ stored });
+  const h = await harness(t, { repoOverrides: repo.repoOverrides });
+  const opts = await h.send('POST', '/v1/auth/passkey/options', { headers: json(), body: '{}' });
+  const cookie = `__Host-sigil_passkey=${cookieOf(opts, '__Host-sigil_passkey')}`;
+  const assertion = auth.get({ challenge: JSON.parse(opts.body).publicKey.challenge });
+  const res = await h.send('POST', '/v1/auth/passkey/verify', { headers: json({ cookie }), body: JSON.stringify(assertion) });
+  assert.equal(res.status, 200, res.body);
+  assert.ok(cookieOf(res, SESSION_COOKIE));
+  assert.equal(repo.sessions.length, 1);
+  assert.equal(repo.sessions[0].humanId, 'usr_ada');
+  assert.equal(repo.sessions[0].authenticationMethod, 'passkey');
+  assert.equal(repo.sessions[0].identityIssuer, 'sigil:passkey');
+  assert.equal(repo.sessions[0].identitySubject, stored.credential_id);
+  assert.deepEqual(repo.writes.find((w) => /UPDATE sign_in_passkeys/.test(w.sql)).params.slice(0, 2), [stored.credential_id, 1]);
+  const replay = await h.send('POST', '/v1/auth/passkey/verify', { headers: json({ cookie }), body: JSON.stringify(assertion) });
+  assert.equal(replay.status, 400);
+  assert.equal(JSON.parse(replay.body).code, 'PASSKEY_EXPIRED');
+});
+
+test('a passkey sign-in is refused alike for a bad signature, an unknown passkey, a suspended identity or a lost counter race', async (t) => {
+  const { auth, stored } = await registeredPasskey();
+  const cases = [
+    [{ stored }, (ch) => auth.get({ challenge: ch, tamper: true })],
+    [{ stored: null }, (ch) => auth.get({ challenge: ch })],
+    [{ stored, identityStatus: 'suspended' }, (ch) => auth.get({ challenge: ch })],
+    [{ stored, humanStatus: 'suspended' }, (ch) => auth.get({ challenge: ch })],
+    [{ stored, counterWins: false }, (ch) => auth.get({ challenge: ch })],
+  ];
+  for (const [opts, make] of cases) {
+    const repo = passkeyRepo(opts);
+    const h = await harness(t, { repoOverrides: repo.repoOverrides });
+    const o = await h.send('POST', '/v1/auth/passkey/options', { headers: json(), body: '{}' });
+    const res = await h.send('POST', '/v1/auth/passkey/verify', { headers: json({ cookie: `__Host-sigil_passkey=${cookieOf(o, '__Host-sigil_passkey')}` }), body: JSON.stringify(make(JSON.parse(o.body).publicKey.challenge)) });
+    assert.equal(res.status, 401, JSON.stringify(Object.keys(opts)));
+    assert.equal(JSON.parse(res.body).code, 'PASSKEY_DENIED');
+    assert.equal(cookieOf(res, SESSION_COOKIE), null);
+    assert.equal(repo.sessions.length, 0);
+  }
+});
+
+test('passkey verify with no challenge cookie is PASSKEY_EXPIRED', async (t) => {
+  const h = await harness(t);
+  const res = await h.send('POST', '/v1/auth/passkey/verify', { headers: json(), body: '{}' });
+  assert.equal(res.status, 400);
+  assert.equal(JSON.parse(res.body).code, 'PASSKEY_EXPIRED');
+});
+
+test('adding a passkey needs a fresh sign-in, then stores it as a sign-in method of the signed-in person', async (t) => {
+  const csrf = json({ 'x-sigil-csrf': '1' });
+  const stale = passkeyRepo({ issuedAt: new Date(NOW.getTime() - 10 * 60_000) });
+  const h1 = await harness(t, { principal: PRINCIPAL, repoOverrides: stale.repoOverrides });
+  const r1 = await h1.send('POST', '/v1/auth/passkeys/register/options', { headers: csrf, body: '{}' });
+  assert.equal(r1.status, 403);
+  assert.equal(JSON.parse(r1.body).code, 'REAUTH_REQUIRED');
+  // Without the CSRF header the listener refuses before the handler runs.
+  assert.equal((await h1.send('POST', '/v1/auth/passkeys/register/options', { headers: json(), body: '{}' })).status, 403);
+
+  const fresh = passkeyRepo({ issuedAt: new Date(NOW.getTime() - 60_000), existingIds: ['old-key'] });
+  const h2 = await harness(t, { principal: PRINCIPAL, repoOverrides: fresh.repoOverrides });
+  const opts = await h2.send('POST', '/v1/auth/passkeys/register/options', { headers: csrf, body: '{}' });
+  assert.equal(opts.status, 200);
+  const { publicKey } = JSON.parse(opts.body);
+  assert.equal(publicKey.rp.id, RP);
+  assert.equal(publicKey.attestation, 'none');
+  assert.equal(publicKey.authenticatorSelection.userVerification, 'required');
+  assert.deepEqual(publicKey.excludeCredentials, [{ type: 'public-key', id: 'old-key' }]);
+  assert.deepEqual(publicKey.pubKeyCredParams.map((p) => p.alg), [-7, -8, -257]);
+
+  const { createSoftAuthenticator } = await import('../../../integration/fixtures/soft-authenticator.mjs');
+  const auth = createSoftAuthenticator({ rpId: RP, origin: O, userHandle: publicKey.user.id });
+  const res = await h2.send('POST', '/v1/auth/passkeys/register', { headers: csrf, body: JSON.stringify({ credential: auth.create({ challenge: publicKey.challenge }), label: '  Laptop  ' }) });
+  assert.equal(res.status, 200, res.body);
+  const insertIdentity = fresh.writes.find((w) => /INSERT INTO oidc_identities/.test(w.sql));
+  assert.deepEqual([insertIdentity.params[0], insertIdentity.params[1], insertIdentity.params[2]], ['sigil:passkey', auth.id, 'usr_ada']);
+  const insertKey = fresh.writes.find((w) => /INSERT INTO sign_in_passkeys/.test(w.sql));
+  assert.equal(insertKey.params[6], 'Laptop');
+  // The challenge is gone after one use.
+  const again = await h2.send('POST', '/v1/auth/passkeys/register', { headers: csrf, body: JSON.stringify({ credential: auth.create({ challenge: publicKey.challenge }) }) });
+  assert.equal(again.status, 400);
+  assert.equal(JSON.parse(again.body).code, 'PASSKEY_EXPIRED');
+});
+
+test('adding a passkey refuses an answer for another site or without user verification', async (t) => {
+  const csrf = json({ 'x-sigil-csrf': '1' });
+  const { createSoftAuthenticator } = await import('../../../integration/fixtures/soft-authenticator.mjs');
+  for (const auth of [createSoftAuthenticator({ rpId: 'evil.example', origin: O }), createSoftAuthenticator({ rpId: RP, origin: O, userVerified: false })]) {
+    const repo = passkeyRepo({ issuedAt: new Date(NOW.getTime() - 60_000) });
+    const h = await harness(t, { principal: PRINCIPAL, repoOverrides: repo.repoOverrides });
+    const { publicKey } = JSON.parse((await h.send('POST', '/v1/auth/passkeys/register/options', { headers: csrf, body: '{}' })).body);
+    const res = await h.send('POST', '/v1/auth/passkeys/register', { headers: csrf, body: JSON.stringify({ credential: auth.create({ challenge: publicKey.challenge }) }) });
+    assert.equal(res.status, 400);
+    assert.equal(JSON.parse(res.body).code, 'PASSKEY_INVALID');
+    assert.equal(repo.writes.length, 0);
   }
 });

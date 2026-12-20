@@ -109,3 +109,14 @@ Run these once the GitHub steps above pass, to prove Google against the real pro
 6. Make a guest link (`invite create --name Guest --room <id>:member`) and have someone with no GitHub account sign in with Google on a phone. Expect them in the room.
 7. Revoke: `sigil relay identity revoke --provider google --human <guest human_id>`. Expect the guest's open tab to drop and their next Google sign-in not to complete.
 
+
+## Passkeys (after #434)
+
+Run these on the real hostname with a phone and a computer. Passkeys need no setup: they work once the relay has migration 050 and the rebuilt web client.
+
+1. Sign in with GitHub or Google, open Settings, "Sign-in methods", type a name such as "Laptop", and choose Add a passkey. Approve with the device's lock (fingerprint, face or PIN). Expect "Passkey added" and a "Passkey (Laptop)" row.
+2. Sign out, then choose Sign in with a passkey on the sign-in page. Expect the device to offer that passkey with no user name typed, and to land in your rooms as the same person.
+3. Repeat step 2 on the phone with a passkey synced from the same account (iCloud Keychain or Google Password Manager), or add one on the phone first. Expect the same.
+4. Wait more than 5 minutes after signing in, open Settings, and choose Confirm with a passkey. Expect Add and Remove to unlock without leaving the page.
+5. Remove the passkey in Settings while another browser is signed in with it. Expect that browser's session to end, and Sign in with a passkey to refuse that passkey afterwards.
+6. Open an invite link. Expect only the provider buttons: an invite still goes through a provider.

@@ -6,6 +6,11 @@ import { json, notFound } from './public-listener.mjs';
 import { notifyRoomHumans } from '../room-notify.mjs';
 import { safeReturnTo } from '../connector-oauth.mjs';
 import { REAUTH_WINDOW_MS, isFresh, listIdentities, linkIdentityTx, removeIdentityTx } from './identities.mjs';
+import { PASSKEY_ISSUER, PUB_KEY_CRED_PARAMS, CHALLENGE_TTL_MS, createChallengeStore, userHandleFor, verifyAssertion, verifyRegistration } from './passkeys.mjs';
+import { listPasskeyIds, loadPasskey, passkeyLoginTx, registerPasskeyTx } from './passkey-store.mjs';
+
+const PASSKEY_COOKIE = '__Host-sigil_passkey';
+const passkeyLabel = (value) => (typeof value === 'string' && value.trim() ? value.trim().slice(0, 60) : null);
 
 const LIMITS = { invite: 10, oauth_provider_subject: 10, oauth_start: 60 };
 const redirect = (response, location, headers = {}) => { response.writeHead(302, { location, ...headers }); response.end(); };
@@ -19,7 +24,9 @@ const localReturnTo = (value, publicOrigin) => (value === SETTINGS_PATH ? SETTIN
 
 // `completeLoginImpl` exists so unit tests can stub the linking transaction;
 // production callers leave it unset.
-export function createOAuthRoutes({ repository, providers, flowStore, ticketStore, stream, publicOrigin, wrapKey, operatorHumanId, now = () => new Date(), readBody, logger = null, completeLoginImpl = completeLogin, authenticateCookie = async () => null }) {
+export function createOAuthRoutes({ repository, providers, flowStore, ticketStore, stream, publicOrigin, wrapKey, operatorHumanId, now = () => new Date(), readBody, logger = null, completeLoginImpl = completeLogin, authenticateCookie = async () => null, passkeyChallenges = createChallengeStore({ now: () => now().getTime() }) }) {
+  // Passkeys are bound to the rooms hostname: rpId is the public origin's host.
+  const rpId = new URL(publicOrigin).hostname;
   const redirectUri = (name) => `${publicOrigin}/v1/auth/oauth/${name}/callback`;
   const quota = async (scopeKind, scopeId) => {
     const ms = now().getTime();
@@ -102,6 +109,53 @@ export function createOAuthRoutes({ repository, providers, flowStore, ticketStor
     return settingsResult(response, result.outcome, clearFlow);
   }
 
+  const readJson = async (request, max) => {
+    try { return JSON.parse(await readBody(request, max) || '{}') ?? {}; } catch { return null; }
+  };
+
+  // Passkey sign-in, step 1: a challenge for any passkey on this site (the
+  // browser offers the person's own). Same Origin check as an OAuth start.
+  async function passkeyOptions(request, response) {
+    if (!repository?.withTransaction) return json(response, 501, { code: 'NOT_IMPLEMENTED' });
+    if (!checkStartOrigin(request, publicOrigin)) return json(response, 403, { code: 'CSRF_REJECTED' });
+    if (!(await quota('oauth_start', 'global'))) return json(response, 429, { code: 'RATE_LIMITED' });
+    const { value, hash } = newCookieSecret();
+    let challenge;
+    try { challenge = passkeyChallenges.issue(`login:${hash}`); }
+    catch (error) { if (error.code === 'FLOW_CAP') return json(response, 503, { code: 'BUSY' }); throw error; }
+    response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': setCookie(PASSKEY_COOKIE, value, { maxAge: CHALLENGE_TTL_MS / 1000 }) });
+    return response.end(JSON.stringify({ publicKey: { challenge, rpId, timeout: CHALLENGE_TTL_MS, userVerification: 'required', allowCredentials: [] } }));
+  }
+
+  // Passkey sign-in, step 2: check the assertion, then open a session as an
+  // OAuth callback would. Every refusal looks the same to the browser.
+  async function passkeyVerify(request, response) {
+    if (!repository?.withTransaction) return json(response, 501, { code: 'NOT_IMPLEMENTED' });
+    if (!checkStartOrigin(request, publicOrigin)) return json(response, 403, { code: 'CSRF_REJECTED' });
+    const cookies = parseCookies(request.headers.cookie);
+    const clear = clearCookie(PASSKEY_COOKIE);
+    const deny = () => { response.writeHead(401, { 'content-type': 'application/json', 'set-cookie': clear }); response.end(JSON.stringify({ code: 'PASSKEY_DENIED', message: 'That passkey could not sign you in.' })); };
+    const challenge = cookies[PASSKEY_COOKIE] ? passkeyChallenges.take(`login:${hashCookie(cookies[PASSKEY_COOKIE])}`) : null;
+    if (!challenge) { response.writeHead(400, { 'content-type': 'application/json', 'set-cookie': clear }); return response.end(JSON.stringify({ code: 'PASSKEY_EXPIRED', message: 'The sign-in took too long. Try again.' })); }
+    const credential = await readJson(request, 16_384);
+    if (!credential || typeof credential.id !== 'string' || !credential.id || credential.id.length > 1400) return deny();
+    if (!(await quota('oauth_provider_subject', `${PASSKEY_ISSUER}|${credential.id}`))) return json(response, 429, { code: 'RATE_LIMITED' });
+    const stored = await loadPasskey(repository.pool, credential.id);
+    if (!stored) return deny();
+    let verified;
+    try { verified = verifyAssertion({ credential, challenge, origin: publicOrigin, rpId, stored }); }
+    catch (error) { logger?.warn?.({ event: 'passkey.assertion_rejected', reason: error?.message }); return deny(); }
+    const session = newCookieSecret();
+    const result = await repository.withTransaction((client) => passkeyLoginTx(client, {
+      repository, credentialId: stored.credential_id, signCount: verified.signCount, previousSignCount: Number(stored.sign_count), sessionId: session.hash, now: now(),
+    }));
+    if (result.outcome !== 'login') return deny();
+    const presented = cookies[SESSION_COOKIE];
+    if (presented) await revokeSession(hashCookie(presented));
+    response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'set-cookie': [clear, setCookie(SESSION_COOKIE, session.value, { maxAge: SESSION_ABSOLUTE_MS / 1000 })] });
+    return response.end(JSON.stringify({ ok: true }));
+  }
+
   async function callback(request, response, providerName, parsedUrl) {
     const cookies = parseCookies(request.headers.cookie);
     const flow = flowStore.take(cookies[FLOW_COOKIE]);
@@ -149,9 +203,11 @@ export function createOAuthRoutes({ repository, providers, flowStore, ticketStor
       if (parsedUrl.pathname === '/v1/auth/providers') {
         if (request.method !== 'GET') return false;
         response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-        response.end(JSON.stringify({ providers: Object.entries(providers).map(([name, provider]) => ({ name, label: provider.label ?? name })) }));
+        response.end(JSON.stringify({ providers: Object.entries(providers).map(([name, provider]) => ({ name, label: provider.label ?? name })), passkeys: true }));
         return true;
       }
+      if (parsedUrl.pathname === '/v1/auth/passkey/options' && request.method === 'POST') { await passkeyOptions(request, response); return true; }
+      if (parsedUrl.pathname === '/v1/auth/passkey/verify' && request.method === 'POST') { await passkeyVerify(request, response); return true; }
       const [, , , , providerName, action] = parsedUrl.pathname.split('/');
       if (action === 'start') { await start(request, response, providerName); return true; }
       if (action === 'callback') { await callback(request, response, providerName, parsedUrl); return true; }
@@ -168,17 +224,65 @@ export function createOAuthRoutes({ repository, providers, flowStore, ticketStor
         const issuedAt = details ? new Date(details.issued_at) : null;
         json(response, 200, {
           identities: rows.map((row) => {
-            const name = providerName(row.issuer);
+            const isPasskey = row.issuer === PASSKEY_ISSUER;
+            const name = isPasskey ? 'passkey' : providerName(row.issuer);
+            const label = isPasskey ? (row.passkey_label ? `Passkey (${row.passkey_label})` : 'Passkey') : name ? (providers[name].label ?? name) : row.issuer;
             return {
-              issuer: row.issuer, subject: row.subject, provider: name, label: name ? (providers[name].label ?? name) : row.issuer,
+              issuer: row.issuer, subject: row.subject, provider: name, label,
               added_at: new Date(row.created_at).toISOString(),
               current: Boolean(details && details.identity_issuer === row.issuer && details.identity_subject === row.subject),
             };
           }),
           providers: Object.entries(providers).map(([name, provider]) => ({ name, label: provider.label ?? name })),
+          passkeys: true,
           // Adding or removing works until this time; after it, sign in again.
           reauth_until: issuedAt && isFresh(issuedAt, now()) ? new Date(issuedAt.getTime() + REAUTH_WINDOW_MS).toISOString() : null,
         });
+        return true;
+      }
+      // Adding a passkey: options, then the browser's answer. Both need a
+      // sign-in in the last 5 minutes, like any other change to sign-ins.
+      if (parsedUrl.pathname === '/v1/auth/passkeys/register/options' && request.method === 'POST') {
+        const details = await sessionDetails(principal.session_id);
+        if (!details || !isFresh(details.issued_at, now())) { json(response, 403, { code: 'REAUTH_REQUIRED', message: 'Sign in again to add a passkey' }); return true; }
+        let challenge;
+        try { challenge = passkeyChallenges.issue(`register:${principal.session_id}`); }
+        catch (error) { if (error.code === 'FLOW_CAP') { json(response, 503, { code: 'BUSY' }); return true; } throw error; }
+        const existing = await listPasskeyIds(repository.pool, { humanId: principal.human_id });
+        const name = principal.display_name || principal.human_id;
+        json(response, 200, { publicKey: {
+          challenge, rp: { id: rpId, name: 'Sigil rooms' },
+          user: { id: userHandleFor(principal.human_id), name, displayName: name },
+          pubKeyCredParams: PUB_KEY_CRED_PARAMS, timeout: CHALLENGE_TTL_MS, attestation: 'none',
+          authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+          excludeCredentials: existing.map((id) => ({ type: 'public-key', id })),
+        } });
+        return true;
+      }
+      if (parsedUrl.pathname === '/v1/auth/passkeys/register' && request.method === 'POST') {
+        const details = await sessionDetails(principal.session_id);
+        if (!details || !isFresh(details.issued_at, now())) { json(response, 403, { code: 'REAUTH_REQUIRED', message: 'Sign in again to add a passkey' }); return true; }
+        const challenge = passkeyChallenges.take(`register:${principal.session_id}`);
+        if (!challenge) { json(response, 400, { code: 'PASSKEY_EXPIRED', message: 'Adding the passkey took too long. Try again.' }); return true; }
+        const body = await readJson(request, 32_768);
+        let registered;
+        try { registered = verifyRegistration({ credential: body?.credential, challenge, origin: publicOrigin, rpId }); }
+        catch (error) {
+          logger?.warn?.({ event: 'passkey.registration_rejected', reason: error?.message });
+          json(response, 400, { code: 'PASSKEY_INVALID', message: 'Your device\'s answer could not be checked. Try again.' });
+          return true;
+        }
+        const result = await repository.withTransaction((client) => registerPasskeyTx(client, {
+          humanId: principal.human_id, endpointId: principal.endpoint_id, credentialId: registered.credentialId, spki: registered.spki,
+          algorithm: registered.algorithm, signCount: registered.signCount, label: passkeyLabel(body?.label), now: now(),
+        }));
+        if (result.outcome === 'registered') { json(response, 200, { registered: true }); return true; }
+        const [status, message] = {
+          already_registered: [409, 'That passkey is already added.'],
+          limit: [409, 'You already have 10 passkeys. Remove one first.'],
+          denied: [403, 'This account cannot add a passkey right now.'],
+        }[result.outcome];
+        json(response, status, { code: result.outcome.toUpperCase(), message });
         return true;
       }
       if (parsedUrl.pathname === '/v1/auth/identities/remove' && request.method === 'POST') {

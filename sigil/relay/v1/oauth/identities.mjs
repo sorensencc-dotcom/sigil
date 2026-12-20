@@ -28,10 +28,13 @@ const audit = (client, { type, subjectId, actorHumanId, now }) =>
 
 // The person's own active OAuth sign-ins, oldest first.
 export async function listIdentities(client, { humanId }) {
+  // Passkeys (#434) are identities too; their label lives on the passkey row.
   const { rows } = await client.query(
-    `SELECT issuer, subject, created_at FROM oidc_identities
-      WHERE human_id = $1 AND verified_via = 'oauth' AND status = 'active'
-      ORDER BY created_at, issuer, subject`, [humanId]);
+    `SELECT i.issuer, i.subject, i.created_at, i.verified_via, p.label AS passkey_label, p.last_used_at
+       FROM oidc_identities i
+       LEFT JOIN sign_in_passkeys p ON p.identity_issuer = i.issuer AND p.credential_id = i.subject
+      WHERE i.human_id = $1 AND i.verified_via IN ('oauth', 'passkey') AND i.status = 'active'
+      ORDER BY i.created_at, i.issuer, i.subject`, [humanId]);
   return rows;
 }
 
@@ -67,7 +70,7 @@ export async function removeIdentityTx(client, { humanId, issuer, subject, curre
   if (current && current.issuer === issuer && current.subject === subject) return { outcome: 'current_sign_in' };
   const { rows } = await client.query(
     `SELECT issuer, subject, status, verified_via FROM oidc_identities WHERE human_id = $1 ORDER BY issuer, subject FOR UPDATE`, [humanId]);
-  const usable = rows.filter((r) => r.verified_via === 'oauth' && r.status === 'active');
+  const usable = rows.filter((r) => (r.verified_via === 'oauth' || r.verified_via === 'passkey') && r.status === 'active');
   const target = usable.find((r) => r.issuer === issuer && r.subject === subject);
   if (!target) return { outcome: 'not_found' };
   if (usable.length < 2) return { outcome: 'last_sign_in' };

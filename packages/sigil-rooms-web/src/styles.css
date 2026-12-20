@@ -195,6 +195,8 @@ body:has(.sidebar-resizer[data-dragging]) { cursor: col-resize; user-select: non
 .sign-in-list button { margin-left: auto; }
 .sign-in-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .sign-in-add .settings-note { flex-basis: 100%; }
+.sign-in-add .passkey-add { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+.sign-in-add .passkey-add input { min-width: 14rem; }
 .sign-in-outcome { padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-card); }
 .sign-in-outcome.is-good { background: var(--color-ok-soft); }
 .sign-in-outcome.is-bad { background: var(--color-bad-soft); }
