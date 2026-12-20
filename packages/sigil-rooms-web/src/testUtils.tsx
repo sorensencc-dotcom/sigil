@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
 import type { ReactElement } from 'react';
+import { vi } from 'vitest';
 import type { ApiClient } from './api/client';
 import { TestAuthProvider } from './auth/AuthContext';
 
@@ -22,4 +23,21 @@ export function renderWithClient(ui: ReactElement, client: Partial<ApiClient>) {
     </QueryClientProvider>
   );
   return { queryClient, ...render(wrapped) };
+}
+
+/** A fake WebAuthn browser API for passkey tests. Call unstubWebAuthn after. */
+type FakeGet = (options?: CredentialRequestOptions) => Promise<unknown>;
+type FakeCreate = (options?: CredentialCreationOptions) => Promise<unknown>;
+
+export function stubWebAuthn({ get, create }: { get?: FakeGet; create?: FakeCreate } = {}) {
+  Object.defineProperty(window, 'PublicKeyCredential', { value: function PublicKeyCredential() {}, configurable: true, writable: true });
+  const none = async () => null;
+  const credentials = { get: vi.fn<FakeGet>(get ?? none), create: vi.fn<FakeCreate>(create ?? none) };
+  Object.defineProperty(window.navigator, 'credentials', { value: credentials, configurable: true });
+  return credentials;
+}
+
+export function unstubWebAuthn() {
+  delete (window as unknown as Record<string, unknown>).PublicKeyCredential;
+  Object.defineProperty(window.navigator, 'credentials', { value: undefined, configurable: true });
 }

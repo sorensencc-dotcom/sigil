@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { startUrl, type SignInProvider } from './startUrl';
+import { addPasskey, PasskeyError, passkeysAvailable, signInWithPasskey } from '../auth/passkey';
 
 /** One of the signed-in person's own sign-ins, as GET /v1/auth/identities lists it. */
 export interface SignInIdentity {
@@ -17,6 +18,8 @@ interface IdentitiesResponse {
   providers: SignInProvider[];
   /** Adding or removing works until this time; after it, sign in again. */
   reauth_until: string | null;
+  /** The relay takes passkeys. */
+  passkeys: boolean;
 }
 
 export const identitiesKey = ['auth', 'identities'] as const;
@@ -36,6 +39,7 @@ function normalize(body: unknown): IdentitiesResponse {
     identities: Array.isArray(raw.identities) ? raw.identities.filter((i) => i && typeof i.issuer === 'string' && typeof i.subject === 'string') : [],
     providers: Array.isArray(raw.providers) ? raw.providers.filter((p) => p && typeof p.name === 'string' && typeof p.label === 'string') : [],
     reauth_until: typeof raw.reauth_until === 'string' ? raw.reauth_until : null,
+    passkeys: raw.passkeys === true,
   };
 }
 
@@ -101,6 +105,19 @@ export function SignInMethods() {
   const outcomeInfo = outcome ? OUTCOMES[outcome] : undefined;
   const now = useNow(15_000);
   const identities = useQuery({ queryKey: identitiesKey, queryFn: async () => normalize(await call<unknown>('GET', '/v1/auth/identities')) });
+  const [passkeyName, setPasskeyName] = useState('');
+  const [passkeyNote, setPasskeyNote] = useState<string | null>(null);
+  const passkeyMessage = (error: unknown) => (error instanceof PasskeyError && error.code === 'cancelled' ? null : (error as Error).message);
+  const addKey = useMutation({
+    mutationFn: () => addPasskey(passkeyName.trim() || undefined),
+    onMutate: () => setPasskeyNote(null),
+    onSuccess: async () => { setPasskeyName(''); setPasskeyNote('Passkey added. You can use it next time you sign in.'); await queryClient.invalidateQueries({ queryKey: identitiesKey }); },
+  });
+  // Signing in again with a passkey gives a fresh session without leaving the page.
+  const confirmKey = useMutation({
+    mutationFn: () => signInWithPasskey(),
+    onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: identitiesKey }); },
+  });
   const remove = useMutation({
     mutationFn: (identity: SignInIdentity) => call<{ removed: boolean }>('POST', '/v1/auth/identities/remove', { issuer: identity.issuer, subject: identity.subject }),
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: identitiesKey }); },
@@ -111,6 +128,8 @@ export function SignInMethods() {
   const onlyOne = (data?.identities.length ?? 0) < 2;
   const linkedProviders = new Set((data?.identities ?? []).map((i) => i.provider).filter(Boolean));
   const reauthProviders = (data?.providers ?? []).filter((p) => linkedProviders.has(p.name));
+  const canPasskey = Boolean(data?.passkeys) && passkeysAvailable();
+  const passkeyError = addKey.error ? passkeyMessage(addKey.error) : confirmKey.error ? passkeyMessage(confirmKey.error) : null;
 
   return (
     <section aria-labelledby="sign-in-methods-title" className="settings-content sign-in-methods">
@@ -152,6 +171,16 @@ export function SignInMethods() {
                   <button type="submit">Add {provider.label}</button>
                 </form>
               ))}
+              {canPasskey ? (
+                <form
+                  className="passkey-add"
+                  onSubmit={(event) => { event.preventDefault(); addKey.mutate(); }}
+                >
+                  <label htmlFor="passkey-name" className="sr-only">Passkey name (optional)</label>
+                  <input id="passkey-name" type="text" maxLength={60} placeholder="Name, e.g. Laptop (optional)" value={passkeyName} onChange={(e) => setPasskeyName(e.target.value)} />
+                  <button type="submit" disabled={addKey.isPending}>Add a passkey</button>
+                </form>
+              ) : null}
             </div>
           ) : (
             <div className="sign-in-add">
@@ -162,8 +191,13 @@ export function SignInMethods() {
                   <button type="submit">Confirm with {provider.label}</button>
                 </form>
               ))}
+              {canPasskey && linkedProviders.has('passkey') ? (
+                <button type="button" disabled={confirmKey.isPending} onClick={() => confirmKey.mutate()}>Confirm with a passkey</button>
+              ) : null}
             </div>
           )}
+          {passkeyNote ? <p role="status" className="sign-in-outcome is-good">{passkeyNote}</p> : null}
+          {passkeyError ? <p role="alert">{passkeyError}</p> : null}
         </>
       ) : null}
     </section>

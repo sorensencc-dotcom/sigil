@@ -117,6 +117,8 @@ Operator commands (each takes `--database-url`; `--identity` names the operator)
 
 A signed-in person manages their own sign-ins in Settings, "Sign-in methods": they can add another provider (it signs in to the same account, never matched by email) or remove one. Both need a sign-in in the last 5 minutes, and the page offers to sign in again when it is older. The sign-in in use and the last one cannot be removed. An account that already signs in someone else is refused.
 
+The same section adds a passkey on the person's device ("Add a passkey", with an optional name), and the sign-in page then offers "Sign in with a passkey". A passkey works only on the public origin it was added on, because its RP ID is that origin's hostname; moving rooms to another hostname means adding passkeys again. Passkeys need no variable and no provider setup. An invite link still needs a provider, and a sign-in passkey never approves an action: approvals keep their own keys.
+
 Sessions expire after 7 days idle or 7 days absolute. Logout and revocation close live sockets. `start` is protected by an exact `Origin` check (a browser form cannot send the `X-Sigil-CSRF` header); every other cookie-authenticated write needs both `Origin` and `X-Sigil-CSRF`.
 
 Known limitation: a targeted (`--human`) invite that reactivates a revoked identity is consumed but adds no rooms. Use `sigil human add-to-room` afterward.

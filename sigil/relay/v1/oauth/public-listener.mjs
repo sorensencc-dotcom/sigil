@@ -20,6 +20,11 @@ export function matchPublicRoute(method, rawUrl) {
   if (b === 'auth' && c === 'oauth' && d && e === 'start' && segments.length === 5) return method === 'POST' ? 'oauth_public' : method === 'GET' ? 'oauth_start_get' : null;
   if (b === 'auth' && c === 'oauth' && d && e === 'callback' && segments.length === 5) return method === 'GET' ? 'oauth_public' : null;
   if (b === 'auth' && c === 'providers' && segments.length === 3) return method === 'GET' ? 'oauth_public' : null;
+  // Passkey sign-in needs no session; it checks Origin itself, like start.
+  if (b === 'auth' && c === 'passkey' && (d === 'options' || d === 'verify') && segments.length === 4) return method === 'POST' ? 'oauth_public' : null;
+  // Adding a passkey is a cookie-session change, behind the cookie and CSRF checks.
+  if (b === 'auth' && c === 'passkeys' && d === 'register' && segments.length === 4) return method === 'POST' ? 'oauth_session' : null;
+  if (b === 'auth' && c === 'passkeys' && d === 'register' && e === 'options' && segments.length === 5) return method === 'POST' ? 'oauth_session' : null;
   if (b === 'auth' && c === 'me' && segments.length === 3) return method === 'GET' ? 'oauth_session' : null;
   if (b === 'auth' && c === 'identities' && segments.length === 3) return method === 'GET' ? 'oauth_session' : null;
   if (b === 'auth' && c === 'identities' && d === 'remove' && segments.length === 4) return method === 'POST' ? 'oauth_session' : null;

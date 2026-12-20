@@ -1,24 +1,79 @@
 import { useEffect, useState } from 'react';
-import { parseProviders, startUrl, FALLBACK_PROVIDERS, type SignInProvider } from './startUrl';
+import { parsePasskeys, parseProviders, startUrl, FALLBACK_PROVIDERS, type SignInProvider } from './startUrl';
+import { PasskeyError, passkeysAvailable, signInWithPasskey } from '../auth/passkey';
 
-/** Reads which sign-in providers the relay offers. Null until known. */
-export function useSignInProviders(): SignInProvider[] | null {
-  const [providers, setProviders] = useState<SignInProvider[] | null>(null);
+export interface SignInOptions {
+  providers: SignInProvider[];
+  /** The relay takes passkeys. The page still checks the browser can use them. */
+  passkeys: boolean;
+}
+
+/** Reads which sign-in methods the relay offers. Null until known. */
+export function useSignInProviders(): SignInOptions | null {
+  const [options, setOptions] = useState<SignInOptions | null>(null);
   useEffect(() => {
     let live = true;
     (async () => {
-      let next = FALLBACK_PROVIDERS;
+      let next: SignInOptions = { providers: FALLBACK_PROVIDERS, passkeys: false };
       try {
         const response = await fetch('/v1/auth/providers', { credentials: 'same-origin', headers: { accept: 'application/json' } });
-        if (response.ok) next = parseProviders(await response.json());
+        if (response.ok) {
+          const body: unknown = await response.json();
+          next = { providers: parseProviders(body), passkeys: parsePasskeys(body) };
+        }
       } catch {
         // An older relay, or the relay is unreachable: offer GitHub as before.
       }
-      if (live) setProviders(next);
+      if (live) setOptions(next);
     })();
     return () => { live = false; };
   }, []);
-  return providers;
+  return options;
+}
+
+function PasskeyIcon() {
+  return (
+    <svg className="provider-icon" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="8" cy="15" r="4" />
+      <path d="M10.85 12.15 19 4" />
+      <path d="m18 5 2 2" />
+      <path d="m15 8 2 2" />
+    </svg>
+  );
+}
+
+/**
+ * Signs in with a passkey already added in Settings. It needs no invite: a
+ * passkey only ever signs in the person who added it.
+ */
+function PasskeyButton() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <>
+      <button
+        type="button"
+        className="provider-button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await signInWithPasskey();
+            window.location.assign('/');
+          } catch (e) {
+            const err = e instanceof PasskeyError ? e : new PasskeyError('failed', 'Something went wrong. Try again.');
+            if (err.code !== 'cancelled') setError(err.code === 'PASSKEY_DENIED' ? 'That passkey isn’t set up for this site. Sign in another way, then add it in Settings.' : err.message);
+            setBusy(false);
+          }
+        }}
+      >
+        <PasskeyIcon />
+        <span>Sign in with a passkey</span>
+      </button>
+      {error ? <p role="alert" className="error">{error}</p> : null}
+    </>
+  );
 }
 
 function ProviderIcon({ name }: { name: string }) {
@@ -48,11 +103,13 @@ function ProviderIcon({ name }: { name: string }) {
  * along as a hidden field and never touches the URL.
  */
 export function SignInButtons({ invite }: { invite?: string }) {
-  const providers = useSignInProviders();
-  if (!providers) return <div className="provider-list" aria-busy="true" />;
+  const options = useSignInProviders();
+  if (!options) return <div className="provider-list" aria-busy="true" />;
+  // An invite is redeemed through a provider; a passkey belongs to someone already in.
+  const showPasskey = options.passkeys && invite === undefined && passkeysAvailable();
   return (
     <div className="provider-list">
-      {providers.map((provider) => (
+      {options.providers.map((provider) => (
         <form key={provider.name} method="post" action={startUrl(provider.name)}>
           {invite !== undefined ? <input type="hidden" name="invite" value={invite} /> : null}
           <button type="submit" className="provider-button">
@@ -61,6 +118,7 @@ export function SignInButtons({ invite }: { invite?: string }) {
           </button>
         </form>
       ))}
+      {showPasskey ? <PasskeyButton /> : null}
     </div>
   );
 }
