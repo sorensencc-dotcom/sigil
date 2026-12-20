@@ -275,16 +275,16 @@ Effort: S is under 2 days, M is 2 to 5 days, and L is over 5 days. Risk is the c
 | 2 | Bring up the relay and client, run a live walkthrough, and document it with screenshots. | Separate session. Evidence feeds the P0 diagnosis. |
 | 3 | The whole brand could use a refresh. | Brand refresh enters P0 scope. Needs a design pass beyond Rewrite Labs Console tokens. |
 | 4 | Yes, drop the Nov 11 "drop composer polish" line. | First-class UI is in scope. |
-| 5 | Accepted suggestion: defer. | Attachments move to P2 and wait on a relay support check. |
-| 6 | Accepted suggestion: un-pause later. | PWA and Web Push stay in P2. No effect on P0 or P1. |
-| 7 | Accepted suggestion: catch-up before search. | Catch-up stays in P0. Search stays in P2. |
+| 5 | Defer. Ticket opened: sigil#253. | Attachments move to P2 and wait on a relay support check. |
+| 6 | Yes, un-pause. The console must work on mobile and allow mobile approvals. | PWA and Web Push are approved and stay in P2. They add a service worker and a relay push route, and do not block P0 or P1. |
+| 7 | Defer search. Ticket opened: sigil#254. | Catch-up stays in P0. Search stays in P2. |
 | 8 | Wants better than plain text. | Markdown policy needed. Open design question: safe subset, no raw HTML. |
 | 9 | Yes, optional at room creation. | Purpose stays optional. |
 | 10 | No guests. Every participant is a user or a user's linked agent. | Removes the guest model. Relay-custodial human keys need a replacement plan. |
-| 11 | Accepted suggestion: relay approval page first, in-room AG-UI approvals later. | P1 ships the card that opens the relay page. A later phase moves approval into the room after #242 to #245. |
-| 12 | Accepted suggestion: pin keys in contacts. | P1 builds key pinning and a key lookup route. |
-| 13 | Accepted suggestion: one-browser New divider in P0, relay read cursor in P1. | No change to the P0 and P1 split. |
-| 14 | No recommendation given, none accepted. | Open. Turn cap stays read-only in P0. Decide before P1. |
+| 11 | Ship option A in P1. Defer option B. Ticket opened: sigil#255. | P1 ships the card that opens the relay page. A later phase moves approval into the room after #242 to #245. |
+| 12 | Yes, pin keys in contacts. | P1 builds key pinning and a key lookup route. |
+| 13 | One-browser New divider in P0. Defer the relay read cursor. Ticket opened: sigil#256. | No change to the P0 and P1 split. |
+| 14 | Yes, managers edit the turn cap. | Turn cap stays read-only in P0. P1 adds the room settings route and the edit control (1 to 50). |
 
 ## 8. Failure modes and non-goals
 
@@ -319,19 +319,19 @@ Status as of 2026-11-22. Nothing is built yet. Each line names the phase that ow
 
 | Item | Phase | Status | Depends on |
 |---|---|---|---|
-| Live UI walkthrough with screenshots | Before P0 | Done: PR #252. The client on port 5173 was a stale 2026-10-30 build, and router, hold, and cap events were not reproduced. | Rebuild the client from main and sign in to close Q2 |
+| Live UI walkthrough with screenshots | Before P0 | Done, folded into section 10 of this plan (PR #252 closed). Router, hold, and cap events were not reproduced. | Rebuild and restart the live client from main, then sign in, to see those events |
 | Brand refresh beyond Rewrite Labs Console tokens (Q3) | P0 | Added to scope. Needs a design pass. | Live walkthrough evidence |
 | Optional purpose at room creation (Q9) | P0 | Approved | None |
 | Markdown for agent output (Q8) | P1 | Wanted. Needs a policy: safe subset, no raw HTML, no remote images. | Policy decision |
 | Remove the guest model (Q10): every participant is a user or a user's linked agent | P1 | Decided. Needs a plan to replace relay-custodial human keys with keys users hold. | Relay and identity work |
 | Approval card opens the relay page (Q11, option A) | P1 | Approved | #242 to #245 for hold delivery |
-| In-room approvals through AG-UI (Q11, option B) | Later than P1 | Planned | #242 to #245 |
+| In-room approvals through AG-UI (Q11, option B) | Later than P1 | Deferred. Ticket: sigil#255 (enhancement, phase2) | #242 to #245 |
 | Key lookup route and contact key pinning (Q12) | P1 | Approved | Relay route; Ed25519 WebCrypto check |
-| Cross-device read cursor (Q13) | P1 | Approved | Relay read of the ack cursor |
-| Turn cap editing (Q14) | P1 | Open | Room settings route; Chris decision |
-| Attachments (Q5) | P2 | Deferred | Relay support check |
-| PWA and Web Push (Q6) | P2 | Deferred | Nov 11 memo pause lifted |
-| Find in room and history windowing (Q7) | P2 | Deferred | Relay windowing |
+| Cross-device read cursor (Q13) | P1 | Approved. Ticket: sigil#256 (enhancement, phase2) | Relay read of the ack cursor |
+| Turn cap editing (Q14) | P1 | Approved | Room settings route |
+| Attachments (Q5) | P2 | Deferred. Ticket: sigil#253 (enhancement, phase2) | Relay support check |
+| PWA and Web Push (Q6) | P2 | Approved (pause lifted). Mobile approvals required. | Service worker; relay push route |
+| Find in room and history windowing (Q7) | P2 | Deferred. Ticket: sigil#254 (enhancement, phase2) | Relay windowing |
 | Handoff rooms, ask-first agent threads, presence | P2 | Deferred | Chris decisions on archive and thread semantics |
 
 New backlog stories from these answers (numbers continue section 6):
@@ -361,4 +361,41 @@ Model: `docs/superpowers/specs/statechart/RoomsPlan.tla`, with `p0.cfg` (hold st
 Not modeled: approver identity (the relay's WebAuthn ceremony enforces it, not the client), the 2 s poll lag, effects of the stream having no invocation frame, and Stop scope labels. The statechart run on the walkthrough in PR #252 covers the status line.
 
 To rerun: `statechart RoomsPlan.tla --config p0.cfg --view view.mjs --out out-p0`.
+
+## 10. Live walkthrough findings
+
+Source: the walkthrough doc and 13 screenshots in `docs/superpowers/specs/2026-11-22-rooms-web-live-walkthrough.md` and its folder (folded in from PR #252). Tag: [SCREENSHOT 2026-11-22] on a throwaway stack built from `origin/main` `b466cfa`, at 1440x900 and 375x812. The live stack was only read.
+
+Answer to Q2: the running client differs from main.
+
+1. **The running client is stale.** `127.0.0.1:5173` serves a 2026-10-30 build that predates PR #166 and parts of PR #141. The JavaScript is the same length. The CSS differs: cards grow to 85% of the pane instead of 44rem, the header is 64 px instead of 56 px, and mobile padding is missing. Part of the "tired" feeling may come from this stale CSS. Rebuild with `npm run build` in `packages/sigil-rooms-web`, then restart the `SigilStack_rooms-web` task, because a merge to main does not reach the running client.
+2. **Ports.** The running relay answers on 8791 (stream 8792, ingress 8796, public 8797), not 8765. `AGENTS.md` still lists 8765. This is why the earlier check found nothing.
+3. **The "tired" diagnosis is partly right.** The cause is chrome repetition and one-size cards, not the type scale, which already has four sizes (13, 14, 16, 20 px). Each message shows three lines of chrome for one line of text.
+4. **The Grok column does not exist on main.** Cards are 704 px wide but sit left of center, about 104 px left, with 336 px empty on the right. Card radius is 10 px against the Grok reference of about 20 px.
+5. **Four state gaps are confirmed:** raw endpoint ids as senders, system events as one gray line, enum tags as the roster, and no feedback when Stop is pressed with nothing running. The sidebar has no avatar, preview, time, unread count, or working dot. There is no purpose field, pinned shelf, search, New divider, day divider, or Jump to latest.
+6. **Not reproduced:** router, hold, and cap events, and the live OAuth sign-in. The raw cap and stopped rows are inferred from the same raw-event path.
+
+### Statechart of the status line
+
+The walkthrough model (`RoomUi.tla` with `today.cfg` and `plan.cfg`, in the walkthrough folder) checks four rules on today's client and on the plan's design:
+
+| Rule | Today | Plan |
+|---|---|---|
+| A running agent shows a working cue | Breaks | Holds |
+| Pressing Stop shows a result | Breaks | Holds |
+| A failure shows a plain sentence | Breaks | Breaks |
+| A capped room offers Continue | Breaks | Breaks |
+
+The plan breaks the last two because a "nothing to stop" note replaces the failure sentence or the Continue offer. **Plan change:** the "nothing to stop" message is a transient toast. The failure line and the cap banner stay on screen until the state changes. This applies to backlog story 2 and the status-line item in P0.
+
+### Effect on the backlog
+
+| Story | Change |
+|---|---|
+| 10 | The evidence now exists. Risk drops from Medium to Low-Medium, and Q2 is closed. |
+| 10a | Add: center the column and raise card radius toward 20 px. |
+| 1, 10b | Confirmed by the raw endpoint ids. |
+| 2 | Add the toast rule above. |
+| 6 | Confirmed: no divider or Jump to latest exists. |
+| New | Add "rebuild and restart the live client" as a pre-P0 chore, and fix the port in `AGENTS.md`. |
 
