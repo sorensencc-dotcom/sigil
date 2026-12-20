@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveGitHubId, cmdInviteCreate, cmdInviteRevoke, cmdIdentityRevoke } from './oauth-commands.mjs';
+import { resolveGitHubId, cmdInviteCreate, cmdInviteRevoke, cmdIdentityRevoke, normalizePinEmail } from './oauth-commands.mjs';
 
 const reply = (status, body) => async () => ({ status, ok: status >= 200 && status < 300, json: async () => { if (body instanceof Error) throw body; return body; } });
 
@@ -29,8 +29,13 @@ const O = ['--public-origin', 'https://relay.example'];
 test('invite create rejects bad argument combinations before touching network or database', async () => {
   const deps = { fetchImpl: noNetwork };
   await assert.rejects(cmdInviteCreate([], deps), /usage/);
-  await assert.rejects(cmdInviteCreate(['--self', '--login', 'a', ...O], deps), /--provider github is required/);
-  await assert.rejects(cmdInviteCreate(['--self', '--provider', 'google', '--login', 'a', ...O], deps), /--provider github is required/);
+  await assert.rejects(cmdInviteCreate(['--self', '--login', 'a', ...O], deps), /--provider must be github or google/);
+  await assert.rejects(cmdInviteCreate(['--self', '--provider', 'x', '--login', 'a', ...O], deps), /--provider must be github or google/);
+  await assert.rejects(cmdInviteCreate(['--self', '--provider', 'google', '--login', 'a', ...O], deps), /--login is not used with --provider google/);
+  await assert.rejects(cmdInviteCreate(['--self', '--provider', 'google', ...O], deps), /--email is required/);
+  await assert.rejects(cmdInviteCreate(['--self', '--provider', 'github', '--email', 'a@b.co', '--login', 'a', ...O], deps), /--email is not used with --provider github/);
+  await assert.rejects(cmdInviteCreate(['--self', '--provider', 'google', '--email', 'not-an-address', ...O], deps), /invalid email address/);
+  await assert.rejects(cmdInviteCreate(['--name', 'x', '--room', 'r:member', '--email', 'a@b.co', ...O], deps), /need --self or --human/);
   await assert.rejects(cmdInviteCreate(['--self', '--provider', 'github', '--login', 'a', '--room', 'r:member', ...O], deps), /--self does not take --room/);
   await assert.rejects(cmdInviteCreate(['--self', '--human', 'hum_x', '--provider', 'github', '--login', 'a', ...O], deps), /exclusive/);
   await assert.rejects(cmdInviteCreate(['--name', 'x', '--room', 'r:admin', ...O], deps), /role must be member or room_manager/);
@@ -42,7 +47,16 @@ test('invite create rejects bad argument combinations before touching network or
 
 test('invite revoke and identity revoke validate arguments', async () => {
   await assert.rejects(cmdInviteRevoke([]), /usage/);
-  await assert.rejects(cmdIdentityRevoke(['--login', 'a'], { fetchImpl: noNetwork }), /--provider github is required/);
+  await assert.rejects(cmdIdentityRevoke(['--login', 'a'], { fetchImpl: noNetwork }), /--provider must be github or google/);
   await assert.rejects(cmdIdentityRevoke(['--provider', 'github'], { fetchImpl: noNetwork }), /exactly one of/);
   await assert.rejects(cmdIdentityRevoke(['--provider', 'github', '--login', 'a', '--subject', '1'], { fetchImpl: noNetwork }), /exactly one of/);
+  await assert.rejects(cmdIdentityRevoke(['--provider', 'google', '--subject', '1', '--human', 'hum_x'], { fetchImpl: noNetwork }), /exactly one of/);
+  await assert.rejects(cmdIdentityRevoke(['--provider', 'google', '--login', 'a'], { fetchImpl: noNetwork }), /--login is GitHub only/);
+});
+
+test('normalizePinEmail lower-cases and trims, and rejects non-addresses', () => {
+  assert.equal(normalizePinEmail('  Ada@Example.COM '), 'ada@example.com');
+  for (const bad of ['', 'ada', 'ada@', '@example.com', 'a b@example.com', 'ada@example', undefined]) {
+    assert.throws(() => normalizePinEmail(bad), /invalid email address/);
+  }
 });

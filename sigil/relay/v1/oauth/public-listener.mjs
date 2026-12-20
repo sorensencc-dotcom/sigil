@@ -19,6 +19,7 @@ export function matchPublicRoute(method, rawUrl) {
   if (a !== 'v1') return null;
   if (b === 'auth' && c === 'oauth' && d && e === 'start' && segments.length === 5) return method === 'POST' ? 'oauth_public' : method === 'GET' ? 'oauth_start_get' : null;
   if (b === 'auth' && c === 'oauth' && d && e === 'callback' && segments.length === 5) return method === 'GET' ? 'oauth_public' : null;
+  if (b === 'auth' && c === 'providers' && segments.length === 3) return method === 'GET' ? 'oauth_public' : null;
   if (b === 'auth' && c === 'me' && segments.length === 3) return method === 'GET' ? 'oauth_session' : null;
   if (b === 'auth' && c === 'logout' && segments.length === 3) return method === 'POST' ? 'oauth_session' : null;
   if (b === 'me' && c === 'contacts' && segments.length === 3) return method === 'GET' || method === 'POST' ? 'contacts' : null;

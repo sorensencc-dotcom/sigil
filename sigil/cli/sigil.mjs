@@ -33,7 +33,7 @@ import { createRoomHumanSigner } from '../relay/v1/room-human-signer.mjs';
 import { loadWrapKey } from '../relay/v1/key-wrap.mjs';
 import { loadReplyTokens } from '../relay/v1/floor-warden-token.mjs';
 import { createRoomBotSigner } from '../relay/v1/room-bot-signer.mjs';
-import { validateOAuthConfig, resolvePublicPort, buildOAuthStack } from '../relay/v1/oauth/wiring.mjs';
+import { validateOAuthConfig, resolvePublicPort, buildOAuthStack, buildOAuthProviders, assertProviderIssuersNotAllowlisted } from '../relay/v1/oauth/wiring.mjs';
 import { RelayClient } from '../connectors/v1/relay-client.mjs';
 import { LocalOutbox } from '../connectors/v1/local-outbox.mjs';
 import { CLI_KINDS, createCli, isCliKind } from '../bridges/v1/cli-registry.mjs';
@@ -464,7 +464,10 @@ async function cmdRelayUp(argv) {
     validateOAuthConfig({
       databaseUrl, publicOrigin, port, publicPort,
       roomKeyWrapKey: opt(args, ['room-key-wrap-key']), roomHumanIdentity: humanIdentityPath,
-      providers: [{ name: 'github', issuer: 'https://github.com' }],
+    });
+    const oauthProviders = buildOAuthProviders({ env: process.env, enableMockOAuth });
+    assertProviderIssuersNotAllowlisted({
+      providers: Object.values(oauthProviders),
       oidcIssuerAllowlist: new Set((await repository.listOidcIssuerAllowlist()).map((entry) => entry.issuer)),
     });
     const operatorEntry = await repository.lookupTrustedEndpoint(loadIdentity(humanIdentityPath).endpoint_id);
@@ -472,7 +475,7 @@ async function cmdRelayUp(argv) {
       repository, publicOrigin, wrapKey: loadWrapKey(opt(args, ['room-key-wrap-key'])), operatorHumanId: operatorEntry.owner_id,
       ticketStore, stream: { closeSession: (sessionId) => stream.closeSession(sessionId) },
       roomRouteContext: () => ({ repository, registry, now: new Date(), stream, inboxDepthLimit: DEFAULT_INBOX_DEPTH_LIMIT, systemIdentity: roomSystemIdentity, logger: relayLogger, ticketStore, humanSigner, buildAcceptOptions }),
-      env: process.env, enableMockOAuth, logger: relayLogger,
+      env: process.env, enableMockOAuth, logger: relayLogger, providers: oauthProviders,
     });
     publicServer = publicStack.listener;
   } else if (enableMockOAuth) {
@@ -701,6 +704,7 @@ async function cmdRelayUp(argv) {
   if (publicAddress) {
     console.log(`Public origin: ${publicOrigin}`);
     console.log(`Cookie-only listener: 127.0.0.1:${publicAddress.port}`);
+    console.log(`Sign-in providers: ${Object.keys(publicStack?.providers ?? {}).join(', ')}`);
     console.log('Proxy table (dedicated hostname required):');
     console.log(`  /v1/*        -> 127.0.0.1:${publicAddress.port}   (includes the /v1/stream upgrade)`);
     console.log('  everything else -> sigil-rooms-web --auth-mode cookie');

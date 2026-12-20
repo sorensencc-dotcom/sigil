@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { GateHeader } from '../auth/GateHeader';
-import { START_URL } from './startUrl';
+import { SignInButtons } from './SignInButtons';
 
 // The invite token lives only in the URL fragment, which the browser never sends to a server.
 // It is held in memory for the form post and the fragment is cleared right away.
@@ -23,11 +23,8 @@ export function InvitePage({ theme, onThemeChange }: { theme?: string; onThemeCh
   return (
     <main className="gate">
       <GateHeader theme={theme} onThemeChange={onThemeChange} />
-      <p>You have been invited to Sigil rooms. Continue with GitHub to accept.</p>
-      <form method="post" action={START_URL}>
-        <input type="hidden" name="invite" value={invite} />
-        <button type="submit">Continue with GitHub</button>
-      </form>
+      <p>You have been invited to Sigil rooms. Sign in to accept.</p>
+      <SignInButtons invite={invite} />
     </main>
   );
 }

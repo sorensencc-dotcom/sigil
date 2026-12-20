@@ -18,6 +18,7 @@ export function createGitHubProvider({ clientId, clientSecret, endpoints = DEFAU
   };
   return {
     name: 'github',
+    label: 'GitHub',
     issuer,
     authorizeUrl({ state, codeChallenge, redirectUri }) {
       const url = new URL(endpoints.authorize);

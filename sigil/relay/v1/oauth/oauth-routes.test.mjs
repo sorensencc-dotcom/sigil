@@ -276,3 +276,34 @@ test('return_to anywhere other than the connector consent page is ignored', asyn
     assert.equal(res.headers.location, '/', `return_to ${returnTo} must not be followed`);
   }
 });
+
+test('GET /v1/auth/providers lists the configured providers by name and label, with no credential', async (t) => {
+  const h = await harness(t, { providerOverrides: { label: 'GitHub' } });
+  const res = await h.send('GET', '/v1/auth/providers');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['cache-control'], 'no-store');
+  assert.deepEqual(JSON.parse(res.body), { providers: [{ name: 'github', label: 'GitHub' }] });
+  assert.equal((await h.send('POST', '/v1/auth/providers', { headers: startHeaders, body: '{}' })).status, 404);
+});
+
+test('callback hands every token the provider returned, and the flow nonce, to resolveIdentity (ID-token providers)', async (t) => {
+  const seen = [];
+  const sent = {};
+  const h = await harness(t, {
+    providerOverrides: {
+      authorizeUrl({ state, nonce, codeChallenge }) { sent.nonce = nonce; return `https://idp.test/authorize?state=${state}&nonce=${nonce}&code_challenge=${codeChallenge}`; },
+      exchangeCode: async () => ({ idToken: 'id.tok.en' }),
+      resolveIdentity: async (args) => { seen.push(args); return { issuer: 'https://accounts.google.com', subject: 'g-1', email: 'a@example.com', emailVerified: true }; },
+    },
+  });
+  const { cookie, state } = await startFlow(h);
+  const res = await h.send('GET', `/v1/auth/oauth/github/callback?state=${state}&code=c`, { headers: { cookie: `${FLOW_COOKIE}=${cookie}` } });
+  assert.equal(res.status, 302);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].idToken, 'id.tok.en');
+  assert.ok(sent.nonce && sent.nonce.length >= 32);
+  assert.equal(seen[0].expectedNonce, sent.nonce);
+  assert.equal(h.calls.login[0].provider, 'github');
+  assert.equal(h.calls.login[0].authenticationMethod, 'oauth_github');
+  assert.ok(h.calls.reserve.some((r) => r.kind === 'oauth_provider_subject' && r.id === 'https://accounts.google.com|g-1'));
+});

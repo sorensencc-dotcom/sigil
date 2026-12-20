@@ -161,6 +161,10 @@ test('matchPublicRoute exact segments', () => {
   assert.equal(matchPublicRoute('PATCH', '/v1/me/contacts'), null);
   assert.equal(matchPublicRoute('GET', '/v1/me/contacts/ct_1'), null);
   assert.equal(matchPublicRoute('GET', '/v1/me/other'), null);
+  // The sign-in page reads which providers are on, before anyone is signed in.
+  assert.equal(matchPublicRoute('GET', '/v1/auth/providers'), 'oauth_public');
+  assert.equal(matchPublicRoute('POST', '/v1/auth/providers'), null);
+  assert.equal(matchPublicRoute('GET', '/v1/auth/providers/google'), null);
   // The sidebar lists the viewer's own join requests over the cookie listener; a missing route
   // showed "Not found" above the room list.
   assert.equal(matchPublicRoute('GET', '/v1/join-requests'), 'rooms');
