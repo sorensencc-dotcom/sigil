@@ -1,0 +1,26 @@
+.github/workflows/ci.yml
+  s_615b62b09d0471::t_a149a61cc33387 277
+  s_615b62b09d0471::t_d45eb9c2ef05a7 99-102,146-149,185-187,272-276,278-293
+sigil/scripts/autonomous-pr-policy.mjs
+  s_615b62b09d0471::t_a40e9f3f8b8cb4 55-67
+  s_615b62b09d0471::t_4df9c4f577e181 1-54,68-90
+tests/trm-agent_pr_size_caps_and_factory_gates.test.mjs
+  s_615b62b09d0471::t_a40e9f3f8b8cb4 42-44
+  s_615b62b09d0471::t_a149a61cc33387 1,3-4,7-15,17-41,45-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cc0e69bbeee7ae9bae0d38316ba146de11f15711",
+  "prompts": {},
+  "sessions": {
+    "s_615b62b09d0471": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2925f-004c-78d1-9902-ff709c40158a",
+        "model": "gpt-5.6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
