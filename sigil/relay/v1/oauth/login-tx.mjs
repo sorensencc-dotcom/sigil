@@ -48,7 +48,7 @@ async function recheckCreator(client, invite, rooms) {
 
 // Takes human then endpoint FOR SHARE (suspension updates humans first), and
 // requires both active and the endpoint a human endpoint owned by the human.
-async function lockActiveHumanEndpoint(client, humanId, endpointId) {
+export async function lockActiveHumanEndpoint(client, humanId, endpointId) {
   const h = await client.query(`SELECT status FROM humans WHERE human_id = $1 FOR SHARE`, [humanId]);
   const e = await client.query(`SELECT status, kind, owner_id FROM endpoints WHERE endpoint_id = $1 FOR SHARE`, [endpointId]);
   return h.rows[0]?.status === 'active' && e.rows[0]?.status === 'active' && e.rows[0]?.kind === 'human' && e.rows[0]?.owner_id === humanId;

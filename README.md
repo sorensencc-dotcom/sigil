@@ -115,6 +115,8 @@ Operator commands (each takes `--database-url`; `--identity` names the operator)
 | `sigil relay identity revoke --provider github (--login <login> \| --subject <id> \| --human <human_id>)` | Revokes the GitHub identity and its sessions, and closes its open streams. The person needs a new invite to return. |
 | `sigil relay identity revoke --provider google (--subject <sub> \| --human <human_id>)` | The same for Google. `--human` picks that person's one active Google sign-in. |
 
+A signed-in person manages their own sign-ins in Settings, "Sign-in methods": they can add another provider (it signs in to the same account, never matched by email) or remove one. Both need a sign-in in the last 5 minutes, and the page offers to sign in again when it is older. The sign-in in use and the last one cannot be removed. An account that already signs in someone else is refused.
+
 Sessions expire after 7 days idle or 7 days absolute. Logout and revocation close live sockets. `start` is protected by an exact `Origin` check (a browser form cannot send the `X-Sigil-CSRF` header); every other cookie-authenticated write needs both `Origin` and `X-Sigil-CSRF`.
 
 Known limitation: a targeted (`--human`) invite that reactivates a revoked identity is consumed but adds no rooms. Use `sigil human add-to-room` afterward.

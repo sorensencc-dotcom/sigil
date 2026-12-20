@@ -97,13 +97,14 @@ export function buildOAuthProviders({ env = process.env, enableMockOAuth = false
 export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHumanId, ticketStore, stream, roomRouteContext, env = process.env, enableMockOAuth = false, logger = null, providers = buildOAuthProviders({ env, enableMockOAuth }) }) {
   const flowStore = createFlowStore();
   // completeLoginImpl is deliberately not passed: it is a test-only seam.
-  const routes = createOAuthRoutes({ repository, providers, flowStore, ticketStore, stream, publicOrigin, wrapKey, operatorHumanId, readBody, logger });
+  const authenticateCookie = createCookieAuthenticator({ repository });
+  const routes = createOAuthRoutes({ repository, providers, flowStore, ticketStore, stream, publicOrigin, wrapKey, operatorHumanId, readBody, logger, authenticateCookie });
   const handleConnectorAuthorizeRoute = repository?.pool
     ? createConnectorAuthorizeRoute({ store: createConnectorOAuthStore(repository), providers, publicOrigin, operatorHumanId, readBody, repository, logger })
     : null;
   const listener = createPublicListener({
     publicOrigin,
-    authenticateCookie: createCookieAuthenticator({ repository }),
+    authenticateCookie,
     handleOAuthPublicRoute: routes.handleOAuthPublicRoute,
     handleOAuthSessionRoute: routes.handleOAuthSessionRoute,
     handleRoomRoute,

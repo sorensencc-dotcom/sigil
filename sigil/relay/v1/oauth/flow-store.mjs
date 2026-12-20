@@ -9,7 +9,7 @@ export function createFlowStore({ now = () => new Date(), ttlMs = 600_000, maxEn
     for (const [key, entry] of entries) if (entry.expiresAt <= t) entries.delete(key);
   };
   return {
-    start({ provider, inviteId = null, returnTo = null }) {
+    start({ provider, inviteId = null, returnTo = null, link = null }) {
       sweep();
       if (entries.size >= maxEntries) throw Object.assign(new Error('flow store full'), { code: 'FLOW_CAP' });
       const { value, hash } = newCookieSecret();
@@ -23,6 +23,9 @@ export function createFlowStore({ now = () => new Date(), ttlMs = 600_000, maxEn
         provider,
         inviteId,
         returnTo,
+        // Connected accounts: { humanId, endpointId, sessionId } of the session
+        // that asked to add this sign-in. The callback links instead of logging in.
+        link,
       };
       entries.set(hash, { flow, expiresAt: now().getTime() + ttlMs });
       return { cookieValue: value, flow };
