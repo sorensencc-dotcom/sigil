@@ -45,6 +45,7 @@ export function SenderChip({
   endpointId,
   ownerId,
   name,
+  avatar = true,
   members,
   viewer,
   ownerNameFor,
@@ -52,6 +53,8 @@ export function SenderChip({
   loginFor,
 }: {
   endpointId: string;
+  // A timeline row draws the avatar in its own column, so it asks the chip to leave it out.
+  avatar?: boolean;
   // The relay rejects an envelope whose sender.owner_id differs from the endpoint's owner.
   ownerId: string | null | undefined;
   name: string;
@@ -66,7 +69,7 @@ export function SenderChip({
   return (
     <span className="sender-chip" data-sender-kind={kind}>
       <span className="sender-line">
-        <SenderAvatar endpointId={endpointId} name={name} kind={kind} />
+        {avatar ? <SenderAvatar endpointId={endpointId} name={name} kind={kind} /> : null}
         <small className="sender">{name}</small>
         {kind !== 'unknown' ? <span className="kind-mark">{KIND_LABEL[kind]}</span> : null}
       </span>

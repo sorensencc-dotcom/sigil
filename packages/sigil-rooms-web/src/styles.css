@@ -256,9 +256,29 @@ input:disabled, textarea:disabled, select:disabled { opacity: 0.55; cursor: not-
   display: grid; gap: var(--space-xs); width: 100%; justify-self: stretch; padding: var(--row-pad);
   background: var(--color-paper-2); border: 0; border-radius: var(--card-radius); line-height: var(--row-leading); font-size: var(--row-size);
 }
-.timeline li[data-sender-kind='agent'], .thread-rows li[data-sender-kind='agent'] { background: var(--color-paper-3); }
+/* Message rows are flat: no card, the avatar in a left column, a soft tint on hover. Shape of the
+   avatar and the Agent label tell agents apart, so agent rows need no fill of their own. */
+.timeline li[data-sender-kind], .thread-rows li[data-sender-kind] {
+  --avatar-col: 28px;
+  position: relative; row-gap: var(--space-2xs);
+  padding: var(--space-xs) var(--space-sm) var(--space-xs) calc(var(--space-sm) * 2 + var(--avatar-col));
+  background: transparent; transition: background-color var(--dur-micro) var(--ease-out);
+}
+html[data-density='compact'] .timeline li[data-sender-kind], html[data-density='compact'] .thread-rows li[data-sender-kind] {
+  padding: var(--space-2xs) var(--space-xs) var(--space-2xs) calc(var(--space-xs) * 2 + var(--avatar-col));
+}
+.timeline li[data-sender-kind]:hover, .timeline li[data-sender-kind]:focus-within { background: var(--color-paper-2); }
+.thread-rows li[data-sender-kind]:hover, .thread-rows li[data-sender-kind]:focus-within { background: var(--color-paper); }
+.collapsed-exchange-rows li[data-sender-kind]:hover, .collapsed-exchange-rows li[data-sender-kind]:focus-within { background: var(--color-paper); }
+.row-avatar { position: absolute; top: var(--space-xs); left: var(--space-sm); display: flex; }
+html[data-density='compact'] .row-avatar { top: var(--space-2xs); left: var(--space-xs); }
+/* The time sits beside the name, which leaves the row's top right free for the toolbar. */
+.timeline li[data-sender-kind] .meta time, .thread-rows li[data-sender-kind] .meta time { margin-left: 0; }
+.timeline li[data-continued] > .row-avatar, .thread-rows li[data-continued] > .row-avatar { visibility: hidden; }
+/* Pending own rows line up with the text column. */
+.timeline li[data-pending], .thread-rows li[data-pending] { background: transparent; padding-left: calc(var(--space-sm) * 2 + 28px); color: var(--color-ink-2); }
 /* Own rows: a quiet paper-3 rule, no amber. */
-.timeline li[data-mine='true'], .thread-rows li[data-mine='true'] { justify-self: end; width: 85%; border-left: 3px solid var(--color-paper-3); }
+.timeline li[data-mine='true'], .thread-rows li[data-mine='true'] { border-left: 3px solid var(--color-paper-3); }
 .timeline li[aria-current='true'] { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* A row that continues the same sender drops its header from view; screen readers still get it. */
 .timeline li[data-continued] { margin-top: calc(var(--space-2xs) - var(--row-gap)); }
@@ -309,6 +329,26 @@ li[data-pending='failed'] .status { color: var(--color-bad); }
 .thread-rows li[data-root='true'] { border-color: var(--color-rule-2); }
 
 .row-actions { display: flex; gap: var(--space-2xs); margin-top: var(--space-2xs); margin-left: calc(-1 * var(--space-sm)); }
+/* The row's buttons float on its top edge and show on hover or keyboard focus, so a quiet timeline
+   reads as conversation. They stay in the DOM and the tab order the whole time. */
+.row-actions[data-floating] {
+  position: absolute; z-index: 2; top: calc(-1 * var(--space-sm)); right: var(--space-sm); margin: 0; padding: var(--space-3xs);
+  background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill);
+  box-shadow: 0 4px 12px color-mix(in oklab, var(--color-paper-3) 60%, transparent);
+  opacity: 0; transition: opacity var(--dur-micro) var(--ease-out);
+}
+.row-actions[data-floating] button, .row-actions[data-floating] .row-menu summary { min-height: 28px; padding: 0 var(--space-sm); }
+.row-actions[data-floating] .row-menu summary { display: inline-flex; align-items: center; border-radius: var(--radius-pill); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 500; list-style: none; }
+.row-actions[data-floating] .row-menu summary::-webkit-details-marker { display: none; }
+.row-actions[data-floating] .row-menu summary:hover { background: var(--color-paper-3); color: var(--color-ink); }
+.row-actions[data-floating] .row-menu-items { right: 0; top: calc(100% + var(--space-2xs)); }
+li:hover > .row-actions[data-floating], li:focus-within > .row-actions[data-floating],
+.row-actions[data-floating]:has([aria-expanded='true']), .row-actions[data-floating]:has(details[open]) { opacity: 1; }
+/* Touch screens have no hover: keep the buttons inline and visible. */
+@media (hover: none) {
+  .row-actions[data-floating] { position: static; opacity: 1; margin: var(--space-2xs) 0 0 calc(-1 * var(--space-sm)); padding: 0; background: transparent; border: 0; box-shadow: none; }
+}
+.row-replies { justify-self: start; min-height: 28px; margin-left: calc(-1 * var(--space-xs)); padding: 0 var(--space-xs); color: var(--color-cool); }
 .row-menu { display: inline-block; position: relative; }
 .row-menu summary { cursor: pointer; color: var(--color-muted); font-size: .8rem; }
 .row-menu-items { position: absolute; z-index: 2; display: grid; min-width: max-content; padding: var(--space-2xs); background: var(--color-paper-2); border: 1px solid var(--color-rule); border-radius: var(--radius-chip); }
@@ -385,8 +425,8 @@ li[data-kind='event'] .ghost { background: var(--color-paper-2); border-color: v
 @media (max-width: 60rem) {
   .sidebar { width: 15rem; }
   .timeline, .composer { padding-inline: var(--space-md); }
-  html:not([data-density='compact']) .timeline li,
-  html:not([data-density='compact']) .thread-rows li { padding: var(--space-sm); }
+  html:not([data-density='compact']) .timeline li:not([data-sender-kind], [data-pending]),
+  html:not([data-density='compact']) .thread-rows li:not([data-sender-kind], [data-pending]) { padding: var(--space-sm); }
   .room-header { padding-inline: var(--space-md); }
   .new-room { grid-template-columns: minmax(0, 1fr); }
   .thread { position: fixed; right: 0; top: 0; bottom: 0; z-index: 70; width: min(24rem, 100%); max-width: none; }

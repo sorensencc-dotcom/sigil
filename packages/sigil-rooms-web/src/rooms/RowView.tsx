@@ -6,6 +6,7 @@ import { previewText } from './threads';
 import type { LoginFor, NameFor, OwnerNameFor } from './useContacts';
 import type { RowTrustException } from './rowTrust';
 import { RowTrustMark } from './RowTrustMark';
+import { SenderAvatar } from './SenderAvatar';
 
 function RowMenu({ roomId, messageId, text }: { roomId?: string; messageId: string; text: string }) {
   const copy = (value: string) => navigator.clipboard.writeText(value);
@@ -97,22 +98,30 @@ export function RowView({
     );
   }
   const mine = sender !== null && envelope.sender.endpoint_id === sender;
+  const kind = senderKind(envelope.sender.endpoint_id, members);
+  const name = senderName(envelope.sender.endpoint_id, item.display_name, members, nameFor, loginFor);
+  // Flat row: the avatar sits in its own column, the sender line and text beside it, and the row's
+  // buttons float in a small toolbar that shows on hover or keyboard focus (always shown on touch).
   return (
 <li
   id={`message-${envelope.message_id}`}
   data-mine={mine ? 'true' : undefined}
-  data-sender-kind={senderKind(envelope.sender.endpoint_id, members)}
+  data-sender-kind={kind}
   data-room-seq={row.item!.room_seq}
   data-search-match={highlighted || undefined}
   aria-current={focused ? 'true' : undefined}
   data-row-trust={trust ?? undefined}
   data-continued={continued || undefined}
 >
+      <span className="row-avatar">
+        <SenderAvatar endpointId={envelope.sender.endpoint_id} name={name} kind={kind} />
+      </span>
       <div className="meta">
         <SenderChip
           endpointId={envelope.sender.endpoint_id}
           ownerId={envelope.sender.owner_id}
-          name={senderName(envelope.sender.endpoint_id, item.display_name, members, nameFor, loginFor)}
+          name={name}
+          avatar={false}
           members={members}
           viewer={sender}
           ownerNameFor={ownerNameFor}
@@ -123,7 +132,6 @@ export function RowView({
       </div>
       {trust ? <RowTrustMark state={trust} /> : null}
       <span className="text">{formatMentionText(envelope.body.text, nameFor, members)}</span>
-      <RowMenu roomId={roomId} messageId={envelope.message_id} text={envelope.body.text ?? ''} />
       {latestReplies.length > 0 && onReply ? (
         <button type="button" className="reply-preview" onClick={onReply}>
           {latestReplies.map((reply) => (
@@ -139,16 +147,13 @@ export function RowView({
           ))}
         </button>
       ) : null}
-      <div className="row-actions">
-        {onReply ? (
-          <>
-            <button type="button" className="ghost" onClick={onReply}>Reply</button>
-            {replies > 0 ? (
-              <button type="button" className="ghost" onClick={onReply}>{replies} {replies === 1 ? 'reply' : 'replies'}</button>
-            ) : null}
-          </>
-        ) : null}
+      {onReply && replies > 0 ? (
+        <button type="button" className="ghost row-replies" onClick={onReply}>{replies} {replies === 1 ? 'reply' : 'replies'}</button>
+      ) : null}
+      <div className="row-actions" data-floating="true">
+        {onReply ? <button type="button" className="ghost" onClick={onReply}>Reply</button> : null}
         {inspect}
+        <RowMenu roomId={roomId} messageId={envelope.message_id} text={envelope.body.text ?? ''} />
       </div>
     </li>
   );
