@@ -12,7 +12,7 @@ import { completeLogin } from './login-tx.mjs';
 import { listIdentities, removeIdentityTx } from './identities.mjs';
 import { PASSKEY_ISSUER, verifyAssertion, verifyRegistration } from './passkeys.mjs';
 import { loadPasskey, MAX_PASSKEYS_PER_HUMAN, passkeyLoginTx, registerPasskeyTx } from './passkey-store.mjs';
-import { createSoftAuthenticator } from '../../../integration/fixtures/soft-authenticator.mjs';
+import { createSoftAuthenticator } from './soft-authenticator.mjs';
 import { assertDisposableTestDatabase } from '../../../scripts/assert-disposable-test-db.mjs';
 import { applyMigrations } from '../../../scripts/apply-migrations.mjs';
 

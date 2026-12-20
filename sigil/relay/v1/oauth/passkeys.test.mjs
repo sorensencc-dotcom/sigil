@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createChallengeStore, userHandleFor, verifyAssertion, verifyRegistration } from './passkeys.mjs';
-import { createSoftAuthenticator } from '../../../integration/fixtures/soft-authenticator.mjs';
+import { createSoftAuthenticator } from './soft-authenticator.mjs';
 
 const ORIGIN = 'https://rooms.example.com';
 const RP_ID = 'rooms.example.com';

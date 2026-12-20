@@ -1,6 +1,6 @@
 // A software WebAuthn authenticator for tests: it builds the same attestation
 // objects and assertions a platform passkey would, so passkey sign-in can be
-// tested end to end without a browser. Test-only; never shipped.
+// tested end to end without a browser. Test-only: no relay code imports it.
 import crypto from 'node:crypto';
 
 // Minimal CBOR encoder for maps, byte strings, text, small ints and arrays.

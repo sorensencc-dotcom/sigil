@@ -498,7 +498,7 @@ function passkeyRepo({ issuedAt = NOW, stored = null, identityStatus = 'active',
 }
 
 async function registeredPasskey() {
-  const { createSoftAuthenticator } = await import('../../../integration/fixtures/soft-authenticator.mjs');
+  const { createSoftAuthenticator } = await import('./soft-authenticator.mjs');
   const { verifyRegistration } = await import('./passkeys.mjs');
   const auth = createSoftAuthenticator({ rpId: RP, origin: O });
   const reg = verifyRegistration({ credential: auth.create({ challenge: 'x' }), challenge: 'x', origin: O, rpId: RP });
@@ -590,7 +590,7 @@ test('adding a passkey needs a fresh sign-in, then stores it as a sign-in method
   assert.deepEqual(publicKey.excludeCredentials, [{ type: 'public-key', id: 'old-key' }]);
   assert.deepEqual(publicKey.pubKeyCredParams.map((p) => p.alg), [-7, -8, -257]);
 
-  const { createSoftAuthenticator } = await import('../../../integration/fixtures/soft-authenticator.mjs');
+  const { createSoftAuthenticator } = await import('./soft-authenticator.mjs');
   const auth = createSoftAuthenticator({ rpId: RP, origin: O, userHandle: publicKey.user.id });
   const res = await h2.send('POST', '/v1/auth/passkeys/register', { headers: csrf, body: JSON.stringify({ credential: auth.create({ challenge: publicKey.challenge }), label: '  Laptop  ' }) });
   assert.equal(res.status, 200, res.body);
@@ -606,7 +606,7 @@ test('adding a passkey needs a fresh sign-in, then stores it as a sign-in method
 
 test('adding a passkey refuses an answer for another site or without user verification', async (t) => {
   const csrf = json({ 'x-sigil-csrf': '1' });
-  const { createSoftAuthenticator } = await import('../../../integration/fixtures/soft-authenticator.mjs');
+  const { createSoftAuthenticator } = await import('./soft-authenticator.mjs');
   for (const auth of [createSoftAuthenticator({ rpId: 'evil.example', origin: O }), createSoftAuthenticator({ rpId: RP, origin: O, userVerified: false })]) {
     const repo = passkeyRepo({ issuedAt: new Date(NOW.getTime() - 60_000) });
     const h = await harness(t, { principal: PRINCIPAL, repoOverrides: repo.repoOverrides });
