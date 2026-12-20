@@ -67,7 +67,33 @@ export function useTextSize(): TextSize {
   return useSyncExternalStore(subscribe, loadTextSize);
 }
 
+// Room list width in CSS pixels, set by dragging the sidebar's edge or with the arrow keys on it.
+export const SIDEBAR_WIDTH_KEY = 'sigil.sidebarWidth';
+export const SIDEBAR_MIN = 200;
+export const SIDEBAR_MAX = 480;
+export const SIDEBAR_DEFAULT = 288;
+
+export function clampSidebarWidth(width: number): number {
+  if (!Number.isFinite(width)) return SIDEBAR_DEFAULT;
+  return Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width)));
+}
+
+export function loadSidebarWidth(): number {
+  const stored = read(SIDEBAR_WIDTH_KEY);
+  return stored === null ? SIDEBAR_DEFAULT : clampSidebarWidth(Number(stored));
+}
+
+export function applySidebarWidth(width: number) {
+  document.documentElement.style.setProperty('--sidebar-width', `${clampSidebarWidth(width)}px`);
+}
+
+export function saveSidebarWidth(width: number) {
+  write(SIDEBAR_WIDTH_KEY, String(clampSidebarWidth(width)));
+  applySidebarWidth(width);
+}
+
 export function applyStoredPrefs() {
   applyDensity(loadDensity());
   applyTextSize(loadTextSize());
+  applySidebarWidth(loadSidebarWidth());
 }

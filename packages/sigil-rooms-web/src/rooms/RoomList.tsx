@@ -135,10 +135,12 @@ export function RoomList({ selectedId, onSelect }: { selectedId: string | null; 
       <>
         {pinned.length > 0 ? (
           <nav aria-label="Pinned rooms">
+            <h2 className="sidebar-heading" aria-hidden="true">Pinned</h2>
             <ul className="pinned-shelf">{pinned.map(row)}</ul>
           </nav>
         ) : null}
         <nav aria-label="Rooms">
+          {pinned.length > 0 && rest.length > 0 ? <h2 className="sidebar-heading" aria-hidden="true">Rooms</h2> : null}
           <ul>{rest.map(row)}</ul>
         </nav>
       </>

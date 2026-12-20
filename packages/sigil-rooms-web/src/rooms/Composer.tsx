@@ -49,6 +49,10 @@ function Recipients({ preview, name }: { preview: RecipientPreview; name: (endpo
   );
 }
 
+function coarsePointer(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+}
+
 export function Composer({
   send,
   disabledReason,
@@ -128,6 +132,22 @@ export function Composer({
         onChange={(event) => {
           setText(event.target.value);
           setMention(activeMention(event.target.value, event.target.selectionStart));
+        }}
+        placeholder={coarsePointer() ? undefined : 'Enter to send, Shift+Enter for a new line'}
+        aria-keyshortcuts={coarsePointer() ? undefined : 'Enter'}
+        onKeyDown={(event) => {
+          // Enter sends, Shift+Enter adds a line. Leave the key alone while an input method is
+          // composing a character, with another modifier held, and on touch screens, whose
+          // keyboards have no Shift+Enter, so there Enter keeps adding a line and Send sends.
+          if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
+          if (event.nativeEvent.isComposing || coarsePointer()) return;
+          event.preventDefault();
+          const first = suggestions[0];
+          if (first) {
+            chooseMention(first);
+            return;
+          }
+          event.currentTarget.form?.requestSubmit();
         }}
       />
       {suggestions.length > 0 ? (

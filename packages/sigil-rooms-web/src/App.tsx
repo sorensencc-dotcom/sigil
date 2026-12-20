@@ -20,6 +20,7 @@ import { VerifiedEnvelopeInspector } from './rooms/VerifiedEnvelopeInspector';
 import { RoomHeader } from './rooms/RoomHeader';
 import { PendingJoinRequests } from './rooms/PendingJoinRequests';
 import { RoomList } from './rooms/RoomList';
+import { SidebarResizer } from './SidebarResizer';
 import { StatusLine } from './rooms/StatusLine';
 import { ThreadPanel } from './rooms/ThreadPanel';
 import { Timeline } from './rooms/Timeline';
@@ -207,6 +208,7 @@ function Shell({ theme, onThemeChange }: { theme: string; onThemeChange: (next: 
               </button>
             ) : null}
           </aside>
+          <SidebarResizer controls="rooms-drawer" />
           {drawerOpen ? <button type="button" className="scrim" aria-label="Close rooms" onClick={() => setDrawerOpen(false)} /> : null}
           <section className="pane">
             {roomId ? <RoomView key={roomId} roomId={roomId} onGone={onGone} focus={focus} live={live} /> : <p className="empty">Pick a room.</p>}
