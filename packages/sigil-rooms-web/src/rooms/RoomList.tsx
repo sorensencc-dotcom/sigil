@@ -4,7 +4,8 @@ import type { HistoryItem, Room } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { ErrorBanner } from '../errors/ErrorBanner';
 import { NewRoomForm } from './NewRoomForm';
-import { senderKind, senderMonogram, senderAvatarColor } from './SenderChip';
+import { senderKind } from './SenderChip';
+import { SenderAvatar } from './SenderAvatar';
 import { useMembers } from './useMembers';
 import { usePins } from './usePins';
 
@@ -70,14 +71,12 @@ function RoomRow({
         {faces.length > 0 ? (
           <span className="avatar-stack" aria-hidden="true">
             {faces.map((member) => (
-              <span
+              <SenderAvatar
                 key={member.endpoint_id}
-                className="sender-avatar"
-                data-sender-kind={senderKind(member.endpoint_id, members.data ?? [])}
-                data-color={senderAvatarColor(member.endpoint_id)}
-              >
-                {senderMonogram(member.endpoint_id)}
-              </span>
+                endpointId={member.endpoint_id}
+                name={member.display_name}
+                kind={senderKind(member.endpoint_id, members.data ?? [])}
+              />
             ))}
           </span>
         ) : null}

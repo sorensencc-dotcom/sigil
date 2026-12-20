@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Contact, Member } from '../api/types';
-import { SenderChip, actingForLabel, senderAvatarColor, senderKind, senderMonogram } from './SenderChip';
+import { SenderChip, actingForLabel, senderKind } from './SenderChip';
+import { senderAvatarColor } from './avatar';
 import { createOwnerNameFor } from './useContacts';
 
 function member(endpointId: string, ownerId: string | null, responseMode: Member['response_mode'], displayName = endpointId): Member {
@@ -45,17 +46,6 @@ describe('senderKind', () => {
   });
 });
 
-describe('sender avatars', () => {
-  it('derives a stable two-letter monogram and one of six stable colors from the endpoint id', () => {
-    expect(senderMonogram('ep_dana_bot')).toBe('DA');
-    expect(senderMonogram('ep_dana_bot')).toBe(senderMonogram('ep_dana_bot'));
-    expect(senderAvatarColor('ep_dana_bot')).toBe(senderAvatarColor('ep_dana_bot'));
-    expect(senderAvatarColor('ep_dana_bot')).toBeGreaterThanOrEqual(0);
-    expect(senderAvatarColor('ep_dana_bot')).toBeLessThan(6);
-    expect(new Set(Array.from({ length: 100 }, (_, i) => senderAvatarColor(`ep_member_${i}`))).size).toBe(6);
-  });
-});
-
 describe('actingForLabel', () => {
   it('names the owner from a human contact first', () => {
     const ownerNameFor = createOwnerNameFor([contact('human', 'usr_dana', 'Dana from contacts')]);
@@ -82,9 +72,12 @@ describe('actingForLabel', () => {
 
 describe('SenderChip', () => {
   it('shows an agent mark and the acting-for line', () => {
-    render(<SenderChip endpointId="ep_dana_bot" ownerId="usr_dana" name="Scout" members={members} viewer={null} />);
-    expect(screen.getByText('DA')).toHaveAttribute('data-sender-kind', 'agent');
-    expect(screen.getByText('DA')).toHaveAttribute('data-color', String(senderAvatarColor('ep_dana_bot')));
+    const { container } = render(<SenderChip endpointId="ep_dana_bot" ownerId="usr_dana" name="Scout" members={members} viewer={null} />);
+    const avatar = container.querySelector('.sender-avatar');
+    expect(avatar).toHaveAttribute('data-sender-kind', 'agent');
+    expect(avatar).toHaveAttribute('data-color', String(senderAvatarColor('ep_dana_bot')));
+    expect(avatar?.querySelector('svg.agent-glyph')).not.toBeNull();
+    expect(avatar).toHaveTextContent('');
     expect(screen.getByText('Scout')).toHaveClass('sender');
     expect(screen.getByText('Agent')).toBeInTheDocument();
     expect(screen.getByText('acting for Dana')).toBeInTheDocument();
@@ -92,14 +85,16 @@ describe('SenderChip', () => {
 
   it('shows a human mark and no acting-for line', () => {
     render(<SenderChip endpointId="ep_dana" ownerId="usr_dana" name="Dana" members={members} viewer={null} />);
-    expect(screen.getByText('DA')).toHaveAttribute('data-sender-kind', 'human');
+    expect(screen.getByText('D')).toHaveAttribute('data-sender-kind', 'human');
+    expect(screen.getByText('D').querySelector('svg')).toBeNull();
     expect(screen.getByText('Human')).toBeInTheDocument();
     expect(screen.queryByText(/acting for/)).toBeNull();
   });
 
   it('shows no mark for an unknown sender', () => {
     render(<SenderChip endpointId="ep_left" ownerId="usr_x" name="Left" members={members} viewer={null} />);
-    expect(screen.getByText('LE')).toHaveAttribute('data-sender-kind', 'unknown');
+    expect(screen.getByText('L')).toHaveAttribute('data-sender-kind', 'unknown');
+    expect(screen.getByText('L')).not.toHaveAttribute('data-color');
     expect(screen.getByText('Left')).toBeInTheDocument();
     expect(screen.queryByText('Human')).toBeNull();
     expect(screen.queryByText('Agent')).toBeNull();
