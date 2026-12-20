@@ -1,0 +1,23 @@
+docs/status-archive/2026-11.md
+  s_b480c08b74f9a1::t_57b93c9d160637 5-13
+STATUS.md
+  s_b480c08b74f9a1::t_4ae3302837edb2 10
+  s_b480c08b74f9a1::t_cd4dcc3a8dd073 12
+  s_b480c08b74f9a1::t_57b93c9d160637 5-9,11,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8c0acb967d4c6165886c33afdaeecbc61395c791",
+  "prompts": {},
+  "sessions": {
+    "s_b480c08b74f9a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55b75fdd-d09c-4d64-85e3-8c5d3db21cfa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
