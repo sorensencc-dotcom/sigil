@@ -165,6 +165,13 @@ input:disabled, textarea:disabled, select:disabled { opacity: 0.55; cursor: not-
 .sidebar .room-btn__name, .sidebar .room-btn__purpose { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar .room-btn__purpose, .room-purpose { color: var(--color-muted); font-size: var(--text-xs); font-weight: 400; }
 /* The active room is an act-here place, so it carries the amber rule. */
+.sidebar .room-btn { gap: var(--space-3xs); padding-block: var(--space-xs); }
+.sidebar .room-btn__top { display: flex; align-items: center; gap: var(--space-xs); width: 100%; min-width: 0; }
+.sidebar .room-btn__top .room-btn__name { flex: 1 1 auto; min-width: 0; }
+.sidebar .room-btn__time { flex: 0 0 auto; margin-left: auto; font-variant-numeric: tabular-nums; }
+.sidebar .pinned-shelf .room-btn__top { flex-direction: column; gap: var(--space-2xs); }
+.sidebar .pinned-shelf .room-btn__top .room-btn__name { flex: 0 1 auto; max-width: 100%; }
+.sidebar .pinned-shelf .room-btn__time, .sidebar .pinned-shelf .room-btn__preview { display: none; }
 .sidebar .room-btn[aria-current='true'] { background: var(--color-paper-3); border-color: var(--color-rule-2); color: var(--color-ink); font-weight: 500; box-shadow: inset 3px 0 0 var(--color-accent); }
 .sidebar .pin { order: -1; width: 40px; flex-shrink: 0; padding: 0; color: var(--color-muted); }
 .sidebar .pin[aria-pressed='true'] { color: var(--color-ink); }
@@ -214,7 +221,14 @@ input:disabled, textarea:disabled, select:disabled { opacity: 0.55; cursor: not-
 /* ── ROOM HEADER ────────────────────────────────────────── */
 .room { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .room-top { width: min(var(--column-max), calc(100% - 2rem)); margin: var(--space-sm) auto 0; }
-.room-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); min-height: 56px; padding: var(--space-xs) var(--space-md); background: var(--color-paper-2); border: 0; border-radius: 999px; }
+.room-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); min-height: 56px; padding: var(--space-xs) var(--space-2xs); background: transparent; border: 0; border-bottom: var(--rule-hair) solid var(--color-rule); border-radius: 0; }
+.room-subline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-xs); min-width: 0; color: var(--color-muted); font-size: var(--text-xs); }
+.room-subline > p + p::before { content: '·'; margin-right: var(--space-xs); }
+.member-count { margin: 0; }
+.room-actions .avatar-stack { display: inline-flex; align-items: center; margin-right: var(--space-3xs); }
+.room-actions .avatar-stack .sender-avatar { width: 22px; height: 22px; flex-basis: 22px; margin-left: -6px; font-size: 9px; box-shadow: 0 0 0 2px var(--color-paper); }
+.room-actions .avatar-stack .sender-avatar:first-child { margin-left: 0; }
+.avatar-more { margin-left: var(--space-2xs); color: var(--color-muted); font-size: var(--text-xs); }
 .room-top .roster, .room-top .trust-summary { margin-top: var(--space-sm); padding: var(--space-md); background: var(--color-paper-2); border-radius: var(--radius-card); }
 .room-heading { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .room-purpose { margin: 0; overflow-wrap: anywhere; }
@@ -296,7 +310,15 @@ html[data-density='compact'] .row-avatar { top: var(--space-2xs); left: var(--sp
 .mention-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--row-gap); max-width: var(--column-max); }
 .mention-list li { display: grid; gap: var(--space-xs); padding: var(--space-md); background: var(--color-paper-2); border: 0; border-radius: var(--radius-card); }
 .timeline li[data-kind='event'] { justify-self: center; width: auto; max-width: 100%; display: flex; align-items: center; gap: var(--space-sm); background: transparent; border: 0; padding: 0; color: var(--color-muted); font-size: var(--text-sm); }
-.timeline li[data-kind='event'] em { font-style: normal; }
+.timeline li[data-kind='event'] em { font-style: normal; color: var(--color-ink-2); }
+/* Events read as sentences with an icon per tone; the raw reason follows in a quieter voice. */
+.timeline li[data-kind='event'] { flex-wrap: wrap; justify-content: center; gap: var(--space-2xs) var(--space-xs); text-align: center; }
+.event-icon { flex: 0 0 auto; }
+.timeline li[data-event-tone='warn'] .event-icon { color: var(--color-bad); }
+.timeline li[data-event-tone='join'] .event-icon, .timeline li[data-event-tone='approval'] .event-icon { color: var(--color-ok); }
+.event-reason { color: var(--color-muted); overflow-wrap: anywhere; }
+.event-reason::before { content: '· '; }
+.timeline li[data-kind='event'] time { color: var(--color-muted); font-size: var(--text-xs); }
 .timeline li[data-pending] { border-style: dashed; }
 .collapsed-exchange-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
 .collapsed-exchange-count, .collapsed-exchange-participants { color: var(--color-muted); font-size: var(--text-sm); }
@@ -427,7 +449,7 @@ li[data-kind='event'] .ghost { background: var(--color-paper-2); border-color: v
   .timeline, .composer { padding-inline: var(--space-md); }
   html:not([data-density='compact']) .timeline li:not([data-sender-kind], [data-pending]),
   html:not([data-density='compact']) .thread-rows li:not([data-sender-kind], [data-pending]) { padding: var(--space-sm); }
-  .room-header { padding-inline: var(--space-md); }
+  .room-header { padding-inline: var(--space-2xs); }
   .new-room { grid-template-columns: minmax(0, 1fr); }
   .thread { position: fixed; right: 0; top: 0; bottom: 0; z-index: 70; width: min(24rem, 100%); max-width: none; }
   .envelope-drawer { position: fixed; inset: 0 0 0 auto; z-index: 80; width: min(24rem, 100%); max-width: none; padding: var(--space-md); }
@@ -445,7 +467,8 @@ li[data-kind='event'] .ghost { background: var(--color-paper-2); border-color: v
   .thread { inset: 0; width: auto; }
   .timeline li, .thread-rows li { max-width: 100%; }
   .timeline { padding: var(--space-md); }
-  .room-header, .composer { padding-inline: var(--space-md); }
+  .room-header { padding-inline: var(--space-2xs); }
+  .composer { padding-inline: var(--space-md); }
   .notices { padding-inline: var(--space-md); }
   button, .sidebar .room-btn, .sidebar .pin, .theme-toggle, .menu-btn { min-height: 44px; }
   .sidebar .pin, .theme-toggle, .menu-btn { width: 44px; }

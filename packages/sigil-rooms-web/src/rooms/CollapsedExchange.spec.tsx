@@ -98,7 +98,7 @@ describe('CollapsedExchange in the Timeline', () => {
     expect(screen.queryByRole('button', { name: /Show \d+ messages/ })).toBeNull();
     expect(screen.getByText('bot one first')).toBeInTheDocument();
     expect(screen.getByText('bot two answer')).toBeInTheDocument();
-    expect(screen.getByText('agent_cap_reached')).toBeInTheDocument();
+    expect(screen.getByText('Agents reached the turn limit for this thread')).toBeInTheDocument();
   });
 
   it('unfolds with a note when a row inside it fails its signature check', async () => {
@@ -160,7 +160,7 @@ describe('CollapsedExchange in the ThreadPanel', () => {
     await act(() => queryClient.invalidateQueries({ queryKey: historyKey('room_1') }));
     expect(await screen.findByRole('note')).toHaveTextContent('the agent turn cap was reached');
     expect(screen.getByText('reply two')).toBeInTheDocument();
-    expect(screen.getAllByText('agent_cap_reached')).toHaveLength(1);
+    expect(screen.getAllByText('Agents reached the turn limit for this thread')).toHaveLength(1);
   });
 
   it('unfolds when a reply in the thread fails its signature check', async () => {

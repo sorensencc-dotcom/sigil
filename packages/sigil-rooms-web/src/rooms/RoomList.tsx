@@ -6,6 +6,7 @@ import { ErrorBanner } from '../errors/ErrorBanner';
 import { NewRoomForm } from './NewRoomForm';
 import { senderKind } from './SenderChip';
 import { SenderAvatar } from './SenderAvatar';
+import { shortTime } from './shortTime';
 import { useMembers } from './useMembers';
 import { usePins } from './usePins';
 
@@ -68,23 +69,31 @@ function RoomRow({
         aria-describedby={describedBy}
         onClick={() => onSelect(room.conversation_id)}
       >
-        {faces.length > 0 ? (
-          <span className="avatar-stack" aria-hidden="true">
-            {faces.map((member) => (
-              <SenderAvatar
-                key={member.endpoint_id}
-                endpointId={member.endpoint_id}
-                name={member.display_name}
-                kind={senderKind(member.endpoint_id, members.data ?? [])}
-              />
-            ))}
-          </span>
-        ) : null}
-        <span className="room-btn__name" id={nameId}>{room.name}</span>
-        {working ? <span className="working-dot" title="Working" /> : null}
-        {room.description ? <span className="room-btn__purpose" id={`${id}-purpose`}>{room.description}</span> : null}
+        <span className="room-btn__top">
+          {faces.length > 0 ? (
+            <span className="avatar-stack" aria-hidden="true">
+              {faces.map((member) => (
+                <SenderAvatar
+                  key={member.endpoint_id}
+                  endpointId={member.endpoint_id}
+                  name={member.display_name}
+                  kind={senderKind(member.endpoint_id, members.data ?? [])}
+                />
+              ))}
+            </span>
+          ) : null}
+          <span className="room-btn__name" id={nameId}>{room.name}</span>
+          {working ? <span className="working-dot" title="Working" /> : null}
+          {preview ? (
+            <time className="room-btn__time" id={`${id}-time`} dateTime={preview.at} title={new Date(preview.at).toLocaleString()}>
+              <span aria-hidden="true">{shortTime(preview.at)}</span>
+              <span className="sr-only">{new Date(preview.at).toLocaleString()}</span>
+            </time>
+          ) : null}
+        </span>
+        {/* The purpose shows in the room header; the list keeps it for screen readers only. */}
+        {room.description ? <span className="room-btn__purpose sr-only" id={`${id}-purpose`}>{room.description}</span> : null}
         {preview ? <span className="room-btn__preview" id={`${id}-preview`}>{preview.sender}: {preview.text}</span> : null}
-        {preview ? <time id={`${id}-time`} dateTime={preview.at}>{new Date(preview.at).toLocaleString()}</time> : null}
       </button>
       <button
         className="pin"

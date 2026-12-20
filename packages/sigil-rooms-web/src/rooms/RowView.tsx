@@ -7,6 +7,7 @@ import type { LoginFor, NameFor, OwnerNameFor } from './useContacts';
 import type { RowTrustException } from './rowTrust';
 import { RowTrustMark } from './RowTrustMark';
 import { SenderAvatar } from './SenderAvatar';
+import { describeEvent, type EventTone } from './eventText';
 
 function RowMenu({ roomId, messageId, text }: { roomId?: string; messageId: string; text: string }) {
   const copy = (value: string) => navigator.clipboard.writeText(value);
@@ -22,6 +23,20 @@ function RowMenu({ roomId, messageId, text }: { roomId?: string; messageId: stri
       </div>
     </details>
   );
+}
+
+// One shape per tone, so the event's kind never rests on color alone.
+function EventIcon({ tone }: { tone: EventTone }) {
+  let shape;
+  switch (tone) {
+    case 'route': shape = <path d="M3 8 H11 M8 4.5 L11.5 8 L8 11.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />; break;
+    case 'stop': shape = <rect x="4" y="4" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.75" />; break;
+    case 'warn': shape = <path d="M8 2.5 L14 13 H2 Z M8 6.5 V9.5 M8 11.25 V11.3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />; break;
+    case 'join': shape = <path d="M8 3.5 V12.5 M3.5 8 H12.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />; break;
+    case 'approval': shape = <path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />; break;
+    default: shape = <><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M8 7.5 V11 M8 5 V5.05" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" /></>;
+  }
+  return <svg className="event-icon" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">{shape}</svg>;
 }
 
 function Stamp({ at }: { at: string }) {
@@ -85,9 +100,13 @@ export function RowView({
   ) : null;
   if (envelope.message_type === 'room.event') {
     const { kind, reason, thread_root_id: threadRootId } = envelope.body;
+    const sentence = describeEvent(envelope.body, (endpointId) => senderName(endpointId, undefined, members, nameFor, loginFor));
     return (
-      <li data-kind="event" data-room-seq={row.item!.room_seq} data-search-match={highlighted || undefined}>
-        <em>{kind}{reason ? `: ${reason}` : ''}</em>
+      <li data-kind="event" data-event-tone={sentence.tone} data-room-seq={row.item!.room_seq} data-search-match={highlighted || undefined}>
+        <EventIcon tone={sentence.tone} />
+        <em>{sentence.text}</em>
+        {reason ? <span className="event-reason">{reason}</span> : null}
+        <Stamp at={envelope.created_at} />
         <div className="row-actions">
           {kind === 'agent_cap_reached' && onContinue && threadRootId ? (
             <button type="button" className="ghost" onClick={() => onContinue(threadRootId)}>Continue</button>
