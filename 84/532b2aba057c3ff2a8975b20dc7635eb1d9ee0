@@ -1,0 +1,23 @@
+sigil/cli/agent-run-email.test.mjs
+  s_b480c08b74f9a1::t_2d57825efff9a0 77-79
+README.md
+  s_b480c08b74f9a1::t_6fa70666154fbb 241
+sigil/cli/sigil.mjs
+  s_b480c08b74f9a1::t_887ceb3b82417e 1323-1325,1328-1331,1411
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "84532b2aba057c3ff2a8975b20dc7635eb1d9ee0",
+  "prompts": {},
+  "sessions": {
+    "s_b480c08b74f9a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55b75fdd-d09c-4d64-85e3-8c5d3db21cfa",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
