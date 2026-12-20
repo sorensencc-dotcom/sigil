@@ -21,6 +21,8 @@ export async function createInvite(client, { name, createdByHumanId, rooms = [],
     if (missing.length) throw fail('ROUTE_NOT_AUTHORIZED', `creator does not manage: ${missing.join(', ')}`);
   }
   if (target) {
+    // A pin names one identity: a provider subject, or (Google) an email address.
+    if (Boolean(target.subject) === Boolean(target.email)) throw fail('INVALID_TARGET', 'a targeted invite pins exactly one of a subject or an email address');
     const { rows } = await client.query(
       `SELECT e.kind, e.status, e.owner_id FROM endpoints e WHERE e.endpoint_id = $1`, [target.endpointId]);
     const row = rows[0];
@@ -32,9 +34,9 @@ export async function createInvite(client, { name, createdByHumanId, rooms = [],
   const token = crypto.randomBytes(24).toString('base64url'); // 192 bits
   const expires = new Date(now.getTime() + ttlMs);
   await client.query(
-    `INSERT INTO room_invites (invite_id, token_hash, name, created_by_human_id, target_human_id, target_endpoint_id, target_issuer, target_subject, created_at, expires_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [inviteId, hashInviteToken(token), name, createdByHumanId, target?.humanId ?? null, target?.endpointId ?? null, target?.issuer ?? null, target?.subject ?? null, now.toISOString(), expires.toISOString()]);
+    `INSERT INTO room_invites (invite_id, token_hash, name, created_by_human_id, target_human_id, target_endpoint_id, target_issuer, target_subject, target_email, created_at, expires_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [inviteId, hashInviteToken(token), name, createdByHumanId, target?.humanId ?? null, target?.endpointId ?? null, target?.issuer ?? null, target?.subject ?? null, target?.email ?? null, now.toISOString(), expires.toISOString()]);
   for (const { roomId, role, admission = 'direct' } of rooms) {
     await client.query(`INSERT INTO room_invite_rooms (invite_id, room_id, role, admission) VALUES ($1,$2,$3,$4)`, [inviteId, roomId, role, admission]);
   }

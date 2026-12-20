@@ -8,6 +8,12 @@ import { loadConfigFile, resolveConfig } from './config-resolver.mjs';
 
 const DEFAULT_CLI_CONFIG = '.sigil/config.json';
 const GITHUB_ISSUER = 'https://github.com';
+const GOOGLE_ISSUER = 'https://accounts.google.com';
+// Providers an invite can be pinned to, and how the operator names the person:
+// GitHub by login (resolved to the immutable numeric id), Google by a verified
+// email address (Google's subject is opaque until the person signs in).
+const PIN_PROVIDERS = { github: { issuer: GITHUB_ISSUER, flag: 'login' }, google: { issuer: GOOGLE_ISSUER, flag: 'email' } };
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const GITHUB_API = 'https://api.github.com';
 const DAY_MS = 24 * 3600_000;
 const SELF_TTL_MS = 10 * 60_000;
@@ -15,10 +21,10 @@ const ROLES = new Set(['member', 'room_manager']);
 const LOGIN_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 
 const COMMON = { identity: { type: 'string' }, config: { type: 'string' }, 'database-url': { type: 'string' } };
-export const CREATE_USAGE = 'usage: sigil relay invite create (--name <name> --room <id>:<member|room_manager> [--room ...] | --self --provider github --login <name> [--endpoint <id>] | --human <human_id> --provider github --login <name> [--endpoint <id>] [--room <id>:<role> ...]) --public-origin <https origin> [--identity path] [--config path] [--database-url url]';
+export const CREATE_USAGE = 'usage: sigil relay invite create (--name <name> --room <id>:<member|room_manager> [--room ...] | --self (--provider github --login <name> | --provider google --email <address>) [--endpoint <id>] | --human <human_id> (--provider github --login <name> | --provider google --email <address>) [--endpoint <id>] [--room <id>:<role> ...]) --public-origin <https origin> [--identity path] [--config path] [--database-url url]';
 export const LIST_USAGE = 'usage: sigil relay invite list [--database-url url]';
 export const REVOKE_USAGE = 'usage: sigil relay invite revoke <invite_id> [--identity path] [--config path] [--database-url url]';
-export const IDENTITY_REVOKE_USAGE = 'usage: sigil relay identity revoke --provider github (--login <name> | --subject <id>) [--identity path] [--config path] [--database-url url]';
+export const IDENTITY_REVOKE_USAGE = 'usage: sigil relay identity revoke (--provider github (--login <name> | --subject <id> | --human <human_id>) | --provider google (--subject <sub> | --human <human_id>)) [--identity path] [--config path] [--database-url url]';
 
 function parseRooms(specs = []) {
   return specs.map((spec) => {
@@ -48,8 +54,17 @@ export async function resolveGitHubId(login, { fetchImpl = fetch, apiBase = GITH
   return String(json.id);
 }
 
-function requireGitHub(values, usage) {
-  if (values.provider !== 'github') throw new Error(`${usage} (--provider github is required; github is the only provider)`);
+function requirePinProvider(values, usage) {
+  const pin = PIN_PROVIDERS[values.provider];
+  if (!pin) throw new Error(`${usage} (--provider must be ${Object.keys(PIN_PROVIDERS).join(' or ')})`);
+  return pin;
+}
+
+// Normalizes an email pin. Stored lower-case; matched without case.
+export function normalizePinEmail(raw) {
+  const email = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (!EMAIL_PATTERN.test(email) || email.length > 254) throw new Error(`invalid email address "${raw}"`);
+  return email;
 }
 
 function actorFromIdentity(values, usage, { required }) {
@@ -86,7 +101,7 @@ export async function cmdInviteCreate(argv, { fetchImpl, apiBase, log = console.
     args: argv,
     options: {
       ...COMMON, name: { type: 'string' }, room: { type: 'string', multiple: true }, self: { type: 'boolean' }, human: { type: 'string' },
-      provider: { type: 'string' }, login: { type: 'string' }, endpoint: { type: 'string' }, 'public-origin': { type: 'string' },
+      provider: { type: 'string' }, login: { type: 'string' }, email: { type: 'string' }, endpoint: { type: 'string' }, 'public-origin': { type: 'string' },
     },
   });
   const rooms = parseRooms(values.room);
@@ -94,14 +109,18 @@ export async function cmdInviteCreate(argv, { fetchImpl, apiBase, log = console.
   if (values.self && values.human) throw new Error(`${CREATE_USAGE} (--self and --human are exclusive)`);
   if (values.self && rooms.length) throw new Error(`${CREATE_USAGE} (--self does not take --room)`);
   if (pinned && values.name) throw new Error(`${CREATE_USAGE} (--name is for an unpinned invite)`);
-  if (!pinned && (values.provider || values.login || values.endpoint)) throw new Error(`${CREATE_USAGE} (--provider, --login and --endpoint need --self or --human)`);
+  if (!pinned && (values.provider || values.login || values.email || values.endpoint)) throw new Error(`${CREATE_USAGE} (--provider, --login, --email and --endpoint need --self or --human)`);
+  let pin = null;
   if (pinned) {
-    requireGitHub(values, CREATE_USAGE);
-    if (!values.login) throw new Error(`${CREATE_USAGE} (--login is required)`);
+    pin = requirePinProvider(values, CREATE_USAGE);
+    const other = pin.flag === 'login' ? 'email' : 'login';
+    if (values[other]) throw new Error(`${CREATE_USAGE} (--${other} is not used with --provider ${values.provider})`);
+    if (!values[pin.flag]) throw new Error(`${CREATE_USAGE} (--${pin.flag} is required)`);
   } else if (!values.name) throw new Error(CREATE_USAGE);
+  const email = pin?.flag === 'email' ? normalizePinEmail(values.email) : null;
   const origin = publicOrigin(values);
   const actorHumanId = actorFromIdentity(values, CREATE_USAGE, { required: true });
-  const subject = pinned ? await resolveGitHubId(values.login, { fetchImpl, apiBase }) : null;
+  const subject = pin?.flag === 'login' ? await resolveGitHubId(values.login, { fetchImpl, apiBase }) : null;
 
   const created = await withRepository(values, 'invite create', (repository) => repository.withTransaction(async (client) => {
     let target = null;
@@ -115,10 +134,10 @@ export async function cmdInviteCreate(argv, { fetchImpl, apiBase, log = console.
         if (rows.length > 1) throw new Error(`${humanId} has ${rows.length} human endpoints; pass --endpoint <id> (${rows.map((r) => r.endpoint_id).join(', ')})`);
         endpointId = rows[0].endpoint_id;
       }
-      target = { humanId, endpointId, issuer: GITHUB_ISSUER, subject };
+      target = { humanId, endpointId, issuer: pin.issuer, subject, email };
     }
     return createInvite(client, {
-      name: pinned ? values.login : values.name, createdByHumanId: actorHumanId, rooms, target, ttlMs: values.self ? SELF_TTL_MS : DAY_MS, now,
+      name: pinned ? (values.login ?? email) : values.name, createdByHumanId: actorHumanId, rooms, target, ttlMs: values.self ? SELF_TTL_MS : DAY_MS, now,
     });
   }));
   log(`invite_id: ${created.invite_id}`);
@@ -149,29 +168,40 @@ export async function cmdInviteRevoke(argv, { log = console.log, now = new Date(
 // One transaction: identity, its live sessions, the audit row, and the NOTIFY
 // (delivered on commit) so a running relay closes sockets the identity holds.
 export async function cmdIdentityRevoke(argv, { fetchImpl, apiBase, log = console.log, now = new Date() } = {}) {
-  const { values } = parseArgs({ args: argv, options: { ...COMMON, provider: { type: 'string' }, login: { type: 'string' }, subject: { type: 'string' } } });
-  requireGitHub(values, IDENTITY_REVOKE_USAGE);
-  if (Boolean(values.login) === Boolean(values.subject)) throw new Error(`${IDENTITY_REVOKE_USAGE} (pass exactly one of --login or --subject)`);
+  const { values } = parseArgs({ args: argv, options: { ...COMMON, provider: { type: 'string' }, login: { type: 'string' }, subject: { type: 'string' }, human: { type: 'string' } } });
+  const pin = requirePinProvider(values, IDENTITY_REVOKE_USAGE);
+  if (values.login && values.provider !== 'github') throw new Error(`${IDENTITY_REVOKE_USAGE} (--login is GitHub only)`);
+  if ([values.login, values.subject, values.human].filter(Boolean).length !== 1) throw new Error(`${IDENTITY_REVOKE_USAGE} (pass exactly one of --login, --subject or --human)`);
   const actorHumanId = actorFromIdentity(values, IDENTITY_REVOKE_USAGE, { required: false });
-  const subject = values.subject ?? await resolveGitHubId(values.login, { fetchImpl, apiBase });
+  const issuer = pin.issuer;
   const stamp = now.toISOString();
+  const lookedUp = values.login ? await resolveGitHubId(values.login, { fetchImpl, apiBase }) : values.subject ?? null;
 
   const result = await withRepository(values, 'identity revoke', (repository) => repository.withTransaction(async (client) => {
+    let subject = lookedUp;
+    if (!subject) {
+      // --human: that person's one active sign-in with this provider.
+      const { rows } = await client.query(
+        `SELECT subject FROM oidc_identities WHERE issuer = $1 AND human_id = $2 AND verified_via = 'oauth' AND status = 'active' ORDER BY subject`, [issuer, values.human]);
+      if (rows.length === 0) throw new Error(`no active OAuth-verified ${values.provider} identity for ${values.human}`);
+      if (rows.length > 1) throw new Error(`${values.human} has ${rows.length} active ${values.provider} identities; pass --subject (${rows.map((r) => r.subject).join(', ')})`);
+      subject = rows[0].subject;
+    }
     const updated = await client.query(
       `UPDATE oidc_identities SET status = 'revoked' WHERE issuer = $1 AND subject = $2 AND verified_via = 'oauth' RETURNING human_id`,
-      [GITHUB_ISSUER, subject]);
-    if (!updated.rows[0]) throw new Error(`no OAuth-verified github identity with subject ${subject}`);
+      [issuer, subject]);
+    if (!updated.rows[0]) throw new Error(`no OAuth-verified ${values.provider} identity with subject ${subject}`);
     const humanId = updated.rows[0].human_id;
     const sessions = await client.query(
       `UPDATE human_sessions SET revoked_at = now() WHERE identity_issuer = $1 AND identity_subject = $2 AND revoked_at IS NULL AND expires_at > now()`,
-      [GITHUB_ISSUER, subject]);
+      [issuer, subject]);
     await client.query(
       `INSERT INTO audit_events (event_id, event_type, subject_id, actor_human_id, object_type, object_id, outcome, created_at)
        VALUES ($1,'oidc_identity.revoked',$2,$3,'oidc_identity',$4,'success',$5)`,
-      [`audit_${crypto.randomUUID()}`, `${GITHUB_ISSUER}|${subject}`, actorHumanId, subject, stamp]);
+      [`audit_${crypto.randomUUID()}`, `${issuer}|${subject}`, actorHumanId, subject, stamp]);
     await publishAdmin(client, { type: 'identity.revoked', human_id: humanId });
-    return { human_id: humanId, sessions: sessions.rowCount };
+    return { human_id: humanId, subject, sessions: sessions.rowCount };
   }));
-  log(`revoked github identity ${subject} for ${result.human_id}; sessions revoked: ${result.sessions}`);
-  return result;
+  log(`revoked ${values.provider} identity ${result.subject} for ${result.human_id}; sessions revoked: ${result.sessions}`);
+  return { human_id: result.human_id, sessions: result.sessions };
 }

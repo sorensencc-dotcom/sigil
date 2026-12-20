@@ -96,3 +96,16 @@ Spec: `docs/superpowers/specs/2026-10-11-sigil-rooms-third-party-login-design.md
 
 - A targeted invite (`--human <human_id>`) that reactivates a previously revoked identity is consumed, but it adds no rooms. Add rooms afterward with `sigil human add-to-room`.
 - Sessions expire after 7 days idle or 7 days absolute, whichever comes first.
+
+## Google (after #434)
+
+Run these once the GitHub steps above pass, to prove Google against the real provider.
+
+1. In Google Cloud console, open APIs & Services, then the OAuth consent screen. Choose External, fill in the app name and your support email, and add the scopes `openid`, `email` and `profile` only. While the app is in Testing, only the Google accounts you add as test users can sign in; publish the app (these three scopes need no Google review) when guests outside that list should sign in.
+2. Under Credentials, create an OAuth client ID of type "Web application". Authorized JavaScript origins: none needed. Authorized redirect URI: `https://<hostname>/v1/auth/oauth/google/callback`. If Google rejects the hostname, record it here and use a domain you own: `____________`.
+3. Put the client id and secret in the relay's environment as `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` (a secrets file, never a committed config) and restart the relay. Expect no startup error, and `curl https://<hostname>/v1/auth/providers` to list `google` before `github`.
+4. Link Google to yourself: `sigil relay invite create --self --provider google --email <your Google address> --public-origin https://<hostname>`. Open the link, choose Continue with Google, and pick that account. Expect to land in your rooms as the same person you are with GitHub (same rooms, Create room visible).
+5. Open the same kind of `--self` link and sign in with a different Google account. Expect `denied`, and `sigil relay invite list` to show the link still open.
+6. Make a guest link (`invite create --name Guest --room <id>:member`) and have someone with no GitHub account sign in with Google on a phone. Expect them in the room.
+7. Revoke: `sigil relay identity revoke --provider google --human <guest human_id>`. Expect the guest's open tab to drop and their next Google sign-in not to complete.
+
