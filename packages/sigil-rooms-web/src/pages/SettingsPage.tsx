@@ -6,6 +6,7 @@ import type { ApiClient } from '../api/client';
 import { ErrorBanner } from '../errors/ErrorBanner';
 import { contactsKey, useContacts } from '../rooms/useContacts';
 import { DisplaySettings } from './DisplaySettings';
+import { SignInMethods } from './SignInMethods';
 
 interface EndpointOption {
   endpointId: string;
@@ -27,7 +28,7 @@ async function contactEndpoints(client: ApiClient, selfEndpoint: string | null, 
 }
 
 export function SettingsPage({ onBackToRooms }: { onBackToRooms: () => void }) {
-  const { client, session } = useAuth();
+  const { client, session, mode } = useAuth();
   const selfEndpoint = useSelfEndpoint();
   const queryClient = useQueryClient();
   const contacts = useContacts();
@@ -182,6 +183,7 @@ export function SettingsPage({ onBackToRooms }: { onBackToRooms: () => void }) {
           </div>
         ) : null}
       </section>
+      {mode === 'cookie' ? <SignInMethods /> : null}
       <DisplaySettings />
       <footer className="endorsement">Sigil rooms · by Rewrite Labs</footer>
     </section>

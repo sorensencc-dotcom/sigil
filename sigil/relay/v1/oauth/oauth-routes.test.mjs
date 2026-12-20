@@ -53,6 +53,7 @@ async function harness(t, { providerOverrides = {}, invites = {}, limits = {}, r
     now: () => NOW,
     readBody: async (request) => { let raw = ''; for await (const c of request) raw += c; return raw; },
     completeLoginImpl: completeLoginImpl ?? (async (args) => { calls.login.push(args); return { outcome: 'login', human_id: 'usr_g', endpoint_id: 'ep_g' }; }),
+    authenticateCookie: async () => principal,
   });
   const server = createPublicListener({
     publicOrigin: O,
@@ -306,4 +307,150 @@ test('callback hands every token the provider returned, and the flow nonce, to r
   assert.equal(h.calls.login[0].provider, 'github');
   assert.equal(h.calls.login[0].authenticationMethod, 'oauth_github');
   assert.ok(h.calls.reserve.some((r) => r.kind === 'oauth_provider_subject' && r.id === 'https://accounts.google.com|g-1'));
+});
+
+
+// --- Connected accounts (#434 step 4) ------------------------------------
+
+const PRINCIPAL = { human_id: 'usr_ada', endpoint_id: 'ep_ada', session_id: 'sess_ada', display_name: 'Ada' };
+const GH = 'https://github.com';
+
+function accountsRepo({ issuedAt = NOW, identities = [], txClient = null, sessionIssuer = GH, sessionSubject = '1' } = {}) {
+  const queries = [];
+  return {
+    queries,
+    repoOverrides: {
+      pool: {
+        query: async (sql, params) => {
+          queries.push({ sql, params });
+          if (/FROM human_sessions WHERE session_id/.test(sql)) {
+            return { rows: params[0] === PRINCIPAL.session_id ? [{ human_id: PRINCIPAL.human_id, endpoint_id: PRINCIPAL.endpoint_id, issued_at: issuedAt, identity_issuer: sessionIssuer, identity_subject: sessionSubject }] : [] };
+          }
+          if (/FROM oidc_identities\s+WHERE human_id/.test(sql)) return { rows: identities };
+          return { rows: [] };
+        },
+      },
+      withTransaction: async (fn) => fn(txClient ?? { query: async () => ({ rows: [] }) }),
+      createOidcIdentity: async (args) => { queries.push({ create: args }); return args; },
+    },
+  };
+}
+
+const linkStart = (h, provider = 'github') => h.send('POST', `/v1/auth/oauth/${provider}/start`, { headers: { origin: O, 'content-type': 'application/x-www-form-urlencoded', cookie: `${SESSION_COOKIE}=s` }, body: 'intent=link' });
+
+test('adding a sign-in with no session goes back to Settings without starting a flow', async (t) => {
+  const repo = accountsRepo();
+  const h = await harness(t, { repoOverrides: repo.repoOverrides });
+  const res = await linkStart(h);
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.location, '/settings?accounts=signed_out');
+  assert.equal(h.calls.authorizeUrl, 0);
+});
+
+test('adding a sign-in needs a session issued in the last 5 minutes', async (t) => {
+  const repo = accountsRepo({ issuedAt: new Date(NOW.getTime() - 6 * 60_000) });
+  const h = await harness(t, { principal: PRINCIPAL, repoOverrides: repo.repoOverrides });
+  const res = await linkStart(h);
+  assert.equal(res.headers.location, '/settings?accounts=reauth_required');
+  assert.equal(h.calls.authorizeUrl, 0);
+});
+
+test('a fresh session starts a link flow bound to that session', async (t) => {
+  const repo = accountsRepo({ issuedAt: new Date(NOW.getTime() - 60_000) });
+  const h = await harness(t, { principal: PRINCIPAL, repoOverrides: repo.repoOverrides });
+  const res = await linkStart(h);
+  assert.equal(res.status, 302);
+  assert.equal(h.calls.authorizeUrl, 1);
+  const flow = h.flowStore.take(cookieOf(res, FLOW_COOKIE));
+  assert.deepEqual(flow.link, { humanId: 'usr_ada', endpointId: 'ep_ada', sessionId: 'sess_ada' });
+});
+
+test('a link callback attaches the identity to the session human, logs no one in, and returns to Settings', async (t) => {
+  const tx = { calls: [], query: async (sql) => {
+    tx.calls.push(sql);
+    if (/FROM humans WHERE human_id/.test(sql)) return { rows: [{ status: 'active' }] };
+    if (/FROM endpoints WHERE endpoint_id/.test(sql)) return { rows: [{ status: 'active', kind: 'human', owner_id: 'usr_ada' }] };
+    return { rows: [] };
+  } };
+  const repo = accountsRepo({ issuedAt: new Date(NOW.getTime() - 60_000), txClient: tx });
+  const h = await harness(t, { principal: PRINCIPAL, repoOverrides: repo.repoOverrides, providerOverrides: { resolveIdentity: async () => ({ issuer: 'https://accounts.google.com', subject: 'g-1', email: 'ada@example.com', emailVerified: true }) } });
+  const start = await linkStart(h);
+  const cookie = cookieOf(start, FLOW_COOKIE);
+  const state = new URL(start.headers.location).searchParams.get('state');
+  const res = await h.send('GET', `/v1/auth/oauth/github/callback?state=${state}&code=c`, { headers: { cookie: `${FLOW_COOKIE}=${cookie}; ${SESSION_COOKIE}=s` } });
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.location, '/settings?accounts=linked');
+  const set = [].concat(res.headers['set-cookie'] ?? []);
+  assert.ok(!set.some((c) => c.startsWith('__Host-sigil_session=') && !/Max-Age=0/.test(c)), 'no new session cookie');
+  assert.equal(h.calls.login.length, 0, 'completeLogin is not called');
+  const created = repo.queries.find((q) => q.create);
+  assert.deepEqual({ issuer: created.create.issuer, subject: created.create.subject, humanId: created.create.humanId, endpointId: created.create.endpointId, verifiedVia: created.create.verifiedVia },
+    { issuer: 'https://accounts.google.com', subject: 'g-1', humanId: 'usr_ada', endpointId: 'ep_ada', verifiedVia: 'oauth' });
+  assert.ok(tx.calls.some((sql) => /oidc_identity\.linked|INSERT INTO audit_events/.test(sql)));
+});
+
+test('a link callback in a browser without the starting session links nothing', async (t) => {
+  const repo = accountsRepo({ issuedAt: new Date(NOW.getTime() - 60_000) });
+  const h = await harness(t, { principal: PRINCIPAL, repoOverrides: repo.repoOverrides });
+  const start = await linkStart(h);
+  const cookie = cookieOf(start, FLOW_COOKIE);
+  const state = new URL(start.headers.location).searchParams.get('state');
+  // No session cookie on the callback.
+  const res = await h.send('GET', `/v1/auth/oauth/github/callback?state=${state}&code=c`, { headers: { cookie: `${FLOW_COOKIE}=${cookie}` } });
+  assert.equal(res.headers.location, '/settings?accounts=signed_out');
+  assert.ok(!repo.queries.some((q) => q.create));
+});
+
+test('a cancelled link flow returns to Settings, not the login page', async (t) => {
+  const repo = accountsRepo({ issuedAt: new Date(NOW.getTime() - 60_000) });
+  const h = await harness(t, { principal: PRINCIPAL, repoOverrides: repo.repoOverrides });
+  const start = await linkStart(h);
+  const cookie = cookieOf(start, FLOW_COOKIE);
+  const state = new URL(start.headers.location).searchParams.get('state');
+  const res = await h.send('GET', `/v1/auth/oauth/github/callback?state=${state}&error=access_denied`, { headers: { cookie: `${FLOW_COOKIE}=${cookie}; ${SESSION_COOKIE}=s` } });
+  assert.equal(res.headers.location, '/settings?accounts=cancelled');
+});
+
+test('GET /v1/auth/identities lists the person\'s sign-ins, marks the current one, and says how long changes are open', async (t) => {
+  const repo = accountsRepo({
+    issuedAt: new Date(NOW.getTime() - 60_000),
+    identities: [{ issuer: GH, subject: '1', created_at: new Date('2029-01-01T00:00:00Z') }, { issuer: 'https://accounts.google.com', subject: 'g-1', created_at: new Date('2029-02-01T00:00:00Z') }],
+  });
+  const h = await harness(t, { principal: PRINCIPAL, repoOverrides: repo.repoOverrides, providerOverrides: { label: 'GitHub', issuer: GH } });
+  const res = await h.send('GET', '/v1/auth/identities');
+  assert.equal(res.status, 200);
+  const body = JSON.parse(res.body);
+  assert.deepEqual(body.identities.map((i) => [i.provider, i.label, i.current]), [['github', 'GitHub', true], [null, 'https://accounts.google.com', false]]);
+  assert.deepEqual(body.providers, [{ name: 'github', label: 'GitHub' }]);
+  assert.equal(body.reauth_until, new Date(NOW.getTime() - 60_000 + 5 * 60_000).toISOString());
+});
+
+test('POST /v1/auth/identities/remove needs a fresh sign-in, and refuses the sign-in in use', async (t) => {
+  const csrf = { origin: O, 'x-sigil-csrf': '1', 'content-type': 'application/json' };
+  const stale = accountsRepo({ issuedAt: new Date(NOW.getTime() - 10 * 60_000) });
+  const h1 = await harness(t, { principal: PRINCIPAL, repoOverrides: stale.repoOverrides });
+  const r1 = await h1.send('POST', '/v1/auth/identities/remove', { headers: csrf, body: JSON.stringify({ issuer: GH, subject: '2' }) });
+  assert.equal(r1.status, 403);
+  assert.equal(JSON.parse(r1.body).code, 'REAUTH_REQUIRED');
+
+  const fresh = accountsRepo({ issuedAt: new Date(NOW.getTime() - 60_000) });
+  const h2 = await harness(t, { principal: PRINCIPAL, repoOverrides: fresh.repoOverrides });
+  const r2 = await h2.send('POST', '/v1/auth/identities/remove', { headers: csrf, body: JSON.stringify({ issuer: GH, subject: '1' }) });
+  assert.equal(r2.status, 409);
+  assert.equal(JSON.parse(r2.body).code, 'CURRENT_SIGN_IN');
+  const r3 = await h2.send('POST', '/v1/auth/identities/remove', { headers: csrf, body: '{}' });
+  assert.equal(r3.status, 400);
+  // Without the CSRF header the listener refuses before the handler runs.
+  const r4 = await h2.send('POST', '/v1/auth/identities/remove', { headers: { origin: O, 'content-type': 'application/json' }, body: JSON.stringify({ issuer: GH, subject: '2' }) });
+  assert.equal(r4.status, 403);
+});
+
+test('start accepts return_to=/settings for the fresh sign-in Connected accounts asks for, and nothing else new', async (t) => {
+  const h = await harness(t);
+  const ok = await h.send('POST', '/v1/auth/oauth/github/start', { headers: { origin: O, 'content-type': 'application/x-www-form-urlencoded' }, body: 'return_to=%2Fsettings' });
+  assert.equal(h.flowStore.take(cookieOf(ok, FLOW_COOKIE)).returnTo, '/settings');
+  for (const bad of ['/settings/x', '//evil.example/settings', 'https://evil.example/settings', '/rooms']) {
+    const res = await h.send('POST', '/v1/auth/oauth/github/start', { headers: { origin: O, 'content-type': 'application/x-www-form-urlencoded' }, body: `return_to=${encodeURIComponent(bad)}` });
+    assert.equal(h.flowStore.take(cookieOf(res, FLOW_COOKIE)).returnTo, null, bad);
+  }
 });
