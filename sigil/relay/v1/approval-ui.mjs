@@ -1,3 +1,5 @@
+import { EXACT_LOOPBACK_HOSTNAMES, isExactLoopbackHost } from '../../contracts/v1/loopback-host.mjs';
+
 export function resolveSafeCallbackUrl(rawCallbackUrl, token) {
   if (typeof rawCallbackUrl !== 'string' || !rawCallbackUrl) return null;
   let parsed;
@@ -7,7 +9,7 @@ export function resolveSafeCallbackUrl(rawCallbackUrl, token) {
     return null;
   }
   if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-      !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)) {
+      !isExactLoopbackHost(parsed.hostname)) {
     return null;
   }
   parsed.searchParams.set('token', token);
@@ -131,7 +133,7 @@ export function renderApprovalPage({ challenge, error = null, rpId } = {}) {
         return null;
       }
       if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-          !['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)) {
+          !${JSON.stringify(EXACT_LOOPBACK_HOSTNAMES)}.includes(parsed.hostname)) {
         return null;
       }
       parsed.searchParams.set('token', token);

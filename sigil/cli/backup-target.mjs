@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { renameWithRetryAsync } from '../relay/v1/atomic-write.mjs';
+import { isExactLoopbackHost } from '../contracts/v1/loopback-host.mjs';
 
 export const BACKUP_FILE_PATTERN = /^sigil-backup-\d{8}T\d{6}Z\.sigilbk$/;
 
@@ -115,7 +116,7 @@ export function readS3Settings(env = process.env) {
   if (missing.length) throw targetError(`s3 backup target needs ${missing.join(', ')}`, 'BACKUP_TARGET_CONFIG');
   let endpoint;
   try { endpoint = new URL(settings.endpoint); } catch { throw targetError('SIGIL_BACKUP_S3_ENDPOINT must be a URL', 'BACKUP_TARGET_CONFIG'); }
-  if (endpoint.protocol !== 'https:' && !['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname)) {
+  if (endpoint.protocol !== 'https:' && !isExactLoopbackHost(endpoint.hostname)) {
     throw targetError('SIGIL_BACKUP_S3_ENDPOINT must use https', 'BACKUP_TARGET_CONFIG');
   }
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(settings.bucket)) throw targetError('SIGIL_BACKUP_S3_BUCKET is not a valid bucket name', 'BACKUP_TARGET_CONFIG');

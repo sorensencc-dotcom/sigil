@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
+import net from 'node:net';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
@@ -9,6 +10,7 @@ import { createHeldQueue } from './held-queue.mjs';
 import { verifyTailscaleWhoIs } from './whois-auth.mjs';
 import { dispatchDeliveryWithRetry } from './dispatch-lifecycle.mjs';
 import { RelayClient } from '../../../connectors/v1/relay-client.mjs';
+import { isExactLoopbackHost } from '../../../contracts/v1/loopback-host.mjs';
 
 const execFileAsync = promisify(execFile);
 const MAX_BODY_BYTES = 64 * 1024;
@@ -27,7 +29,7 @@ export function normalizeRemoteAddress(address) {
 
 export function isLoopbackAddress(address) {
   const ip = normalizeRemoteAddress(address);
-  return ip === '127.0.0.1' || ip === '::1';
+  return net.isIP(ip) !== 0 && isExactLoopbackHost(ip);
 }
 
 function assertPeerAddress(address) {

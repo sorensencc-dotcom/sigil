@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { isExactLoopbackHost } from '../../contracts/v1/loopback-host.mjs';
 
 function readCbor(data, offset = 0) {
   if (offset >= data.length) throw new Error('CBOR read out of bounds');
@@ -99,7 +100,6 @@ export function verifyWebAuthnAssertion({ clientDataJSON, authenticatorData, sig
 }
 
 const ALLOWED_CALLBACK_PROTOCOLS = new Set(['http:', 'https:']);
-const ALLOWED_LOCALHOST_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 export function validateApprovalCallbackUrl(callbackUrl) {
   if (typeof callbackUrl !== 'string' || !callbackUrl) {
@@ -111,7 +111,7 @@ export function validateApprovalCallbackUrl(callbackUrl) {
   } catch {
     throw Object.assign(new Error('Approval callback URL must be an absolute localhost HTTP(S) URL'), { code: 'APPROVAL_REQUIRED' });
   }
-  if (!ALLOWED_CALLBACK_PROTOCOLS.has(callback.protocol) || !ALLOWED_LOCALHOST_HOSTS.has(callback.hostname)) {
+  if (!ALLOWED_CALLBACK_PROTOCOLS.has(callback.protocol) || !isExactLoopbackHost(callback.hostname)) {
     throw Object.assign(new Error('Approval callback URL must be an absolute localhost HTTP(S) URL'), { code: 'APPROVAL_REQUIRED' });
   }
   return callback;
@@ -120,7 +120,7 @@ export function validateApprovalCallbackUrl(callbackUrl) {
 export function createApprovalChallenge({ relayOrigin, actionHash, endpointId, callbackUrl, ttlMs = 5 * 60 * 1000 } = {}) {
   const origin = new URL(relayOrigin);
   validateApprovalCallbackUrl(callbackUrl);
-  if (origin.protocol !== 'https:' && !ALLOWED_LOCALHOST_HOSTS.has(origin.hostname)) {
+  if (origin.protocol !== 'https:' && !isExactLoopbackHost(origin.hostname)) {
     throw Object.assign(new Error('Approval origin must use HTTPS'), { code: 'APPROVAL_REQUIRED' });
   }
   const id = crypto.randomUUID();

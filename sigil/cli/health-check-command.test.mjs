@@ -134,3 +134,20 @@ test('runHealthCheck reports database errors as one failed check and validates i
   await assert.rejects(runHealthCheck(['--realert-minutes', '0'], { env: {} }), (e) => e.exitCode === 2);
   await assert.rejects(runHealthCheck([], { env: { SIGIL_ALERT_WEBHOOK_URL: 'http://alerts.example.test/x' } }), (e) => e.exitCode === 2 && !/alerts\.example/.test(e.message));
 });
+
+test('runHealthCheck accepts http://[::1] secret URLs and refuses plain http non-loopback URLs', async (t) => {
+  const dir = tmp(t);
+  const ok = fakeFetch({
+    'http://127.0.0.1:8791/v1/health': { json: { status: 'ok' } },
+    'http://[::1]:19090/ping': {},
+  });
+  const code = await runHealthCheck(['--state', path.join(dir, 's.json')], {
+    env: { SIGIL_HEARTBEAT_URL: 'http://[::1]:19090/ping' },
+    now: () => NOW,
+    fetchImpl: ok.impl,
+    out: () => {},
+  });
+  assert.equal(code, 0);
+  assert.ok(ok.calls.some((c) => c.url === 'http://[::1]:19090/ping'));
+  await assert.rejects(runHealthCheck([], { env: { SIGIL_HEARTBEAT_URL: 'http://example.test/ping' } }), (e) => e.exitCode === 2 && !/example\.test/.test(e.message));
+});

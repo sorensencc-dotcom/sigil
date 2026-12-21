@@ -9,6 +9,7 @@ import { handleContactsRoute } from '../contacts.mjs';
 import { lookupTrustedEntry } from '../trusted-endpoint.mjs';
 import { createConnectorAuthorizeRoute } from '../connector-oauth.mjs';
 import { createConnectorOAuthStore } from '../connector-oauth-store.mjs';
+import { isExactLoopbackHost } from '../../../contracts/v1/loopback-host.mjs';
 
 export function resolvePublicPort({ port, publicPort }) {
   return publicPort ?? (port ? port + 2 : 0);
@@ -56,7 +57,7 @@ function buildMockGitHubProvider(env) {
   // and a loopback-only mock server.
   let base;
   try { base = new URL(env.SIGIL_MOCK_OAUTH_BASE_URL ?? ''); } catch { base = null; }
-  if (!base || !['http:', 'https:'].includes(base.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname)) {
+  if (!base || !['http:', 'https:'].includes(base.protocol) || !isExactLoopbackHost(base.hostname)) {
     throw new Error('sigil relay up: --enable-mock-oauth requires SIGIL_MOCK_OAUTH_BASE_URL to be a loopback http(s) URL (127.0.0.1, localhost, or [::1])');
   }
   const root = base.origin;
