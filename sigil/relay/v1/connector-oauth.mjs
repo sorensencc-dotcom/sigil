@@ -13,6 +13,7 @@
 //   operator can approve.
 import crypto from 'node:crypto';
 import { checkStartOrigin } from './oauth/csrf.mjs';
+import { isExactLoopbackHost } from '../../contracts/v1/loopback-host.mjs';
 
 export const CONNECTOR_SCOPE = 'rooms';
 export const ACCESS_TTL_MS = 60 * 60 * 1000;
@@ -21,7 +22,6 @@ export const CODE_TTL_MS = 5 * 60 * 1000;
 export const MAX_CLIENTS_PER_ENDPOINT = 20;
 export const AUTHORIZE_PATH = '/v1/connector-oauth/authorize';
 const LIMITS = { connector_oauth_register: 10, connector_oauth_token: 120 };
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 export const sha256Hex = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const newSecret = () => crypto.randomBytes(32).toString('base64url');
@@ -35,7 +35,7 @@ export function validRedirectUri(value) {
   try { url = new URL(value); } catch { return false; }
   if (url.hash || url.username || url.password) return false;
   if (url.protocol === 'https:') return true;
-  return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
+  return url.protocol === 'http:' && isExactLoopbackHost(url.hostname);
 }
 
 // RFC 7636: 43 to 128 unreserved characters.

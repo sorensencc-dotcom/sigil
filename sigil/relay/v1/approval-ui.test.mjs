@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import vm from 'node:vm';
 import { renderApprovalPage, resolveSafeCallbackUrl } from './approval-ui.mjs';
+import { EXACT_LOOPBACK_HOSTNAMES } from '../../contracts/v1/loopback-host.mjs';
 import { createRelayServer } from './http-server.mjs';
 
 // The relay reads origin and the user-verified flag only from the WebAuthn
@@ -429,4 +430,14 @@ test('rendered approval page script blocks navigation for unsafe callback URLs a
 
   const allowed = await runRenderedApprovalScript('https://127.0.0.1:4567/callback');
   assert.equal(allowed.href, 'https://127.0.0.1:4567/callback?token=tok_ok');
+});
+
+test('rendered approval page script embeds EXACT_LOOPBACK_HOSTNAMES from the shared constant', () => {
+  const html = renderApprovalPage({ challenge: activeChallenge({ webauthnChallenge: 'dGVzdA' }) });
+  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch);
+  assert.ok(scriptMatch[1].includes(JSON.stringify(EXACT_LOOPBACK_HOSTNAMES)));
+  for (const host of EXACT_LOOPBACK_HOSTNAMES) {
+    assert.ok(scriptMatch[1].includes(JSON.stringify(host)), host);
+  }
 });

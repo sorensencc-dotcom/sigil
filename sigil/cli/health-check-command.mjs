@@ -19,6 +19,7 @@ import { loadServiceConfigFile } from './service-config.mjs';
 import { loadServiceSecrets } from './service-runner.mjs';
 import { writeFileAtomicSync } from '../relay/v1/atomic-write.mjs';
 import { DEFAULT_STATUS_FILE } from './backup-command.mjs';
+import { isExactLoopbackHost } from '../contracts/v1/loopback-host.mjs';
 
 export const HEALTH_USAGE = `usage: sigil health check [--service-config path] [--relay-url url] [--database-url url] [--public-url url]...
   [--backup-status path] [--max-backup-age-hours 36] [--max-job-backlog 50] [--max-job-age-minutes 15]
@@ -46,7 +47,7 @@ function secretUrl(env, name, label) {
   if (!raw) return null;
   let url;
   try { url = new URL(raw); } catch { throw usageError(`${label} in ${name} is not a URL`); }
-  if (url.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(url.hostname)) throw usageError(`${label} in ${name} must use https`);
+  if (url.protocol !== 'https:' && !isExactLoopbackHost(url.hostname)) throw usageError(`${label} in ${name} must use https`);
   return url.toString();
 }
 

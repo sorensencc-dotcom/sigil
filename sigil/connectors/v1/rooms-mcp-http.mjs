@@ -16,6 +16,7 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { TOOL_DEFS, createMcpDispatcher } from './mcp-handler.mjs';
+import { isExactLoopbackHost } from '../../contracts/v1/loopback-host.mjs';
 
 export const ROOMS_MCP_PATH = '/mcp/rooms';
 export const ROOMS_SCOPE = 'rooms';
@@ -61,7 +62,7 @@ function readBody(request, maxBytes) {
 function httpsOrigin(value, label) {
   let url;
   try { url = new URL(value); } catch { throw new Error(`${label} must be an absolute URL`); }
-  const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]';
+  const loopback = isExactLoopbackHost(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) throw new Error(`${label} must use https`);
   if (url.username || url.password || url.search || url.hash) throw new Error(`${label} must not carry credentials, a query or a fragment`);
   return url;
