@@ -45,7 +45,7 @@ test('error responses have stable machine-readable shape', () => {
 test('every rooms route declares DATABASE_UNAVAILABLE and every room error code is a contract error', () => {
   const states = JSON.parse(fs.readFileSync(new URL('./errors-and-states.json', import.meta.url)));
   const rooms = api.routes.filter((route) => route.path === '/v1/rooms' || route.path.startsWith('/v1/rooms/'));
-  assert.equal(rooms.length, 27);
+  assert.equal(rooms.length, 29);
   for (const route of rooms) {
     // ws-ticket is served before the repository check and never touches the database.
     if (route.path === '/v1/rooms/ws-ticket') continue;
@@ -134,6 +134,22 @@ test('relay API lists the Floor Warden reply route with its spec codes', () => {
   for (const code of ['BOT_NOT_ON_ROSTER', 'BOT_NOT_A_MEMBER', 'BOT_SIGNING_UNAVAILABLE', 'FLOOR_WARDEN_UNAVAILABLE', 'MESSAGE_NOT_FOUND', 'ROOM_NOT_INVOKED']) {
     assert.ok(states.errors.includes(code), code);
   }
+});
+
+test('relay API lists the two bot read routes of the reply ingress', () => {
+  const read = api.routes.find((item) => item.method === 'GET' && item.path === '/v1/rooms/{room_id}/invocations/{invocation_id}');
+  const thread = api.routes.find((item) => item.method === 'GET' && item.path === '/v1/rooms/{room_id}/invocations/{invocation_id}/thread');
+  assert.ok(read, 'invocation read listed');
+  assert.ok(thread, 'thread read listed');
+  assert.deepEqual(read.response_fields, ['request_id', 'invocation', 'limits']);
+  assert.deepEqual(thread.response_fields, ['request_id', 'invocation', 'limits', 'room', 'trigger', 'thread_root', 'messages', 'messages_truncated', 'untrusted_fields']);
+  for (const route of [read, thread]) {
+    assert.equal(route.success, 200);
+    for (const code of ['NOT_FOUND', 'UNAUTHENTICATED', 'INVALID_REQUEST', 'BOT_NOT_ON_ROSTER', 'ENDPOINT_REVOKED', 'ROOM_NOT_FOUND', 'INVOCATION_NOT_FOUND', 'RATE_LIMITED', 'DATABASE_UNAVAILABLE']) assert.ok(route.errors.includes(code), code);
+    assert.match(route.notes, /Reply ingress only/);
+  }
+  assert.ok(thread.errors.includes('ROOM_NOT_INVOKED'));
+  assert.ok(!read.errors.includes('ROOM_NOT_INVOKED'));
 });
 
 test('relay API lists the Continue route', () => {

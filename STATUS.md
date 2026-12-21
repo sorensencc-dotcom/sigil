@@ -8,7 +8,7 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Completed:** Two GET routes on the reply ingress, one for an invocation's state and one for its thread while it runs (`sigil/relay/v1/floor-warden-reads.mjs`). Connector contract: `docs/room-bot-connector.md`. `sigil ingress doctor` checks the read gate.
 - **Decisions:** The bot's reply token authorizes reads, not its relay token. Reads share the per-bot rate limit, so there is no migration. The relay stores no reply deadline, so the routes return none.
 - **Tests:** 11 new memory tests and one new Postgres end-to-end test pass, with the related suites. The full `npm test` runs in the pre-push gate and CI.
-- **Blockers:** `relay-api.json` does not list the routes until the owner agrees to the contract change. Cloudflare Access protects the public hostname, so Torque's connector also needs an Access service token.
+- **Blockers:** Cloudflare Access protects the public hostname, so Torque's connector also needs an Access service token.
 - **Next action:** Owner reviews and merges, then restarts the relay.
 
 ## Session update: 2026-12-19 Email wake bridge for Torque
