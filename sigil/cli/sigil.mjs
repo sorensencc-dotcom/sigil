@@ -35,6 +35,7 @@ import { loadReplyTokens } from '../relay/v1/floor-warden-token.mjs';
 import { createRoomBotSigner } from '../relay/v1/room-bot-signer.mjs';
 import { validateOAuthConfig, resolvePublicPort, buildOAuthStack, buildOAuthProviders, assertProviderIssuersNotAllowlisted } from '../relay/v1/oauth/wiring.mjs';
 import { RelayClient } from '../connectors/v1/relay-client.mjs';
+import { assertReplyUrl } from './reply-url.mjs';
 import { LocalOutbox } from '../connectors/v1/local-outbox.mjs';
 import { CLI_KINDS, createCli, isCliKind } from '../bridges/v1/cli-registry.mjs';
 import { loadConfigFile, resolveConfig } from './config-resolver.mjs';
@@ -1329,17 +1330,6 @@ function positiveIntFlag(args, flag, fallback) {
   if (raw == null) return fallback;
   if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new Error(`--${flag} must be a positive integer`);
   return Number(raw);
-}
-
-// The bot is sent this URL, so it must not carry a credential. A bot on another
-// machine cannot reach a loopback URL either.
-function assertReplyUrl(replyUrl, flag, { allowLoopback = true } = {}) {
-  let parsed = null;
-  try { parsed = new URL(replyUrl); } catch { /* reported below */ }
-  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(parsed?.hostname);
-  if (!allowLoopback && (parsed?.protocol !== 'https:' || loopback)) throw new Error(`--${flag} must use https on a public host`);
-  if (!parsed || (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || (parsed.protocol === 'http:' && !loopback)) throw new Error(`--${flag} must use https, or http on loopback`);
-  if (parsed.username || parsed.password || parsed.search || parsed.hash) throw new Error(`--${flag} must not contain a user name, password, query string or fragment`);
 }
 
 // `sigil bot add` writes bot_id into the receive-only identity; the flag is
