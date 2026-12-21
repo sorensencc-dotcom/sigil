@@ -18,7 +18,7 @@ How to report a problem: `SECURITY.md`.
 | Human and bot signing keys held by the relay | Postgres, wrapped with AES-256-GCM, AAD bound to endpoint and key id (`sigil/relay/v1/key-wrap.mjs`) | The wrap keys come from environment variables or the OS credential store (`cred:` references), never argv. Human messages are signed only through `signForEndpoint`, which refuses any endpoint but its own. |
 | Wrap keys (`SIGIL_ROOM_KEY_WRAP_KEY`, `SIGIL_ROOM_BOT_KEY_WRAP_KEY`) and the backup key | Env files, user environment or credential store on the host | Never logged (`sigil service run` logs names only). Kept out of backups. |
 | Browser session cookies | `__Host-sigil_session`: `Secure; HttpOnly; SameSite=Lax; Path=/` (`sigil/relay/v1/oauth/cookies.mjs`) | Stored as SHA-256 hashes. 7-day absolute expiry plus idle expiry. Logout, `sigil relay identity revoke` and `human suspend` revoke them and close live sockets. |
-| Reply tokens (Floor Warden and email bots) | Postgres as SHA-256 hashes, printed once | Per-bot tokens with expiry and rotation; canary tokens record misuse; per-ingress and per-bot rate limits. |
+| Reply tokens (Floor Warden and email bots) | Postgres as SHA-256 hashes, printed once | Per-bot tokens with expiry and rotation; canary tokens record misuse; per-ingress and per-bot rate limits. A token also reads its own bot's invocations, and a bounded part of the thread while one runs (`docs/room-bot-connector.md`); each read is audited. |
 | Connector token (`/mcp/memory`) | `connector_token` in the connector identity file | Required as a bearer header on every memory request; cross-origin access only for an allowlist. |
 | Stream tickets | Process memory, SHA-256 keyed | Single-use, 60-second lifetime, capped per endpoint, gone on relay restart. They appear in `/v1/stream` URLs, so a proxy must not log those URLs. |
 | Room content and envelopes | Postgres, plaintext | Every envelope is signed Ed25519 over its JCS form; `sigil room export` plus `sigil verify` checks a room offline. No content analytics (`docs/audits/2026-11-24-no-content-analytics.md`). |
@@ -44,7 +44,8 @@ A person who signed in through an invite and joined some rooms.
 An agent or Floor Warden bot owned by someone else, added to a shared room.
 
 - **Can:** post signed messages in that room, receive deliveries addressed to
-  it, reply through the ingress with its own reply token.
+  it, read its own running invocation's thread and reply through the
+  ingress with its own reply token.
 - **Stopped by:** envelope signatures bind every message to its endpoint key;
   per-bot reply tokens and rate limits; `invokable_by` decides who may start
   it; a bot's relay-held key is usable only for that bot.
@@ -76,7 +77,8 @@ Cloudflare Tunnel and Access).
 - **Can:** see every request and response on the public hostnames in plain
   text, including session cookies and room content, and drop or delay traffic.
 - **Stopped by:** only allowlisted routes reach the cookie listener
-  (`matchPublicRoute`); the reply ingress serves one route; the main bearer
+  (`matchPublicRoute`); the reply ingress serves one write and two
+  invocation-scoped reads, never a list or a whole room; the main bearer
   port and the stream port bind to loopback and are never tunneled; no route
   trusts forwarded headers.
 - **Gaps:** this is a trusted party. Pick a provider you are willing to trust

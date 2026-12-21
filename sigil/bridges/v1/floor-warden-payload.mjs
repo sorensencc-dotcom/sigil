@@ -27,7 +27,7 @@ export const THREAD_LIMIT = 20;
 export const THREAD_TEXT_MAX = 4000;
 export const REPLY_TEXT_MAX = 16000;
 
-function clip(text) {
+export function clipThreadText(text) {
   let out = String(text ?? '').slice(0, THREAD_TEXT_MAX);
   const last = out.charCodeAt(out.length - 1);
   if (out.length === THREAD_TEXT_MAX && last >= 0xd800 && last <= 0xdbff) out = out.slice(0, -1);
@@ -42,7 +42,7 @@ export function buildForwardPayload({ room, bot, invocation, trigger, thread = [
     .filter((m) => m.message_id !== trigger.message_id && m.room_seq < trigger.room_seq && (!hasMark || m.room_seq > watermark))
     .sort((a, b) => a.room_seq - b.room_seq)
     .slice(-THREAD_LIMIT)
-    .map((m) => ({ room_seq: m.room_seq, message_id: m.message_id, sender_endpoint_id: m.sender_endpoint_id, text: clip(m.text) }));
+    .map((m) => ({ room_seq: m.room_seq, message_id: m.message_id, sender_endpoint_id: m.sender_endpoint_id, text: clipThreadText(m.text) }));
   const payload = {
     schema: PAYLOAD_SCHEMA,
     type: 'room.message',

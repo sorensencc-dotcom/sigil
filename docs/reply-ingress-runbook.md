@@ -8,7 +8,7 @@ Every step that this repo's code does not prove is marked "not verified here". T
 
 Grok's cloud computers can make outbound HTTPS requests, but they cannot reach `127.0.0.1` on the PC behind NAT. Without a path back, a Grok bot's answer never reaches the room, and the invocation ends in `REPLY_TIMEOUT` after 15 minutes. The design is in `docs/superpowers/specs/2026-10-17-sigil-rooms-phase-7-tunnel-design.md`.
 
-The reply ingress is one loopback listener that serves one route. A tunnel provider makes that listener reachable from the internet without opening an inbound port on the PC.
+The reply ingress is one loopback listener that serves three routes: one to post a reply and two for the bot to read the invocation it is answering. A tunnel provider makes that listener reachable from the internet without opening an inbound port on the PC.
 
 The setup has three parts.
 
@@ -20,11 +20,15 @@ Sources: [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/ne
 
 ## What is exposed
 
-The ingress exposes one route.
+The ingress exposes three routes. Request and response shapes are in the [room bot connector API](room-bot-connector.md).
 
 ```
 POST /v1/rooms/{room_id}/replies
+GET  /v1/rooms/{room_id}/invocations/{invocation_id}
+GET  /v1/rooms/{room_id}/invocations/{invocation_id}/thread
 ```
+
+The reads take the same per-bot reply token. A token reads only invocations of its own bot, in rooms the bot is in now. The thread read returns message text only while the invocation is running, and at most the trigger, the thread root and 20 more messages. Each read writes a `room.floor_warden_read` audit row, without message text.
 
 The listener binds `127.0.0.1` only. The relay listener, the stream listener, and the cookie-only public listener are not exposed. Every other method and path gets one fixed `404` with the code `NOT_FOUND`.
 
@@ -33,9 +37,9 @@ The listener binds `127.0.0.1` only. The relay listener, the stream listener, an
 | Default ingress port | `8796`, which is the relay port plus 5 at relay port `8791` |
 | Override flag | `--ingress-port` |
 | Credential | A per-bot reply token. Each token works for one `bot_id`. |
-| Global token | Refused unless you pass `--ingress-allow-global-token`. The relay prints a startup warning when you do. |
+| Global token | Refused unless you pass `--ingress-allow-global-token`, and always refused for reads. The relay prints a startup warning when you do. |
 | Ingress-wide limit | 120 requests per minute for all callers. Override with `--ingress-rate-per-minute`. |
-| Per-bot limit | 30 requests per minute for each bot. This is a constant. |
+| Per-bot limit | 30 requests per minute for each bot, reads and replies together. This is a constant. |
 | Limit response | `429 RATE_LIMITED` with `Retry-After: 60` |
 
 The relay refuses to start unless the relay, stream, public, and ingress ports are four distinct values. The ingress also answers `401 UNAUTHENTICATED` for every token that does not match. It never reads `X-Forwarded-For` or any provider identity header.
@@ -254,6 +258,7 @@ Doctor runs these checks.
 | Check | Expected |
 |---|---|
 | Reply gate: unauthenticated `POST` to a fake room path | `401 UNAUTHENTICATED` from Sigil |
+| Read gate: unauthenticated `GET` of a fake invocation | `401 UNAUTHENTICATED` from Sigil. `404` means the relay runs a version without the read routes. |
 | Root route: `GET /` | `404` |
 | Rooms route: `GET /v1/rooms` | `404` |
 | Certificate | Valid |
@@ -272,7 +277,7 @@ Doctor cannot see the flags of the running relay. To test a non-default port lay
 | DNS or certificate problem | Grok's request fails at connect. Doctor reports `certificate check failed`. | Fix the hostname or certificate at the provider. |
 | Postgres down | `503 DATABASE_UNAVAILABLE`. | Restore Postgres. A retry with the same `idempotency_key` then succeeds. |
 | Signing key or wrap key missing | `503 BOT_SIGNING_UNAVAILABLE`. | Set `--room-bot-key-wrap-key` or fix the key row. |
-| Token leaked | An attacker can post one reply per running invocation of that bot. | Run `sigil bot token revoke --bot-id <bot-id> --token-id <token-id>` at once, then `sigil bot token create --bot-id <bot-id>`. |
+| Token leaked | An attacker can post one reply per running invocation of that bot. With an invocation id, they can also read its state, and its thread while it runs. | Run `sigil bot token revoke --bot-id <bot-id> --token-id <token-id>` at once, then `sigil bot token create --bot-id <bot-id>`. |
 | Token rotation | The old token works for 24 hours, or for `--grace-minutes`. | Run `sigil bot token rotate --bot-id <bot-id>`. Update the Grok side within the grace period. |
 | Request flood | `429 RATE_LIMITED`. Auth-failure log lines aggregate to one per 10 seconds. | Tighten the Cloudflare WAF rule, lower `--ingress-rate-per-minute`, or use the kill switch. |
 | Kill switch | The ingress listener disappears and the hostname answers `502` from the provider. | Restart the relay without `--ingress-origin`. No database change is needed. |

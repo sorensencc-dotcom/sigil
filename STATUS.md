@@ -2,6 +2,15 @@
 
 Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent entries here; move the oldest to the archive when adding a new one.
 
+## Session update: 2026-12-21 Read routes for room bots on the reply ingress
+
+- **Goal:** Let Torque check an invocation and read its thread from outside the host before it replies.
+- **Completed:** Two GET routes on the reply ingress, one for an invocation's state and one for its thread while it runs (`sigil/relay/v1/floor-warden-reads.mjs`). Connector contract: `docs/room-bot-connector.md`. `sigil ingress doctor` checks the read gate.
+- **Decisions:** The bot's reply token authorizes reads, not its relay token. Reads share the per-bot rate limit, so there is no migration. The relay stores no reply deadline, so the routes return none.
+- **Tests:** 11 new memory tests and one new Postgres end-to-end test pass, with the related suites. The full `npm test` runs in the pre-push gate and CI.
+- **Blockers:** Cloudflare Access protects the public hostname, so Torque's connector also needs an Access service token.
+- **Next action:** Owner reviews and merges, then restarts the relay.
+
 ## Session update: 2026-12-19 Email wake bridge for Torque
 
 - **Goal:** Let a room mention or router pick reach Torque, which has no webhook and no local CLI, and get a signed answer in the thread.
