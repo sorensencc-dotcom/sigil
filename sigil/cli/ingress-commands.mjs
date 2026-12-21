@@ -103,6 +103,7 @@ export async function runIngressDoctor({
     ['reply gate', 'POST', '/v1/rooms/room_doctor/replies', 401, 'UNAUTHENTICATED'],
     ['root route', 'GET', '/', 404],
     ['rooms route', 'GET', '/v1/rooms', 404],
+    ['read gate', 'GET', '/v1/rooms/room_doctor/invocations/inv_doctor', 401, 'UNAUTHENTICATED'],
   ];
 
   const listenerChecks = [];

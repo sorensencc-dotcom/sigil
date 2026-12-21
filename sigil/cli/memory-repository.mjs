@@ -606,6 +606,11 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         .slice(0, limit)
         .map((row) => ({ room_seq: String(row.roomSeq), stream_seq: row.streamSeq == null ? null : String(row.streamSeq), message_id: row.message_id, display_name: registry.get(row.envelope.sender.endpoint_id)?.display_name || row.envelope.sender.endpoint_id, canonical_bytes: row.canonical_bytes == null ? null : Buffer.from(row.canonical_bytes).toString('base64url'), envelope: row.envelope }));
     },
+    async listThreadMessages(conversationId, threadRootId, limit) {
+      return (await this.listRoomMessages(conversationId, 0n, Infinity))
+        .filter((row) => row.envelope.message_type === 'room.message' && (row.message_id === threadRootId || row.envelope.body?.thread_root_id === threadRootId))
+        .slice(-limit);
+    },
     async getRoomMessage(conversationId, messageId) {
       const row = envelopes.get(messageId);
       if (!row || row.envelope.conversation_id !== conversationId || row.roomSeq == null) return null;
@@ -761,6 +766,10 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const row = [...roomInvocations.values()].find((r) => r.room_id === roomId && r.endpoint_id === endpointId && r.status === 'running');
       return row ? { ...row } : null;
     },
+    async lookupRoomInvocation(roomId, invocationId) {
+      const row = roomInvocations.get(invocationId);
+      return row && row.room_id === roomId ? { ...row } : null;
+    },
     async nextQueuedInvocation(roomId, endpointId) {
       const row = [...roomInvocations.values()]
         .filter((r) => r.room_id === roomId && r.endpoint_id === endpointId && r.status === 'queued')
@@ -810,6 +819,9 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       undoMapSet(roomThreads, key);
       roomThreads.set(key, { ...roomThreads.get(key), agent_turns: current + 1, updated_at: (now instanceof Date ? now : new Date(now)).toISOString() });
       return { allowed: true, agent_turns: current + 1 };
+    },
+    async lookupAgentTurns(roomId, threadRootId) {
+      return roomThreads.get(JSON.stringify([roomId, threadRootId]))?.agent_turns ?? 0;
     },
     async lookupCapEpoch(roomId, threadRootId) {
       return roomThreads.get(JSON.stringify([roomId, threadRootId]))?.cap_epoch ?? 0;

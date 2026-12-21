@@ -2473,6 +2473,10 @@ export class PostgresRepository {
     const result = await client.query(`SELECT ${INVOCATION_COLUMNS} FROM room_invocations WHERE room_id = $1 AND endpoint_id = $2 AND status = 'running'`, [roomId, endpointId]);
     return result.rows[0] ? invocationRow(result.rows[0]) : null;
   }
+  async lookupRoomInvocation(roomId, invocationId, client = this.pool) {
+    const result = await client.query(`SELECT ${INVOCATION_COLUMNS} FROM room_invocations WHERE room_id = $1 AND invocation_id = $2`, [roomId, invocationId]);
+    return result.rows[0] ? invocationRow(result.rows[0]) : null;
+  }
   async nextQueuedInvocation(roomId, endpointId, client = this.pool) {
     const result = await client.query(
       `SELECT ${INVOCATION_COLUMNS} FROM room_invocations
@@ -2534,6 +2538,10 @@ export class PostgresRepository {
     if (reserved.rows[0]) return { allowed: true, agent_turns: reserved.rows[0].agent_turns };
     const current = await client.query('SELECT agent_turns FROM room_threads WHERE room_id = $1 AND thread_root_id = $2', [roomId, threadRootId]);
     return { allowed: false, agent_turns: current.rows[0]?.agent_turns ?? 0 };
+  }
+  async lookupAgentTurns(roomId, threadRootId, client = this.pool) {
+    const result = await client.query('SELECT agent_turns FROM room_threads WHERE room_id = $1 AND thread_root_id = $2', [roomId, threadRootId]);
+    return result.rows[0]?.agent_turns ?? 0;
   }
   async lookupCapEpoch(roomId, threadRootId, client = this.pool) {
     const result = await client.query('SELECT cap_epoch FROM room_threads WHERE room_id = $1 AND thread_root_id = $2', [roomId, threadRootId]);
@@ -2649,6 +2657,23 @@ export class PostgresRepository {
       [conversationId, String(afterSeq), limit],
     );
     return result.rows.map(roomMessageRow);
+  }
+  // The newest `limit` room.message rows of one thread, root included, oldest first.
+  async listThreadMessages(conversationId, threadRootId, limit, client = this.pool) {
+    const result = await client.query(
+      `SELECT room_seq, stream_seq AS "streamSeq", message_id, protocol, message_type, body, context_refs, capabilities, correlation_id,
+              sender_endpoint_id, sender_owner_id, broadcast_scope, conversation_id, idempotency_key,
+              signature_algorithm, signature_key_id, signature_value, expires_at, created_at, canonical_bytes,
+              report_post,
+              COALESCE(NULLIF((SELECT e.display_name FROM endpoints e WHERE e.endpoint_id = envelopes.sender_endpoint_id), ''), sender_endpoint_id) AS sender_display_name
+         FROM envelopes
+        WHERE conversation_id = $1 AND message_type = 'room.message' AND room_seq IS NOT NULL
+          AND (message_id = $2 OR body->>'thread_root_id' = $2)
+        ORDER BY room_seq DESC
+        LIMIT $3`,
+      [conversationId, threadRootId, limit],
+    );
+    return result.rows.map(roomMessageRow).reverse();
   }
   async getRoomMessage(conversationId, messageId, client = this.pool) {
     const result = await client.query(

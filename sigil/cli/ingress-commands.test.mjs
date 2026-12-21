@@ -28,11 +28,13 @@ test('doctor passes the Sigil reply gate and route probes without an Authorizati
       response(401, { code: 'UNAUTHENTICATED' }),
       response(404, { code: 'NOT_FOUND' }),
       response(404, { code: 'NOT_FOUND' }),
+      response(401, { code: 'UNAUTHENTICATED' }),
     ], seen),
     write: out.write,
   });
   assert.equal(result.pass, true);
   assert.equal(seen[0].options.headers.Authorization, undefined);
+  assert.match(seen[3].url, /\/invocations\//);
   assert.match(out.lines.join('\n'), /ingress doctor: pass/);
 });
 
@@ -44,6 +46,7 @@ test('doctor rejects successful or unauthenticated answers on fixed route probes
     fetchImpl: fakeFetch([
       response(401, { code: 'UNAUTHENTICATED' }),
       response(200, { code: 'OK' }),
+      response(401, { code: 'UNAUTHENTICATED' }),
       response(401, { code: 'UNAUTHENTICATED' }),
     ]),
     write: out.write,
@@ -58,7 +61,7 @@ test('doctor identifies an edge response without a Sigil code', { timeout: 60_00
   const result = await runIngressDoctor({
     origin: 'https://ingress.example.test',
     probePort: async () => true,
-    fetchImpl: fakeFetch([response(403, { error: 'Access denied' }), response(404, { code: 'NOT_FOUND' }), response(404, { code: 'NOT_FOUND' })]),
+    fetchImpl: fakeFetch([response(403, { error: 'Access denied' }), response(404, { code: 'NOT_FOUND' }), response(404, { code: 'NOT_FOUND' }), response(401, { code: 'UNAUTHENTICATED' })]),
     write: out.write,
   });
   assert.equal(result.pass, false);
@@ -76,7 +79,7 @@ test('doctor sends Access headers named by environment variables and never print
     accessClientSecretEnv: 'SIGIL_TEST_ACCESS_SECRET',
     env: { SIGIL_TEST_ACCESS_ID: clientValue, SIGIL_TEST_ACCESS_SECRET: accessValue },
     probePort: async () => true,
-    fetchImpl: fakeFetch([response(401, { code: 'UNAUTHENTICATED' }), response(404, { code: 'NOT_FOUND' }), response(404, { code: 'NOT_FOUND' })], seen),
+    fetchImpl: fakeFetch([response(401, { code: 'UNAUTHENTICATED' }), response(404, { code: 'NOT_FOUND' }), response(404, { code: 'NOT_FOUND' }), response(401, { code: 'UNAUTHENTICATED' })], seen),
     write: out.write,
   });
   for (const request of seen) {
@@ -124,6 +127,7 @@ test('doctor fails and exits non-zero when local public and ingress listeners ar
         response(401, { code: 'UNAUTHENTICATED' }),
         response(404, { code: 'NOT_FOUND' }),
         response(404, { code: 'NOT_FOUND' }),
+        response(401, { code: 'UNAUTHENTICATED' }),
       ]),
       write: out.write,
     });

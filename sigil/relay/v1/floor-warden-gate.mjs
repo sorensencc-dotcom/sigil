@@ -1,10 +1,12 @@
+// no-store: read answers carry room content and pass through a tunnel provider.
+const HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store' };
 const answer = (response, requestId, status, code, message) => {
-  response.writeHead(status, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
+  response.writeHead(status, { ...HEADERS, 'x-sigil-request-id': requestId });
   return response.end(JSON.stringify({ request_id: requestId, code, message, details: {} }));
 };
 
 export function createFloorWardenGate({ match, handler, authenticateRequest, distinguishEndpointPrincipal = true, logger, configured = true } = {}) {
-  return async function gate({ request, response, requestId, roomId, now, readBody, matched: preMatched = null }) {
+  return async function gate({ request, response, requestId, roomId, invocationId = null, view = null, now, readBody, matched: preMatched = null }) {
     const bearerHeader = request.headers.authorization;
     const bearer = typeof bearerHeader === 'string' && bearerHeader.startsWith('Bearer ') ? bearerHeader.slice(7) : '';
     if (!configured) return answer(response, requestId, 404, 'NOT_FOUND', 'Not found');
@@ -16,11 +18,15 @@ export function createFloorWardenGate({ match, handler, authenticateRequest, dis
     }
     if (typeof handler !== 'function') return answer(response, requestId, 503, 'FLOOR_WARDEN_UNAVAILABLE', 'Floor Warden replies are not available');
     let decodedRoomId;
-    try { decodedRoomId = decodeURIComponent(roomId); } catch { return answer(response, requestId, 400, 'INVALID_REQUEST', 'Malformed room ID in path'); }
+    let decodedInvocationId;
     try {
-      const result = await handler({ request, response, requestId, roomId: decodedRoomId, now, readBody, botId: matched.botId ?? null, tokenId: matched.tokenId ?? null });
+      decodedRoomId = decodeURIComponent(roomId);
+      decodedInvocationId = invocationId === null ? null : decodeURIComponent(invocationId);
+    } catch { return answer(response, requestId, 400, 'INVALID_REQUEST', 'Malformed ID in path'); }
+    try {
+      const result = await handler({ request, response, requestId, roomId: decodedRoomId, invocationId: decodedInvocationId, view, now, readBody, botId: matched.botId ?? null, tokenId: matched.tokenId ?? null });
       if (result?.handled) return;
-      response.writeHead(result?.status ?? 500, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
+      response.writeHead(result?.status ?? 500, { ...HEADERS, 'x-sigil-request-id': requestId });
       return response.end(JSON.stringify({ request_id: requestId, ...(result?.body ?? {}) }));
     } catch (error) {
       logger?.error?.({ event: 'floor_warden_reply_failed', request_id: requestId, code: error?.code ?? null });

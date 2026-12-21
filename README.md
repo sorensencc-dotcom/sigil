@@ -259,7 +259,7 @@ No live email has been sent yet. The open setup steps are in the [design](docs/s
 
 #### Reply ingress
 
-The reply ingress lets Grok's cloud deliver a bot's answer to the relay without publishing the relay. It is one loopback listener that serves one route, `POST /v1/rooms/{room_id}/replies`. Every other method and path gets one fixed `404`. A tunnel provider (a Cloudflare named tunnel with an Access service-token policy, or Tailscale Funnel as a fallback) makes the listener reachable from the internet, so the PC opens no inbound port. The ingress is off unless you pass `--ingress-origin`. The setup steps are in the [reply ingress runbook](docs/reply-ingress-runbook.md), and the design is in the [phase 7 design](docs/superpowers/specs/2026-10-17-sigil-rooms-phase-7-tunnel-design.md).
+The reply ingress lets Grok's cloud deliver a bot's answer to the relay without publishing the relay. It is one loopback listener that serves `POST /v1/rooms/{room_id}/replies` and two reads that let a bot check the invocation it is answering and read its thread ([room bot connector API](docs/room-bot-connector.md)). Every other method and path gets one fixed `404`. A tunnel provider (a Cloudflare named tunnel with an Access service-token policy, or Tailscale Funnel as a fallback) makes the listener reachable from the internet, so the PC opens no inbound port. The ingress is off unless you pass `--ingress-origin`. The setup steps are in the [reply ingress runbook](docs/reply-ingress-runbook.md), and the design is in the [phase 7 design](docs/superpowers/specs/2026-10-17-sigil-rooms-phase-7-tunnel-design.md).
 
 Relay flags (`sigil relay up`):
 

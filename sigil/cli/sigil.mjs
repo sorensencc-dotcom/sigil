@@ -46,6 +46,7 @@ import { checkRelayConnectivity } from './doctor.mjs';
 import { resolveRateLimits, DEFAULT_INBOX_DEPTH_LIMIT } from '../relay/v1/relay-config.mjs';
 import { createRelayMetrics } from '../relay/v1/metrics.mjs';
 import { createReplyIngress } from '../relay/v1/reply-ingress.mjs';
+import { createFloorWardenReadHandler } from '../relay/v1/floor-warden-reads.mjs';
 import { createReplyTokenMatcher } from '../relay/v1/reply-token.mjs';
 import { createFloorWardenGate } from '../relay/v1/floor-warden-gate.mjs';
 import { createFloorWardenReplyHandler } from '../relay/v1/floor-warden-replies.mjs';
@@ -573,7 +574,13 @@ async function cmdRelayUp(argv) {
       distinguishEndpointPrincipal: false,
       logger: relayLogger,
     });
-    ingressListener = createReplyIngress({ gate: ingressGate, match: ingressMatch, repository, ratePerMinute: ingressRatePerMinute, metrics: relayMetrics, logger: relayLogger });
+    const ingressReadGate = createFloorWardenGate({
+      match: ingressMatch,
+      handler: createFloorWardenReadHandler({ repository }),
+      distinguishEndpointPrincipal: false,
+      logger: relayLogger,
+    });
+    ingressListener = createReplyIngress({ gate: ingressGate, readGate: ingressReadGate, match: ingressMatch, repository, ratePerMinute: ingressRatePerMinute, metrics: relayMetrics, logger: relayLogger });
     try {
       ingressAddress = await ingressListener.listen(ingressPort);
       startupListeners.push(ingressListener.server);

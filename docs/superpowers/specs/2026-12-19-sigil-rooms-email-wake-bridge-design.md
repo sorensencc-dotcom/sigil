@@ -257,7 +257,7 @@ The address is configuration, read from an environment variable.
 
 | # | Answer |
 |---|---|
-| 1. Relay origin for the Muse VM | **Open, needs Chris.** The public ingress serves only `POST /v1/rooms/{id}/replies`, so Torque can post a reply from outside but cannot read the relay. Steps 2 and 3 of "Core principle" need a read origin first. |
+| 1. Relay origin for the Muse VM | The reply ingress. It now also serves two reads scoped to one invocation, so steps 2 and 3 of "Core principle" use the same host and reply token as the reply. Contract: `docs/room-bot-connector.md`. |
 | 2. Email provider | **Open, needs Chris.** `agentmail` and `resend` are both built. `--email-provider` has no default. |
 | 3. Reply deadline | 60 minutes, `--reply-timeout-ms`. Tune after the latency spike. |
 | 4. Roster | No change and no migration. Torque is a normal roster row (`bot_id = torque-muse`) made by `sigil bot add`. The reply route does not depend on transport, and the agent daemon does not read the roster, so nothing at run time would read a `transport` column. The transport is a flag of the bot's daemon. Renaming `floor_warden_bots` stays a cleanup for later. |
@@ -287,12 +287,12 @@ The address is configuration, read from an environment variable.
   `untrusted_fields` lists them. This replaces the body line described above.
 - **Endpoint id.** `ep_torque@rewritelabs.io`, following the endpoint id cutover
   of 2026-11-19. The reply idempotency key is `<in_reply_to>:<endpoint_id>`.
-- **Reading an invocation.** There is no single-invocation route. Use
-  `GET /v1/rooms/{id}/invocations?endpoint_id=<id>&status=running` and match the
-  invocation id and trigger.
-- **Connector credentials.** Reads need `ep_torque`'s relay token, and posts need
-  the reply token. Calls through the public ingress also need the Cloudflare
-  Access service token. The connector therefore holds more than one credential.
+- **Reading an invocation.** `GET /v1/rooms/{id}/invocations/{invocation_id}` on
+  the ingress, and `.../thread` for the context. The connector has no
+  `list-mentions`, and no room read outside a running invocation.
+- **Connector credentials.** Reads and posts both use the reply token, not
+  `ep_torque`'s relay token, which opens the whole bearer API. Calls through the
+  public ingress also need a Cloudflare Access service token.
 - **Halt reason.** Sent only when it looks like a code (`stopped`, `left`), so
   free text can never ride along.
 - **Audit.** Replies keep the `room.floor_warden_reply` row, which the contracts

@@ -38,9 +38,11 @@ async function cli(cwd, args, extraEnv = {}) {
 
 async function stop(child) {
   if (!child || child.exitCode !== null) return;
+  // Listen first: taskkill resolves after the child is already gone.
+  const exited = new Promise((resolve) => child.once('exit', resolve));
   if (process.platform === 'win32') await run('taskkill', ['/F', '/T', '/PID', String(child.pid)]).catch(() => {});
   else child.kill('SIGTERM');
-  await new Promise((resolve) => child.once('exit', resolve));
+  await exited;
 }
 
 function startRelay(cwd, args, env) {
@@ -220,6 +222,54 @@ test('global token works only when allowGlobal is enabled', { skip, timeout: 60_
     text: 'global answer', idempotency_key: `${invocation.messageId}:${botId}`,
   });
   assert.equal(allowed.status, 202, JSON.stringify(allowed.body));
+  // It names no bot, so it opens no read, even here.
+  const read = await request(`${ready.ingress}/v1/rooms/${invocation.roomId}/invocations/inv_any`, globalToken, undefined, 'GET');
+  assert.deepEqual([read.status, read.body.code], [401, 'UNAUTHENTICATED']);
+});
+
+test('real HTTP reads: state and thread while running, state only once answered, nothing for another bot', { skip, timeout: 60_000 }, async () => {
+  const roomId = await newRoom('reads');
+  const say = async (text, extra = {}) => {
+    const res = await request(`${state.relay}/v1/rooms/${roomId}/messages`, state.web.relay_token, { text, idempotency_key: random(), ...extra });
+    assert.equal(res.status, 201, JSON.stringify(res.body));
+    return res.body.message_id;
+  };
+  const root = await say('thread root');
+  for (let i = 1; i <= 21; i += 1) await say(`m${i}`, { thread_root_id: root });
+  await say('another thread');
+  const trigger = await say('please answer', { mentions: [botEndpoint], thread_root_id: root });
+  const [{ invocation_id: invocationId }] = (await state.pool.query('SELECT invocation_id FROM room_invocations WHERE trigger_message_id = $1', [trigger])).rows;
+  const base = `${state.ingress}/v1/rooms/${roomId}/invocations/${invocationId}`;
+  const get = (url, token = state.token) => request(url, token, undefined, 'GET');
+
+  const running = await get(base);
+  assert.equal(running.status, 200, JSON.stringify(running.body));
+  assert.deepEqual([running.body.invocation.status, running.body.invocation.trigger_message_id, running.body.invocation.thread_root_id], ['running', trigger, root]);
+  assert.deepEqual(running.body.limits, { max_agent_turns: 6, agent_turns_left: 5 });
+  const thread = await get(`${base}/thread`);
+  assert.equal(thread.status, 200, JSON.stringify(thread.body));
+  assert.deepEqual([thread.body.trigger.text, thread.body.trigger.sender.kind, thread.body.thread_root.text], ['please answer', 'human', 'thread root']);
+  assert.deepEqual(thread.body.messages.map((m) => m.text), Array.from({ length: 20 }, (_, i) => `m${i + 2}`));
+  assert.equal(thread.body.messages_truncated, true);
+  assert.equal(JSON.stringify([running.body, thread.body]).includes(ownerId), false, 'no human id');
+
+  for (const url of [base, `${base}/thread`]) {
+    const other = await get(url, state.otherToken);
+    assert.deepEqual([other.status, other.body.code], [404, 'ROOM_NOT_FOUND']);
+    const endpoint = await get(url, state.web.relay_token);
+    assert.deepEqual([endpoint.status, endpoint.body.code], [401, 'UNAUTHENTICATED']);
+  }
+
+  assert.equal((await reply({ roomId, messageId: trigger }, state.token)).status, 202);
+  const done = await get(base);
+  assert.deepEqual([done.status, done.body.invocation.status], [200, 'completed']);
+  assert.ok(done.body.invocation.reply_message_id);
+  const closed = await get(`${base}/thread`);
+  assert.deepEqual([closed.status, closed.body.code], [403, 'ROOM_NOT_INVOKED']);
+
+  const audit = await state.pool.query(`SELECT outcome, reason, payload FROM audit_events WHERE event_type = 'room.floor_warden_read' AND object_id = $1`, [invocationId]);
+  assert.equal(audit.rows.length, 6);
+  assert.equal(JSON.stringify(audit.rows).includes('please answer'), false);
 });
 
 test('real HTTP uses the fixed retry-after for ingress and bot rate limits', { skip, timeout: 60_000 }, async () => {
