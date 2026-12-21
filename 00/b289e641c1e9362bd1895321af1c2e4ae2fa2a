@@ -1,0 +1,24 @@
+sigil/contracts/v1/relay-api.json
+  s_591d753c6ccad9::t_8848cc49f33b5d 25-26
+sigil/contracts/v1/relay-api.test.mjs
+  s_591d753c6ccad9::t_8848cc49f33b5d 48,139-152
+  s_591d753c6ccad9::t_4fb6904a211b86 153-154
+STATUS.md
+  s_591d753c6ccad9::t_8848cc49f33b5d 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "00b289e641c1e9362bd1895321af1c2e4ae2fa2a",
+  "prompts": {},
+  "sessions": {
+    "s_591d753c6ccad9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "165729e1-d88a-4d65-9f15-d101fe6736cc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
