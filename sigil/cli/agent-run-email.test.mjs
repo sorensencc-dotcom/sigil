@@ -75,6 +75,8 @@ describe('sigil agent run --room-bridge email', () => {
     ['an unknown provider', { flags: { '--email-provider': 'smtp' } }, /--email-provider agentmail\|resend/],
     ['a public http reply URL', { flags: { '--email-reply-url': 'http://relay.example.test' } }, /--email-reply-url must use https/],
     ['a loopback reply URL', { flags: { '--email-reply-url': 'http://127.0.0.1:8765' } }, /--email-reply-url must use https on a public host/],
+    ['an https reply URL on a private address', { flags: { '--email-reply-url': 'https://10.0.0.5' } }, /--email-reply-url must use https on a public host/],
+    ['an https reply URL on the metadata address', { flags: { '--email-reply-url': 'https://169.254.169.254' } }, /--email-reply-url must use https on a public host/],
     ['a reply URL with a user name', { flags: { '--email-reply-url': 'https://someone@relay.example.test' } }, /--email-reply-url must not contain/],
     ['a reply URL with a query string', { flags: { '--email-reply-url': 'https://relay.example.test/?a=b' } }, /--email-reply-url must not contain/],
     ['an unknown wake kind', { flags: { '--email-wake-on': 'everyone' } }, /email wake kinds must be from/],
