@@ -1,14 +1,14 @@
 import { outboundFetchOptions } from '../../outbound-fetch.mjs';
+import { GITHUB_ISSUER } from '../issuers.mjs';
 
 const DEFAULT_ENDPOINTS = {
   authorize: 'https://github.com/login/oauth/authorize',
   tokenUrl: 'https://github.com/login/oauth/access_token',
   api: 'https://api.github.com',
 };
-const ISSUER = 'https://github.com';
 const providerError = (message) => Object.assign(new Error(message), { code: 'PROVIDER_ERROR' });
 
-export function createGitHubProvider({ clientId, clientSecret, endpoints = DEFAULT_ENDPOINTS, fetchImpl = fetch, issuer = ISSUER } = {}) {
+export function createGitHubProvider({ clientId, clientSecret, endpoints = DEFAULT_ENDPOINTS, fetchImpl = fetch, issuer = GITHUB_ISSUER } = {}) {
   const call = async (url, init) => {
     let response;
     try { response = await fetchImpl(url, { ...init, ...outboundFetchOptions() }); }

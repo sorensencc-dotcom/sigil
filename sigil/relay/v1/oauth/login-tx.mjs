@@ -10,10 +10,10 @@ import crypto from 'node:crypto';
 import { provisionHumanTx, addHumanToRoomsTx, lockManagerRows } from '../provision-human.mjs';
 import { hashInviteToken } from './invites.mjs';
 import { queueJoinRequestsTx } from '../join-requests.mjs';
+import { GITHUB_ISSUER } from './issuers.mjs';
 
 export const SESSION_ABSOLUTE_MS = 7 * 24 * 3600_000;
 const MANAGER = new Set(['owner', 'room_manager']);
-const GITHUB_ISSUER = 'https://github.com';
 
 const audit = (client, { type, subjectId, actorHumanId = null, objectType = null, objectId = null, outcome = 'success', now }) =>
   client.query(
