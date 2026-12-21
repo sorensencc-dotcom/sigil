@@ -5,10 +5,9 @@ import { createInvite, listInvites, revokeInvite } from '../relay/v1/oauth/invit
 import { outboundFetchOptions } from '../relay/v1/outbound-fetch.mjs';
 import { loadIdentity } from './identity.mjs';
 import { loadConfigFile, resolveConfig } from './config-resolver.mjs';
+import { GITHUB_ISSUER, GOOGLE_ISSUER } from '../relay/v1/oauth/issuers.mjs';
 
 const DEFAULT_CLI_CONFIG = '.sigil/config.json';
-const GITHUB_ISSUER = 'https://github.com';
-const GOOGLE_ISSUER = 'https://accounts.google.com';
 // Providers an invite can be pinned to, and how the operator names the person:
 // GitHub by login (resolved to the immutable numeric id), Google by a verified
 // email address (Google's subject is opaque until the person signs in).

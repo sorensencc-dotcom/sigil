@@ -1,5 +1,8 @@
 import { outboundFetchOptions } from '../../outbound-fetch.mjs';
 import { createJwksCache, verifyRealIdToken } from '../../oidc-client.mjs';
+import { GOOGLE_ISSUER } from '../issuers.mjs';
+
+export { GOOGLE_ISSUER };
 
 // Google sign-in (OpenID Connect): authorization code with PKCE (S256) and a
 // nonce, then the ID token from the token endpoint is verified against
@@ -11,7 +14,6 @@ const DEFAULT_ENDPOINTS = {
   tokenUrl: 'https://oauth2.googleapis.com/token',
   jwksUri: 'https://www.googleapis.com/oauth2/v3/certs',
 };
-export const GOOGLE_ISSUER = 'https://accounts.google.com';
 // Google signs `iss` either with or without the scheme. Only this alias is accepted.
 const ISSUER_ALIASES = { 'accounts.google.com': GOOGLE_ISSUER };
 const providerError = (message) => Object.assign(new Error(message), { code: 'PROVIDER_ERROR' });
