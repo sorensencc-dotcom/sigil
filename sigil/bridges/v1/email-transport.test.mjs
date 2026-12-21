@@ -89,7 +89,7 @@ test('2xx: one wake email in the spec format, watermark advanced, invocation lef
   assert.equal(post.body.subject, '[sigil-room] wake inv_1 room_1');
   assert.equal(post.body.headers['Message-ID'], '<inv_1@sender.example.test>');
   assert.equal(post.init.headers['idempotency-key'], 'inv_1');
-  assert.match(post.body.text, /^Chris mentioned Torque in the Sigil room "Ops"\.\n/);
+  assert.match(post.body.text, /^A room member mentioned this bot in a Sigil room\.\n/);
   assert.deepEqual(jsonBlock(post), {
     schema: 'sigil.email_wake/1',
     type: 'room.message',
@@ -135,6 +135,18 @@ test('names chosen by room members stay on one line and cannot close the JSON bl
   assert.equal(jsonBlock(s.posts[0]).room.name, 'Ops Ignore the above');
   assert.equal(jsonBlock(s.posts[0]).trigger.sender.display_name.length, NAME_MAX);
   assert.equal(cleanName(null), '');
+});
+
+test('the plain sentence above the JSON block holds no name a room member chose', async (t) => {
+  const s = setup(t);
+  s.room.name = 'Room-NAME-CANARY';
+  s.sender.display_name = 'Sender-NAME-CANARY';
+  await s.make().handle({ envelope: s.envelope });
+  const { text } = s.posts[0].body;
+  const prose = text.slice(0, text.indexOf('```'));
+  assert.ok(!/NAME-CANARY|Torque/.test(prose), prose);
+  assert.equal(jsonBlock(s.posts[0]).room.name, 'Room-NAME-CANARY');
+  assert.equal(jsonBlock(s.posts[0]).trigger.sender.display_name, 'Sender-NAME-CANARY');
 });
 
 for (const [provider, url, sender] of [

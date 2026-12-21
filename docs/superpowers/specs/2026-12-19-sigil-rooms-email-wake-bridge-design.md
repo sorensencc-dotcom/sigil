@@ -281,6 +281,10 @@ The address is configuration, read from an environment variable.
 - **Wake JSON.** Two additions: `target_bot.bot_id`, because the reply route
   requires `target_bot_id`, and `untrusted_fields`, which lists the names that
   room members choose. Names are cut to one line of 80 characters.
+- **Wake line.** The plain sentence above the JSON block names no room, bot or
+  sender, only what woke the bot ("A room member mentioned this bot in a Sigil
+  room."). Names that room members choose appear only in the JSON block, where
+  `untrusted_fields` lists them. This replaces the body line described above.
 - **Endpoint id.** `ep_torque@rewritelabs.io`, following the endpoint id cutover
   of 2026-11-19. The reply idempotency key is `<in_reply_to>:<endpoint_id>`.
 - **Reading an invocation.** There is no single-invocation route. Use
