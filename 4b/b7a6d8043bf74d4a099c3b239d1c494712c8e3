@@ -1,0 +1,62 @@
+sigil/cli/sigil.mjs
+  s_591d753c6ccad9::t_6f0fb80282f806 49,577-583
+sigil/relay/v1/reply-ingress.pg.test.mjs
+  s_591d753c6ccad9::t_1c50703a4a01e4 225-272
+  s_591d753c6ccad9::t_44fa08b4807e8d 41-42,45
+docs/superpowers/specs/2026-12-19-sigil-rooms-email-wake-bridge-design.md
+  s_591d753c6ccad9::t_0df3043523e944 260,290-295
+README.md
+  s_591d753c6ccad9::t_0df3043523e944 262
+sigil/relay/v1/floor-warden-reads.mjs
+  s_591d753c6ccad9::t_6f0fb80282f806 1-106
+sigil/cli/ingress-commands.mjs
+  s_591d753c6ccad9::t_0df3043523e944 106
+sigil/relay/v1/floor-warden-gate.mjs
+  s_591d753c6ccad9::t_6f0fb80282f806 1-2,4,9,21,23-27,29
+docs/reply-ingress-runbook.md
+  s_591d753c6ccad9::t_0df3043523e944 11,23,27-28,31-32,40,42,261,280
+sigil/cli/ingress-commands.test.mjs
+  s_591d753c6ccad9::t_0df3043523e944 31,37,50,64,82,130
+sigil/relay/v1/floor-warden-reads.test.mjs
+  s_591d753c6ccad9::t_f911acf3415197 1-234
+docs/threat-model.md
+  s_591d753c6ccad9::t_0df3043523e944 21,47-48,80-81
+docs/room-bot-connector.md
+  s_591d753c6ccad9::t_0df3043523e944 1-139
+sigil/bridges/v1/floor-warden-payload.mjs
+  s_591d753c6ccad9::t_6f0fb80282f806 30,45
+sigil/relay/v1/postgres-repository.mjs
+  s_591d753c6ccad9::t_6f0fb80282f806 2476-2479,2542-2545,2661-2677
+sigil/cli/memory-repository.mjs
+  s_591d753c6ccad9::t_6f0fb80282f806 609-613,769-772,823-825
+sigil/relay/v1/reply-ingress.mjs
+  s_591d753c6ccad9::t_6f0fb80282f806 2,8-16,28,46-48,97,116-117,131
+CHANGELOG.md
+  s_591d753c6ccad9::t_0df3043523e944 14
+.trail/workspace.json
+  s_9d44c6acc51a35::t_59b5f71a38e3f2 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4bb7a6d8043bf74d4a099c3b239d1c494712c8e3",
+  "prompts": {},
+  "sessions": {
+    "s_591d753c6ccad9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "165729e1-d88a-4d65-9f15-d101fe6736cc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_9d44c6acc51a35": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d97da5c0-083a-4ff4-be50-697ae91658c0",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
