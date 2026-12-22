@@ -111,10 +111,10 @@ test('Closed recover.fail.ok is rejected', () => {
   assert.ok(result.snapshot.forward);
 });
 
-test('halt retries that reach maxAttempts leave OrphanForward', () => {
+test('halt retries keep HaltRetrying alive past maxAttempts', () => {
   const result = applyWatchEvent(snapshotFor('HaltRetrying'), 'poll.halt.retry', { maxAttempts: 2 });
-  assert.equal(result.to, 'OrphanForward');
-  assert.equal(result.snapshot.watch, null);
+  assert.equal(result.to, 'HaltRetrying');
+  assert.equal(result.snapshot.watch.haltAttempts, 2);
   assert.ok(result.snapshot.forward);
 });
 
