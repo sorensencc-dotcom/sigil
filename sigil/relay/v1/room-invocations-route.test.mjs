@@ -441,3 +441,20 @@ test('policy 2b: a router pick for an operator trigger records the operator as s
     assert.deepEqual(res.body.items.map((item) => [item.endpoint_id, item.status, item.subject_human_id]), [['ep_claude', 'running', 'usr_chris'], ['ep_codex', 'refused', 'usr_chris']]);
   });
 });
+
+test('GET /v1/rooms/:id/invocations/:invocationId returns one invocation or 404 INVOCATION_NOT_FOUND', async () => {
+  await withWorld(async (w) => {
+    const triggerId = await humanMessage(w, 'who?');
+    const created = await pick(w, { trigger_message_id: triggerId, invoke: ['ep_claude'] });
+    const invId = created.body.items[0].invocation_id;
+    const found = await call(w.port, 'GET', `/v1/rooms/${ROOM}/invocations/${encodeURIComponent(invId)}`, 'Bearer claude');
+    assert.equal(found.status, 200);
+    assert.equal(found.body.code, 'OK');
+    assert.equal(found.body.invocation.invocation_id, invId);
+    assert.equal(found.body.invocation.status, 'running');
+
+    const missing = await call(w.port, 'GET', `/v1/rooms/${ROOM}/invocations/inv_missing`, 'Bearer claude');
+    assert.equal(missing.status, 404);
+    assert.equal(missing.body.code, 'INVOCATION_NOT_FOUND');
+  });
+});

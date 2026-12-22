@@ -742,6 +742,13 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
     return send(response, requestId, 200, { code: 'OK', items });
   }
 
+  if (request.method === 'GET' && resource === 'invocations' && segment && !action) {
+    if (typeof repository.lookupRoomInvocation !== 'function') return fail(response, requestId, 503, 'DATABASE_UNAVAILABLE', 'Invocation lookup is unavailable');
+    const invocation = await repository.lookupRoomInvocation(roomId, segment);
+    if (!invocation) return fail(response, requestId, 404, 'INVOCATION_NOT_FOUND', 'Invocation not found');
+    return send(response, requestId, 200, { code: 'OK', invocation });
+  }
+
   if (request.method === 'POST' && resource === 'invocations' && !segment) {
     // The router's pick is advisory: every endpoint is re-validated here.
     if (!isRouterMember(access.member)) return fail(response, requestId, 403, 'ROUTE_NOT_AUTHORIZED', 'Only the room router can create invocations');

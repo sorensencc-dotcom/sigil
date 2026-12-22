@@ -724,3 +724,52 @@ test('a halt record stops handle from POSTing if the invocation is still running
   assert.deepEqual(await s.make().handle({ envelope: envelopeFor(s.relay, 'msg_t') }), { outcome: 'skipped' });
   assert.equal(s.posts.length, 0);
 });
+
+test('recover() looks up saved invocations by id even when listRoomInvocations omits older rows, and keeps forwards on lookup error', async (t) => {
+  const s = setup(t);
+  const oldCancelled = { invocation_id: 'inv_old_cancelled', room_id: 'room_1', endpoint_id: SELF, status: 'cancelled', trigger_message_id: 'msg_t', thread_root_id: 'msg_root', created_at: new Date(T0 - 10 * MIN).toISOString() };
+  const oldDone = { invocation_id: 'inv_old_done', room_id: 'room_1', endpoint_id: SELF, status: 'completed', trigger_message_id: 'msg_t', thread_root_id: 'msg_root', created_at: new Date(T0 - 9 * MIN).toISOString() };
+  const transient = { invocation_id: 'inv_transient', room_id: 'room_1', endpoint_id: SELF, status: 'cancelled', trigger_message_id: 'msg_t', thread_root_id: 'msg_root', created_at: new Date(T0 - 8 * MIN).toISOString() };
+  s.relay.invocations = []; // simulate newest-100 list omitting these older rows
+  s.relay.messages.push(haltEvent('room_1', 5, 'msg_halt'));
+  let failTransient = true;
+  const byId = new Map([
+    [oldCancelled.invocation_id, oldCancelled],
+    [oldDone.invocation_id, oldDone],
+    [transient.invocation_id, transient],
+  ]);
+  s.relay.getRoomInvocation = async (_roomId, invocationId) => {
+    if (invocationId === transient.invocation_id && failTransient) {
+      throw Object.assign(new Error('temporary relay error'), { code: 'DELIVERY_UNAVAILABLE', status: 503 });
+    }
+    return byId.get(invocationId) ?? null;
+  };
+  s.sessions.set('room_1', {
+    session_id: null,
+    last_seq_by_thread: { msg_root: '4' },
+    floor_warden: {
+      attempts: {},
+      halts: {},
+      forwards: {
+        [oldCancelled.invocation_id]: { thread_root_id: 'msg_root', trigger_message_id: 'msg_t', trigger_room_seq: 4, forwarded_at: new Date(T0 - 10 * MIN).toISOString() },
+        [oldDone.invocation_id]: { thread_root_id: 'msg_root', trigger_message_id: 'msg_t', trigger_room_seq: 4, forwarded_at: new Date(T0 - 9 * MIN).toISOString() },
+        [transient.invocation_id]: { thread_root_id: 'msg_root', trigger_message_id: 'msg_t', trigger_room_seq: 4, forwarded_at: new Date(T0 - 8 * MIN).toISOString() },
+      },
+    },
+  });
+
+  const bridge = s.make();
+  await bridge.recover();
+  assert.equal(s.posts.length, 1);
+  assert.equal(s.posts[0].body.delivery_key, `halt:${oldCancelled.invocation_id}`);
+  const fw = s.sessions.get('room_1').floor_warden;
+  assert.ok(fw.halts[oldCancelled.invocation_id]);
+  assert.equal(fw.forwards[oldCancelled.invocation_id], undefined);
+  assert.equal(fw.forwards[oldDone.invocation_id], undefined);
+  assert.ok(fw.forwards[transient.invocation_id], 'transient lookup failure keeps forward record');
+
+  failTransient = false;
+  await bridge.recover();
+  assert.equal(s.posts.length, 2);
+  assert.equal(s.posts[1].body.delivery_key, `halt:${transient.invocation_id}`);
+});
