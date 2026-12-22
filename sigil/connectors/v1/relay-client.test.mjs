@@ -145,3 +145,22 @@ test('sendEnvelope passes AbortSignal.timeout when timeoutMs is set', async () =
   assert.ok(calls[0].options.signal instanceof AbortSignal);
   assert.equal(calls[0].options.timeoutMs, undefined);
 });
+
+test('getRoomInvocation returns invocation on 200, null on 404 INVOCATION_NOT_FOUND, and throws on other errors', async () => {
+  const client = new RelayClient({
+    baseUrl: 'http://relay.test',
+    token: 'tok',
+    fetchImpl: async (url) => {
+      if (String(url).endsWith('/inv_missing')) {
+        return { ok: false, status: 404, async text() { return JSON.stringify({ code: 'INVOCATION_NOT_FOUND', message: 'Invocation not found' }); } };
+      }
+      if (String(url).endsWith('/inv_err')) {
+        return { ok: false, status: 503, async text() { return JSON.stringify({ code: 'DATABASE_UNAVAILABLE', message: 'Down' }); } };
+      }
+      return { ok: true, status: 200, async text() { return JSON.stringify({ code: 'OK', invocation: { invocation_id: 'inv_1', status: 'cancelled' } }); } };
+    },
+  });
+  assert.deepEqual(await client.getRoomInvocation('room_1', 'inv_1'), { invocation_id: 'inv_1', status: 'cancelled' });
+  assert.equal(await client.getRoomInvocation('room_1', 'inv_missing'), null);
+  await assert.rejects(() => client.getRoomInvocation('room_1', 'inv_err'), (error) => error.code === 'DATABASE_UNAVAILABLE' && error.status === 503);
+});

@@ -66,6 +66,14 @@ export class RelayClient {
     const suffix = query.size ? `?${query}` : '';
     return (await this.request(`/v1/rooms/${encodeURIComponent(roomId)}/invocations${suffix}`)).items;
   }
+  async getRoomInvocation(roomId, invocationId) {
+    try {
+      return (await this.request(`/v1/rooms/${encodeURIComponent(roomId)}/invocations/${encodeURIComponent(invocationId)}`)).invocation;
+    } catch (error) {
+      if (error?.status === 404 && error?.code === 'INVOCATION_NOT_FOUND') return null;
+      throw error;
+    }
+  }
   async failRoomInvocation(roomId, reason, invocationId = null) {
     const body = { reason };
     if (invocationId !== null) body.invocation_id = invocationId;

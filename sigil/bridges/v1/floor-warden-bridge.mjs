@@ -268,9 +268,8 @@ export function createFloorWardenBridge({
       const running = await isRunning(watch.roomId, invocationId);
       watch.errors = 0;
       if (running) return;
-      const all = await relay.listRoomInvocations(watch.roomId, { endpointId: self });
+      const row = await lookupInvocation(watch.roomId, invocationId);
       if (closed || watches.get(invocationId) !== watch) return;
-      const row = all.find((item) => item.invocation_id === invocationId);
       if (row?.status === 'cancelled') {
         if (!(await sendHalt(watch.roomId, invocationId))) {
           const after = applyAndCommit(watch.roomId, invocationId, 'poll.halt.retry', { maxAttempts });
@@ -291,6 +290,14 @@ export function createFloorWardenBridge({
   async function runningFor(roomId) {
     const [running] = await relay.listRoomInvocations(roomId, { endpointId: self, status: 'running' });
     return running ?? null;
+  }
+
+  async function lookupInvocation(roomId, invocationId) {
+    if (typeof relay.getRoomInvocation === 'function') {
+      return relay.getRoomInvocation(roomId, invocationId);
+    }
+    const all = await relay.listRoomInvocations(roomId, { endpointId: self });
+    return all.find((item) => item.invocation_id === invocationId) ?? null;
   }
 
   async function readMessages(roomId, afterSeq = '0') {
@@ -536,11 +543,23 @@ export function createFloorWardenBridge({
         }
         const pending = Object.keys(fw.forwards).filter((id) => !runningIds.has(id) && !fw.halts[id]);
         if (!pending.length) continue;
-        const all = await relay.listRoomInvocations(roomId, { endpointId: self });
-        for (const invocationId of pending) {
-          const row = all.find((item) => item.invocation_id === invocationId);
-          if (row?.status === 'cancelled') await sendHalt(roomId, invocationId);
-          else forget(roomId, invocationId);
+        if (typeof relay.getRoomInvocation === 'function') {
+          for (const invocationId of pending) {
+            try {
+              const row = await relay.getRoomInvocation(roomId, invocationId);
+              if (row?.status === 'cancelled') await sendHalt(roomId, invocationId);
+              else forget(roomId, invocationId);
+            } catch (error) {
+              warn(`${label}: recover ${roomId} ${invocationId}: ${error.message}`);
+            }
+          }
+        } else {
+          const all = await relay.listRoomInvocations(roomId, { endpointId: self });
+          for (const invocationId of pending) {
+            const row = all.find((item) => item.invocation_id === invocationId);
+            if (row?.status === 'cancelled') await sendHalt(roomId, invocationId);
+            else forget(roomId, invocationId);
+          }
         }
       } catch (error) {
         warn(`${label}: recover ${roomId}: ${error.message}`);
