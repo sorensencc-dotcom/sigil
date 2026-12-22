@@ -1,0 +1,20 @@
+sigil/bridges/v1/floor-warden-bridge.mjs
+  h_5c172e9b435f5a 58,69,192,265-270,274,285-290
+sigil/bridges/v1/floor-warden-bridge.test.mjs
+  h_5c172e9b435f5a 685-691,695,698,702-715,717-724
+sigil/bridges/v1/floor-warden-watch-state.mjs
+  h_5c172e9b435f5a 135
+sigil/bridges/v1/floor-warden-watch-state.test.mjs
+  h_5c172e9b435f5a 114,116-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "00cd3b48be8d6645ceada19998a43fd293060a5e",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
