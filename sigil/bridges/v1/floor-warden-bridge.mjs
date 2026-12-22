@@ -55,6 +55,7 @@ import { logHop } from '../../relay/v1/hop-log.mjs';
 const DEFAULT_MAX_TURNS = 6;
 const PAGE = 500;
 const RECORD_TTL_MS = 24 * 3600_000;
+const HALT_MAX_BACKOFF_MS = 5 * 60_000;
 const RETRY = 'FLOOR_WARDEN_RETRY';
 
 const toSeq = (value) => {
@@ -65,7 +66,7 @@ const toSeq = (value) => {
 
 export function createFloorWardenBridge({
   identity, bot, relay, sessions, fetchImpl, postTimeoutMs, webhook, transport = createWebhookTransport({ webhook, fetchImpl, postTimeoutMs }), replyUrl,
-  replyTimeoutMs = 15 * 60_000, maxAttempts = 5, pollIntervalMs = 2000, logger = console,
+  replyTimeoutMs = 15 * 60_000, maxAttempts = 5, pollIntervalMs = 2000, haltMaxBackoffMs = HALT_MAX_BACKOFF_MS, logger = console,
   retryBackoffMs = [1000, 2000, 4000], sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   const self = identity.endpoint_id;
@@ -188,6 +189,7 @@ export function createFloorWardenBridge({
       haltAttempts: logical.haltAttempts,
       errors: logical.errors,
       deadlineErrors: logical.deadlineErrors,
+      nextHaltAt: 0,
       source: logical.source ?? 'recover',
       deadline: null,
       poll: null,
@@ -260,9 +262,16 @@ export function createFloorWardenBridge({
     }
   }
 
+  function haltBackoffMs(haltAttempts) {
+    const cap = Math.max(pollIntervalMs, haltMaxBackoffMs);
+    const shift = Math.min(Math.max(0, haltAttempts - 1), 30);
+    return Math.min(pollIntervalMs * (2 ** shift), cap);
+  }
+
   async function onPoll(invocationId) {
     const watch = watches.get(invocationId);
     if (!watch || watch.busy || closed) return;
+    if (watch.haltAttempts > 0 && Date.now() < watch.nextHaltAt) return;
     watch.busy = true;
     try {
       const running = await isRunning(watch.roomId, invocationId);
@@ -273,9 +282,12 @@ export function createFloorWardenBridge({
       const row = all.find((item) => item.invocation_id === invocationId);
       if (row?.status === 'cancelled') {
         if (!(await sendHalt(watch.roomId, invocationId))) {
-          const after = applyAndCommit(watch.roomId, invocationId, 'poll.halt.retry', { maxAttempts });
-          if (after.snapshot.watch) return;
-          warn(`${label}: halt frame for ${invocationId} not delivered after ${maxAttempts} attempts; recover() retries it`);
+          const after = applyAndCommit(watch.roomId, invocationId, 'poll.halt.retry');
+          const attempts = after.snapshot.watch?.haltAttempts ?? 0;
+          watch.nextHaltAt = Date.now() + haltBackoffMs(attempts);
+          if (attempts === maxAttempts) {
+            warn(`${label}: halt frame for ${invocationId} not delivered after ${maxAttempts} attempts; continuing with bounded backoff`);
+          }
           return;
         }
       }

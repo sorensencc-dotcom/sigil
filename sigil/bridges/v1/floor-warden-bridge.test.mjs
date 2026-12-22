@@ -682,22 +682,46 @@ test('bug: recover does not clear attempts-only rows', async (t) => {
   assert.equal(s.sessions.get('room_1').floor_warden.attempts.inv_1, 1);
 });
 
-test('halt retries that exhaust disarm the watch and keep the forward', async (t) => {
-  const s = setup(t, { respond: (n) => ({ status: n === 1 ? 200 : 503 }), maxAttempts: 2 });
+test('halt retries stay alive past maxAttempts with bounded backoff and deliver once the peer recovers', async (t) => {
+  let failHalts = true;
+  const s = setup(t, {
+    respond: (n) => ({ status: n === 1 || !failHalts ? 200 : 503 }),
+    maxAttempts: 2,
+    haltMaxBackoffMs: POLL * 4,
+  });
   await s.make().handle({ envelope: envelopeFor(s.relay, 'msg_t') });
   s.relay.invocations[0].status = 'cancelled';
   s.relay.messages.push(haltEvent('room_1', 5, 'msg_halt'));
+  // Attempt 1 (at POLL): backoff = POLL * 1 (next at 2*POLL)
   t.mock.timers.tick(POLL);
   await flush();
+  // Attempt 2 (at 2*POLL): hits maxAttempts=2, logs warning, backoff = POLL * 2 (next at 4*POLL)
   t.mock.timers.tick(POLL);
   await flush();
   assert.equal(s.posts.filter((p) => p.body.type === 'halt').length, 2);
-  assert.ok(s.sessions.get('room_1').floor_warden.forwards.inv_1);
-  assert.equal(s.sessions.get('room_1').floor_warden.halts.inv_1, undefined);
-  const before = s.posts.length;
-  t.mock.timers.tick(POLL * 5);
+  assert.ok(s.logs.some((line) => /continuing with bounded backoff/.test(line)));
+  // At 3*POLL: skipped due to backoff
+  t.mock.timers.tick(POLL);
   await flush();
-  assert.equal(s.posts.length, before, 'watch disarmed after halt exhaustion');
+  assert.equal(s.posts.filter((p) => p.body.type === 'halt').length, 2);
+  // Attempt 3 (at 4*POLL): backoff = POLL * 4 (next at 8*POLL)
+  t.mock.timers.tick(POLL);
+  await flush();
+  assert.equal(s.posts.filter((p) => p.body.type === 'halt').length, 3);
+  // Attempt 4 (at 8*POLL): still failing, capped at haltMaxBackoffMs = POLL * 4 (next at 12*POLL)
+  t.mock.timers.tick(POLL * 3);
+  await flush();
+  assert.equal(s.posts.filter((p) => p.body.type === 'halt').length, 3);
+  t.mock.timers.tick(POLL);
+  await flush();
+  assert.equal(s.posts.filter((p) => p.body.type === 'halt').length, 4);
+  // Peer recovers before 12*POLL; attempt 5 delivers and finishes the watch
+  failHalts = false;
+  t.mock.timers.tick(POLL * 4);
+  await flush();
+  assert.equal(s.posts.filter((p) => p.body.type === 'halt').length, 5);
+  assert.ok(s.sessions.get('room_1').floor_warden.halts.inv_1);
+  assert.equal(s.sessions.get('room_1').floor_warden.forwards.inv_1, undefined);
 });
 
 test('bug: exhausting a fail-watch with no forward leaves a running invocation unwatched', async (t) => {

@@ -132,10 +132,9 @@ const MUTATE = {
     s.halt = extra?.halt ?? s.halt ?? new Date().toISOString();
     return finish(s);
   },
-  'poll.halt.retry': (s, extra) => {
+  'poll.halt.retry': (s) => {
     if (!s.watch) return s;
     s.watch.haltAttempts += 1;
-    if (s.watch.haltAttempts >= (extra?.maxAttempts ?? Infinity)) s.watch = null;
     return s;
   },
   'poll.done': finish,
