@@ -28,7 +28,7 @@ jobs:
           POSTGRES_PASSWORD: sigil_password
           POSTGRES_DB: sigil_test
         ports:
-          - 55432:5432
+          - 5432
         options: >-
           --health-cmd pg_isready
           --health-interval 5s
@@ -63,7 +63,7 @@ jobs:
 
       - name: Run live PostgreSQL gate
         env:
-          SIGIL_TEST_DATABASE_URL: postgres://sigil:sigil_password@localhost:55432/sigil_test
+          SIGIL_TEST_DATABASE_URL: postgres://sigil:sigil_password@localhost:${{job.services.postgres.ports['5432']}}/sigil_test
         run: npm run test:live
 
       - name: Verify package bundle
