@@ -28,6 +28,8 @@ test('signS3Request matches the AWS Signature Version 4 examples for S3', () => 
   assert.match(getObject.authorization, /SignedHeaders=host;range;x-amz-content-sha256;x-amz-date, Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41$/);
   const listObjects = signS3Request({ ...AWS_EXAMPLE, method: 'GET', url: 'https://examplebucket.s3.amazonaws.com/?max-keys=2&prefix=J', payloadHash: EMPTY_SHA });
   assert.match(listObjects.authorization, /Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7$/);
+  const slashPrefix = signS3Request({ ...AWS_EXAMPLE, method: 'GET', url: 'https://examplebucket.s3.amazonaws.com/?list-type=2&prefix=sigil%2F', payloadHash: EMPTY_SHA });
+  assert.match(slashPrefix.authorization, /Signature=430e7c708b1f6944d497626344ad0f823955d888ef7ac4e9f6fac5c8506a3871$/);
   assert.equal(encodeS3Path("a b/c*(d)'!"), 'a%20b/c%2A%28d%29%27%21');
 });
 

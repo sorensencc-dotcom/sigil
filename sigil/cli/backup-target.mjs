@@ -24,9 +24,11 @@ function targetError(message, code = 'BACKUP_TARGET') {
 const sha256Hex = (data) => crypto.createHash('sha256').update(data).digest('hex');
 const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest();
 
+const encodeRfc3986 = (value) => encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+
 // RFC 3986 unreserved characters stay as they are; S3 keys keep their slashes.
 export function encodeS3Path(value) {
-  return value.split('/').map((part) => encodeURIComponent(part).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)).join('/');
+  return value.split('/').map(encodeRfc3986).join('/');
 }
 
 /**
@@ -44,7 +46,7 @@ export function signS3Request({ method, url, headers = {}, payloadHash, accessKe
   const signedHeaders = lower.map(([name]) => name).join(';');
   const canonicalHeaders = lower.map(([name, value]) => `${name}:${value}\n`).join('');
   const query = [...target.searchParams.entries()]
-    .map(([k, v]) => [encodeS3Path(k), encodeS3Path(v)])
+    .map(([k, v]) => [encodeRfc3986(k), encodeRfc3986(v)])
     .sort(([a, av], [b, bv]) => (a < b ? -1 : a > b ? 1 : av < bv ? -1 : av > bv ? 1 : 0))
     .map(([k, v]) => `${k}=${v}`)
     .join('&');
