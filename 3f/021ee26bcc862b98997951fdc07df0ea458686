@@ -1,0 +1,20 @@
+sigil/cli/backup-target.test.mjs
+  s_e37a6b54f291b1::t_8059782c27363d 123-135
+  s_e37a6b54f291b1::t_7a857cdb7503b4 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3f021ee26bcc862b98997951fdc07df0ea458686",
+  "prompts": {},
+  "sessions": {
+    "s_e37a6b54f291b1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7cb5fc88-64d7-43a3-b72a-553af4ae74c0",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
