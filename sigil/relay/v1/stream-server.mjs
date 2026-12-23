@@ -30,6 +30,9 @@ function sequenceFrame(type, payload = {}) {
 // failed upgrade and stop reconnecting with the old token.
 export const REVOKED_CLOSE_CODE = 4401;
 
+// Normal, going away, and no status (what a bare close() sends).
+const CLEAN_CLOSE_CODES = new Set([1000, 1001, 1005]);
+
 export function createStreamServer({ server, authenticate, tokenHashes, ticketStore = null, allowedOrigins = [], logger = null, repository = null, livenessIntervalMs = 60_000, publicServer = null, publicOrigin = null } = {}) {
   const authenticateRequest = authenticate ?? (tokenHashes ? createBearerAuthenticator(tokenHashes) : () => null);
   const wss = new WebSocketServer({ server, path: '/v1/stream' });
@@ -70,6 +73,21 @@ export function createStreamServer({ server, authenticate, tokenHashes, ticketSt
   // auth metadata so closeRevoked can drop rotated/removed sockets immediately.
   const endpointSockets = new Map();
   const socketAuth = new WeakMap();
+  // Registered streams that dropped without a clean close (#435). A browser
+  // drops whenever a laptop sleeps, so it is counted apart from agents.
+  const drops = { since: new Date().toISOString(), agent: 0, browser: 0 };
+  // A peer that never answers the relay's own close frame also ends as 1006,
+  // so sockets the relay closed are remembered and not counted.
+  const closedByRelay = new WeakSet();
+  const closeFromRelay = (socket, code, reason) => {
+    closedByRelay.add(socket);
+    socket.close(code, reason);
+  };
+  const countDrop = (kind, endpointId, socket) => socket.on('close', (code) => {
+    if (CLEAN_CLOSE_CODES.has(code) || closedByRelay.has(socket)) return;
+    drops[kind] += 1;
+    logger?.warn?.({ event: 'stream.dropped', endpoint_id: endpointId, kind, code });
+  });
   const checksLiveness = typeof repository?.livenessSnapshot === 'function';
   // Resolves the snapshot when live, null otherwise. A failed read fails closed.
   const liveSnapshot = async (endpointId) => {
@@ -178,7 +196,8 @@ export function createStreamServer({ server, authenticate, tokenHashes, ticketSt
     if (!sessionOk(snapshot, session)) return socket.close(1008, 'unauthorized');
     if (socket.readyState !== 1) return;
     socketInfo.set(socket, { endpointId, ownerId: snapshot.owner_id ?? principal?.owner_id ?? null, sessionId });
-    register(ticketParam !== null ? browserClients : clients, endpointId, socket);
+    register(isTicket ? browserClients : clients, endpointId, socket);
+    countDrop(isTicket ? 'browser' : 'agent', endpointId, socket);
   };
   wss.on('connection', (socket, request) => {
     handleConnection(socket, request).catch((error) => {
@@ -220,7 +239,7 @@ export function createStreamServer({ server, authenticate, tokenHashes, ticketSt
       for (const socket of group) {
         const { sessionId } = socketInfo.get(socket);
         if (snapshot && sessionOk(snapshot, sessionId ? sessions.get(sessionId) : null)) continue;
-        socket.close(1008, 'unauthorized');
+        closeFromRelay(socket, 1008, 'unauthorized');
       }
     }
   };
@@ -261,7 +280,7 @@ export function createStreamServer({ server, authenticate, tokenHashes, ticketSt
     closeSession(sessionId, code = 1008) {
       if (!sessionId) return 0;
       const sockets = [...(sessionSockets.get(sessionId) ?? [])].filter((socket) => socket.readyState === 0 || socket.readyState === 1);
-      for (const socket of sockets) socket.close(code, 'unauthorized');
+      for (const socket of sockets) closeFromRelay(socket, code, 'unauthorized');
       return sockets.length;
     },
     closeRevoked({ endpointId, isTokenCurrent, endpointRemoved = false, code = REVOKED_CLOSE_CODE, reason = 'revoked' } = {}) {
@@ -277,7 +296,7 @@ export function createStreamServer({ server, authenticate, tokenHashes, ticketSt
       });
       for (const socket of sockets) {
         tracked.delete(socket);
-        socket.close(code, reason);
+        closeFromRelay(socket, code, reason);
       }
       if (!tracked.size) endpointSockets.delete(endpointId);
       if (sockets.length > 0) {
@@ -292,6 +311,8 @@ export function createStreamServer({ server, authenticate, tokenHashes, ticketSt
         return info && ((endpointId && info.endpointId === endpointId) || (humanId && info.ownerId === humanId));
       }));
     },
+    // Totals since this relay started; `since` changes when it restarts.
+    disconnectStats: () => ({ ...drops }),
     async revalidateAll() {
       await recheck(allSockets());
     },

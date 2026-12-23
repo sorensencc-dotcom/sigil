@@ -1,6 +1,7 @@
 // Issue #435: `sigil health check`, meant to run every few minutes from the
 // host's scheduler. It checks the relay's /v1/health, optional public URLs,
-// new dead letters, the relay_jobs backlog and the age of the last backup.
+// new dead letters, the relay_jobs backlog, dropped agent streams and the age
+// of the last backup.
 //
 // Alerts go to one webhook (plain text for ntfy-style services, or Slack or
 // Discord JSON) when a check starts failing, again every --realert-minutes
@@ -23,6 +24,7 @@ import { isExactLoopbackHost } from '../contracts/v1/loopback-host.mjs';
 
 export const HEALTH_USAGE = `usage: sigil health check [--service-config path] [--relay-url url] [--database-url url] [--public-url url]...
   [--backup-status path] [--max-backup-age-hours 36] [--max-job-backlog 50] [--max-job-age-minutes 15]
+  [--max-stream-disconnects 10]
   [--alert-webhook-env SIGIL_ALERT_WEBHOOK_URL] [--alert-format text|slack|discord] [--heartbeat-url-env SIGIL_HEARTBEAT_URL]
   [--state path] [--realert-minutes 60] [--json]
 Exit 0: every check passed. Exit 1: at least one check failed. Exit 2: usage.`;
@@ -69,8 +71,8 @@ export async function checkRelayHealth(relayUrl, { fetchImpl = globalThis.fetch 
     const response = await timedFetch(fetchImpl, new URL('/v1/health', relayUrl).toString());
     let body = {};
     try { body = await response.json(); } catch { /* not json */ }
-    if (response.status === 200 && body.status === 'ok') return { name: 'relay_health', ok: true, detail: body.db ? `ok, database ${body.db}` : 'ok' };
-    return { name: 'relay_health', ok: false, detail: `HTTP ${response.status}${body.db ? `, database ${body.db}` : ''}` };
+    if (response.status === 200 && body.status === 'ok') return { name: 'relay_health', ok: true, detail: body.db ? `ok, database ${body.db}` : 'ok', streams: body.streams };
+    return { name: 'relay_health', ok: false, detail: `HTTP ${response.status}${body.db ? `, database ${body.db}` : ''}`, streams: body.streams };
   } catch (error) {
     return { name: 'relay_health', ok: false, detail: `relay ${describeError(error)}` };
   }
@@ -109,6 +111,19 @@ export async function checkDatabase(query, { since, now, maxJobBacklog, maxJobAg
   return results;
 }
 
+/**
+ * Agent streams dropped since the last run. The relay reports totals since it
+ * started, so a changed `since` means a restart and the total is the delta.
+ * Null when the relay reports none (it is down, or older than this check).
+ */
+export function checkStreamDisconnects(current, previous, { max }) {
+  if (!current) return null;
+  const name = 'stream_disconnects';
+  if (!previous) return { name, ok: true, detail: 'baseline recorded' };
+  const dropped = current.since === previous.since ? current.agent - previous.agent : current.agent;
+  return { name, ok: dropped <= max, detail: `${dropped} since the last run` };
+}
+
 export function checkBackupStatus(statusPath, { now, maxAgeHours, required, readFile = (p) => fs.readFileSync(p, 'utf8') }) {
   let status;
   try { status = JSON.parse(readFile(statusPath)); } catch (error) {
@@ -127,6 +142,7 @@ const LABELS = {
   dead_letter_deliveries: 'Dead-letter deliveries',
   dead_letter_jobs: 'Dead-letter relay jobs',
   relay_job_backlog: 'Relay job backlog',
+  stream_disconnects: 'Agent stream disconnects',
   backup_age: 'Backups',
   database: 'Database checks',
 };
@@ -178,6 +194,7 @@ export async function runHealthCheck(argv, { env = process.env, now = () => new 
         'max-backup-age-hours': { type: 'string' },
         'max-job-backlog': { type: 'string' },
         'max-job-age-minutes': { type: 'string' },
+        'max-stream-disconnects': { type: 'string' },
         'alert-webhook-env': { type: 'string' },
         'alert-format': { type: 'string' },
         'heartbeat-url-env': { type: 'string' },
@@ -206,6 +223,7 @@ export async function runHealthCheck(argv, { env = process.env, now = () => new 
   const realertMinutes = positiveNumber(values['realert-minutes'], 60, '--realert-minutes');
   const maxJobBacklog = positiveNumber(values['max-job-backlog'], 50, '--max-job-backlog');
   const maxJobAgeMinutes = positiveNumber(values['max-job-age-minutes'], 15, '--max-job-age-minutes');
+  const maxStreamDisconnects = positiveNumber(values['max-stream-disconnects'], 10, '--max-stream-disconnects');
   const maxBackupAgeHours = positiveNumber(values['max-backup-age-hours'], 36, '--max-backup-age-hours');
 
   const at = now();
@@ -213,7 +231,10 @@ export async function runHealthCheck(argv, { env = process.env, now = () => new 
   try { previous = JSON.parse(fs.readFileSync(statePath, 'utf8')); } catch { /* first run */ }
   const since = previous.last_run_at ? new Date(previous.last_run_at) : new Date(at.getTime() - 60 * 60000);
 
-  const results = [await checkRelayHealth(relayUrl, { fetchImpl })];
+  const { streams, ...relayHealth } = await checkRelayHealth(relayUrl, { fetchImpl });
+  const results = [relayHealth];
+  const streamCheck = checkStreamDisconnects(streams, previous.streams, { max: maxStreamDisconnects });
+  if (streamCheck) results.push(streamCheck);
   for (const [index, url] of publicUrls.entries()) results.push(await checkPublicUrl(url, index, { fetchImpl }));
   if (databaseUrl) {
     let db;
@@ -253,7 +274,7 @@ export async function runHealthCheck(argv, { env = process.env, now = () => new 
   const alertLost = plan.lines.length && webhookUrl && delivery.alert !== 'sent';
   if (!alertLost) {
     fs.mkdirSync(path.dirname(path.resolve(statePath)), { recursive: true });
-    writeFileAtomicSync(statePath, `${JSON.stringify(plan.state, null, 2)}\n`);
+    writeFileAtomicSync(statePath, `${JSON.stringify({ ...plan.state, streams: streams ?? previous.streams }, null, 2)}\n`);
   }
 
   if (values.json) out(JSON.stringify({ ok: allOk, checks: results, alert: delivery.alert, heartbeat: delivery.heartbeat }));

@@ -118,8 +118,8 @@ Disk failure, theft, a wiped machine.
    beyond the OS. Wrap keys live on the same host as the wrapped keys.
 3. **Backup point.** Nightly backups allow up to a day of loss. Continuous WAL
    archiving would shrink this and is not set up.
-4. **Stream disconnects are not monitored.** Relay metrics live only in the
-   relay process; nothing outside it can read disconnect counts yet.
+4. **A single silent agent is not reported.** Health checks alert when agent
+   streams drop often, not when one agent stops and never comes back.
 5. **Trusted tunnel.** The TLS-terminating provider sees public traffic in
    plain text.
 6. **Room content is plaintext to the relay.** There is no end-to-end

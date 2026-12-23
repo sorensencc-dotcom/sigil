@@ -150,6 +150,7 @@ result in the issue or retro, for example:
 | Public URL n | A URL passed with `--public-url` (or `SIGIL_HEALTH_PUBLIC_URLS`, comma-separated) answers 5xx or not at all. Point it at the rooms site to catch a stopped tunnel. |
 | Dead-letter deliveries / relay jobs | Any delivery or relay job reached `dead_letter` since the last run. |
 | Relay job backlog | More than 50 open `relay_jobs`, or the oldest is over 15 minutes old. |
+| Agent stream disconnects | More than 10 agent streams dropped since the last run (`--max-stream-disconnects`). Skipped when the relay is older than this check. |
 | Backups | The last good backup is over 36 hours old, or the latest run failed. Skipped until the first backup writes `.sigil/backup-status.json`. |
 
 Alerts go to `SIGIL_ALERT_WEBHOOK_URL` when a check starts failing, every 60
@@ -167,6 +168,16 @@ powered-off host, a lost network, a stopped scheduler or failing checks.
 Both URLs are secrets (anyone with them can send you alerts or silence the
 heartbeat). Keep them in the secrets env file; the command never prints them.
 
-Not covered yet: stream disconnects. The relay counts nothing about them that
-lives outside the relay process, so there is nothing for an outside check to
-read. See the threat model's known gaps.
+### Agent stream disconnects
+
+The relay counts streams that drop without a clean close: a crashed or killed
+process, a lost connection, or a client that gave up on missed heartbeats. It
+does not count clean exits, refused sign-ins or streams the relay closed itself.
+`GET /v1/health` reports the totals since the relay started under `streams`, only
+when the request's `Host` is loopback. Each drop also writes a `stream.dropped`
+line with the endpoint id to the relay log, which is where to look first when
+this alert fires.
+
+The check compares agent drops with the last run. Browser drops are counted but
+never alert, because a sleeping laptop causes them. One agent that dies and stays
+down is a single drop, so this check does not catch it.

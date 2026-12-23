@@ -2,6 +2,14 @@
 
 Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent entries here; move the oldest to the archive when adding a new one.
 
+## Session update: 2026-12-23 Alert on dropped agent streams (#435)
+
+- **Goal:** Finish the last code item of #435, so the relay is safe to lose its host and problems raise an alert.
+- **Completed:** The relay counts agent and browser streams that drop without a clean close and reports them in `/v1/health` to loopback callers. `sigil health check` alerts on more than 10 agent drops per run.
+- **Decisions:** Browser drops never alert, because sleeping laptops cause them. One agent that dies and stays down is not caught (threat model, known gap 4).
+- **Blockers:** Backups are not live yet. They need an R2 bucket and token, a Discord webhook, a heartbeat URL, and an elevated shell to register the tasks.
+- **Next action:** Merge, restart the relay, then follow "One-time setup" in `docs/backup-runbook.md`: first backup, first drill, scheduled tasks.
+
 ## Session update: 2026-12-21 Read routes for room bots on the reply ingress
 
 - **Goal:** Let Torque check an invocation and read its thread from outside the host before it replies.
