@@ -1,0 +1,31 @@
+CHANGELOG.md
+  s_e37a6b54f291b1::t_397245a406d988 12
+STATUS.md
+  s_e37a6b54f291b1::t_5f98dae0da18e8 5-12
+docs/backup-runbook.md
+  s_e37a6b54f291b1::t_1f4f1e3825e4ab 153,171-183
+docs/threat-model.md
+  s_e37a6b54f291b1::t_a2ecbee5afc955 121-122
+sigil/cli/health-check-command.mjs
+  s_e37a6b54f291b1::t_eea51461a7c00e 3-4,27,74-75,114-126,145,197,226,234-237,277
+sigil/relay/v1/http-server.mjs
+  s_e37a6b54f291b1::t_b7c70ebbc39e8c 34,310-313
+sigil/relay/v1/stream-server.mjs
+  s_e37a6b54f291b1::t_69f5121704c39c 33-35,76-90,199-200,242,283,299,314-315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "70257cc438c99fb5c15469e0d08b9e841aba4e18",
+  "prompts": {},
+  "sessions": {
+    "s_e37a6b54f291b1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7cb5fc88-64d7-43a3-b72a-553af4ae74c0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
