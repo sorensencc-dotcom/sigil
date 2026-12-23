@@ -63,7 +63,7 @@ States are `inbox`, `needs_human`, `in_progress`, `blocked` and `done`. Card typ
 
 **Polling.** Pass `next_changed_since` back as `changed_since`. It is a counter per board, not a time, so a poller cannot miss a write that committed late.
 
-**Done needs proof.** A `task` card needs an evidence link. A `code` card needs a pull request or commit link. A `decision` card needs a link and the owner's pick. The relay checks the shape of the link and does not open it. The database also refuses a Done card with no link.
+**Done needs proof.** A `task` card needs an evidence link. A `code` card needs a pull request or commit link. A `decision` card needs a link and the owner's pick, and so does any other card with a decision on it. Only a human can change a card's type, because the type sets the proof it needs. The relay checks the shape of the link and does not open it. The database also refuses a Done card with no link.
 
 **Watch cards.** `last_checked_at`, `max_age_seconds` and `material_change` are stored on the card. `check_overdue` is worked out when you read it. Nothing runs on a timer.
 

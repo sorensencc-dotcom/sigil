@@ -11,6 +11,8 @@ import { createReplyIngress } from './reply-ingress.mjs';
 import { createBoardIngressGate, AGENT_WAKE_LIMIT, BOARD_CALLS_PER_MINUTE } from './boards.mjs';
 import { createReplyTokenMatcher, generateReplyToken } from './reply-token.mjs';
 import { createRoomHumanSigner } from './room-human-signer.mjs';
+import { buildOAuthStack } from './oauth/wiring.mjs';
+import { hashCookie, SESSION_COOKIE } from './oauth/cookies.mjs';
 import { createIdentity } from '../../cli/identity.mjs';
 import { assertDisposableTestDatabase } from '../../scripts/assert-disposable-test-db.mjs';
 import { applyMigrations } from '../../scripts/apply-migrations.mjs';
@@ -31,7 +33,7 @@ const PRINCIPALS = {
   opAgent: { endpoint_id: 'ep_a', owner_id: OP, human_id: OP, session_id: 'sess_3' },
 };
 let clock = new Date();
-let pool; let repository; let relay; let ingress; let relayUrl; let ingressUrl;
+let humanSigner; let pool; let repository; let relay; let ingress; let relayUrl; let ingressUrl;
 const tokens = { global: GLOBAL };
 const dispatched = [];
 
@@ -59,7 +61,7 @@ before(async () => {
     await repository.insertReplyToken({ tokenId: issued.tokenId, botId: name, tokenSha256: issued.sha256, status: 'active', createdAt: clock, expiresAt: null });
     tokens[name] = issued.token;
   }
-  const humanSigner = createRoomHumanSigner({ identity, repository });
+  humanSigner = createRoomHumanSigner({ identity, repository });
   const quiet = { info() {}, warn() {}, error() {} };
   relay = createRelayServer({
     registry: new Map(), repository, humanSigner, now: () => clock, logger: quiet,
@@ -213,6 +215,48 @@ test('Done needs evidence that fits the card type', { skip }, async () => {
   assert.equal((await move(decision, 2, 'https://proof.example/1')).status, 200);
 
   await assert.rejects(pool.query(`UPDATE board_cards SET evidence_url = NULL WHERE card_id = $1`, [task.card.card_id]), { constraint: 'board_cards_done_needs_evidence' });
+});
+
+test('an agent cannot relabel a card, or leave a question open, to get past the Done rule', { skip }, async () => {
+  const path = await board();
+  const done = (c, version, url) => call('a', 'POST', `${c.path}/move`, { state: 'done', version, evidence: { url } });
+  const decision = { question: 'Ship?', options: OPTIONS };
+  for (const fields of [{ card_type: 'decision', decision }, { card_type: 'code' }]) {
+    const c = await card(path, fields);
+    assert.deepEqual(code(await call('a', 'POST', `${c.path}/update`, { card_type: 'task', version: 1 })), [403, 'HUMAN_CONTEXT_REQUIRED']);
+    assert.deepEqual(code(await done(c, 1, 'https://proof.example/1')), [409, 'EVIDENCE_REQUIRED']);
+  }
+  const task = await card(path, { decision });
+  assert.deepEqual(code(await done(task, 1, PR)), [409, 'EVIDENCE_REQUIRED']);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/cards`, { title: 't', idempotency_key: key(), state: 'done', evidence: { url: PR }, decision })), [409, 'EVIDENCE_REQUIRED']);
+  // Adding a question to a finished card is refused for the same reason.
+  const finished = await card(path, { state: 'done', evidence: { url: PR } });
+  assert.deepEqual(code(await call('a', 'POST', `${finished.path}/decision`, { ...decision, version: 1 })), [409, 'EVIDENCE_REQUIRED']);
+  assert.equal((await call('op', 'POST', `${task.path}/update`, { card_type: 'code', version: 1 })).body.card.card_type, 'code');
+});
+
+test('a pick works through the real cookie stack, and needs its session and CSRF header', { skip }, async (t) => {
+  const origin = 'https://rooms.example';
+  const { listener } = buildOAuthStack({ repository, publicOrigin: origin, operatorHumanId: OP, providers: {}, roomRouteContext: () => ({ registry: new Map(), humanSigner, now: clock }) });
+  const base = await listen(listener);
+  t.after(() => listener.close());
+  await pool.query(`INSERT INTO oidc_identities (issuer, subject, human_id, status, created_at) VALUES ('https://idp.example', 'op', $1, 'active', NOW())`, [OP]);
+  const secret = crypto.randomBytes(32).toString('base64url');
+  await pool.query(`INSERT INTO human_sessions (session_id, human_id, endpoint_id, identity_issuer, identity_subject, authentication_method, assurance, issued_at, last_seen_at, expires_at)
+    VALUES ($1, $2, 'ep_op', 'https://idp.example', 'op', 'oauth', 'standard', NOW(), NOW(), NOW() + interval '1 hour')`, [hashCookie(secret), OP]);
+  const browser = async (path, body, headers = { cookie: `${SESSION_COOKIE}=${secret}`, origin, 'x-sigil-csrf': '1' }) => {
+    const res = await fetch(`${base}/v1/boards${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+  const made = await browser('', { name: `Cookie ${key()}`, room_id: ROOM });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const added = await browser(`/${made.body.board.board_id}/cards`, { title: 'Decide', idempotency_key: key(), card_type: 'decision', decision: { question: 'Ship?', options: OPTIONS } });
+  const path = `/${made.body.board.board_id}/cards/${added.body.card.card_id}/decision/pick`;
+  const pick = { option_id: 'yes', version: 1 };
+  assert.deepEqual(code(await browser(path, pick, {})), [401, 'UNAUTHENTICATED']);
+  assert.deepEqual(code(await browser(path, pick, { cookie: `${SESSION_COOKIE}=${secret}` })), [403, 'CSRF_REJECTED']);
+  const picked = await browser(path, pick);
+  assert.deepEqual([picked.status, picked.body.card?.decision_pick, picked.body.card?.decided_by_human_id], [200, 'yes', OP]);
 });
 
 test('an agent wakes others only when allowlisted, and never from card text', { skip }, async () => {

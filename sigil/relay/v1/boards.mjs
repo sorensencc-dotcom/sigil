@@ -168,11 +168,13 @@ const EVIDENCE_RULES = {
   task: () => null,
   code: (card) => (/\/(pull|merge_requests)\/\d+|\/commit\/[0-9a-f]{7,64}/.test(new URL(card.evidence_url).pathname)
     ? null : 'A code card needs a pull request or commit link as evidence'),
-  decision: (card) => (card.decision_pick === null ? 'A decision card needs the owner\'s pick before it is done' : null),
+  decision: (card) => (card.decision_pick ? null : 'A decision card needs the owner\'s pick before it is done'),
 };
 function assertEvidence(card) {
   if (card.state !== 'done') return;
-  const problem = card.evidence_url ? EVIDENCE_RULES[card.card_type](card) : 'Done needs an evidence link';
+  // An open question on any type of card still waits for the owner.
+  const problem = !card.evidence_url ? 'Done needs an evidence link'
+    : (card.decision_question ? EVIDENCE_RULES.decision(card) : null) ?? EVIDENCE_RULES[card.card_type](card);
   if (problem) refuse(409, 'EVIDENCE_REQUIRED', problem);
 }
 
@@ -351,7 +353,10 @@ const HANDLERS = {
     const { card, body } = ctx;
     object(body, 'body', [...EDITABLE, 'version', 'evidence']);
     assertVersion(card, body.version);
-    return writeCard(ctx, card, cardFields(body), 'update');
+    const fields = cardFields(body);
+    // The type decides what proof Done needs, so an agent cannot relabel a card to get past it.
+    if (ctx.actor.kind !== 'human' && fields.card_type !== undefined && fields.card_type !== card.card_type) refuse(403, 'HUMAN_CONTEXT_REQUIRED', 'Only a human can change a card\'s type');
+    return writeCard(ctx, card, fields, 'update');
   },
 
   async 'board.decision_propose'(ctx) {
