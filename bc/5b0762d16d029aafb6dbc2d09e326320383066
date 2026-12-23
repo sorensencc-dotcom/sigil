@@ -1,0 +1,41 @@
+.github/workflows/ci.yml
+  s_e37a6b54f291b1::t_ed279af351e473 69,111
+.github/workflows/release.yml
+  s_e37a6b54f291b1::t_50d3ce39b1a40a 31,66
+CHANGELOG.md
+  s_1eefae52e7431f::t_cfe6183274139a 21-22
+sigil/bridges/v1/floor-warden-bridge.mjs
+  s_e37a6b54f291b1::t_33f62c3e591f50 69,193,285-293
+sigil/bridges/v1/floor-warden-bridge.test.mjs
+  s_e37a6b54f291b1::t_eb0a4eb53aee0a 727-753
+sigil/relay/v1/oauth/passkeys.mjs
+  s_e37a6b54f291b1::t_3fdf9bf10382a9 119,150-152,159-161
+sigil/relay/v1/oauth/passkeys.test.mjs
+  s_e37a6b54f291b1::t_363d872a2978e2 38
+tests/trm-ACT-20261221-sigil-linux-node24-ci-main.test.mjs
+  s_e37a6b54f291b1::t_f37cc47f7e4ac0 1-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bc5b0762d16d029aafb6dbc2d09e326320383066",
+  "prompts": {},
+  "sessions": {
+    "s_1eefae52e7431f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1abee09b-c900-44d6-8d46-358129485be7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_e37a6b54f291b1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7cb5fc88-64d7-43a3-b72a-553af4ae74c0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
