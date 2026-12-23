@@ -44,7 +44,7 @@ export function signS3Request({ method, url, headers = {}, payloadHash, accessKe
   const signedHeaders = lower.map(([name]) => name).join(';');
   const canonicalHeaders = lower.map(([name, value]) => `${name}:${value}\n`).join('');
   const query = [...target.searchParams.entries()]
-    .map(([k, v]) => [encodeS3Path(k), encodeS3Path(v)])
+    .map((pair) => pair.map((part) => encodeS3Path(part).replaceAll('/', '%2F')))
     .sort(([a, av], [b, bv]) => (a < b ? -1 : a > b ? 1 : av < bv ? -1 : av > bv ? 1 : 0))
     .map(([k, v]) => `${k}=${v}`)
     .join('&');
