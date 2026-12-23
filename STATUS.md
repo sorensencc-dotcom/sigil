@@ -7,9 +7,9 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Goal:** Finish the last code item of #435, so the relay is safe to lose its host and problems raise an alert.
 - **Completed:** The relay counts agent and browser streams that drop without a clean close and reports them in `/v1/health` to loopback callers. `sigil health check` alerts on more than 10 agent drops per run.
 - **Decisions:** Browser drops never alert, because sleeping laptops cause them. One agent that dies and stays down is not caught (threat model, known gap 4).
-- **Backups:** The first encrypted backup reached the R2 bucket `sigil-backups` on 2026-12-23. The drill downloads it, checks its hash and restores 62 tables, 50 migrations, 3 rooms and 93 entries, but does not pass yet.
-- **Blockers:** 59 entries in `room_056dd222` fail verification in the live database too, so the backup did not cause it. The November domain change renamed the sender in the stored envelopes, while the signed bytes keep the old name. All 59 signatures still verify over the signed bytes. Decided: each backup stores how every live room verified, and the drill passes only if the restored rooms match. The branch is unpushed: three Windows ACL tests time out in the pre-push hook on this PC.
-- **Next action:** Write the compare-with-live drill (tests first, not started), take a new backup, rerun the drill, push and open the PR. Then set the heartbeat URL, register the scheduled tasks from an elevated shell, and restart the relay.
+- **Backups:** The drill passed on 2026-12-23 against R2: `sigil-backup-20261223T162209Z`, 62 tables, 50 migrations, 3 rooms and 93 entries, all matching the live database.
+- **Blockers:** The branch is unpushed: three Windows ACL tests time out in the pre-push hook on this PC. Known and accepted: 59 entries in `room_056dd222` fail `sigil verify` in the live database, because the November domain change renamed their sender after signing. Their signatures are valid over the signed bytes.
+- **Next action:** Push and open the PR. Then set the heartbeat URL, prove a Discord alert, register the scheduled tasks from an elevated shell, and restart the relay.
 
 ## Session update: 2026-12-21 Read routes for room bots on the reply ingress
 

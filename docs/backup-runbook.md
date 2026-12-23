@@ -78,7 +78,8 @@ key covers. Keep the three apart.
    ```
 
    Each backup is two objects: `sigil-backup-<UTC time>.sigilbk` (encrypted)
-   and its `.manifest.json` (size, SHA-256, `pg_dump` version; no secrets).
+   and its `.manifest.json` (size, SHA-256, `pg_dump` version, and the encrypted
+   result of the live room check).
    The manifest is written last, so a backup without one is an upload that did
    not finish. The last result is written to `.sigil/backup-status.json`.
 
@@ -127,9 +128,22 @@ key covers. Keep the three apart.
 the target, checks it against its manifest, drops and recreates the scratch
 database (only a name ending in `_drill`), restores into it, exports every room
 and verifies each transcript offline (the same checks as `sigil verify`), then
-drops the scratch database (`--keep-db` keeps it). One JSON line per drill is
+drops the scratch database (`--keep-db` keeps it).
+
+`sigil backup create` runs the same room check on the live database, in the
+same snapshot it dumps, and stores the result with the backup. The drill passes
+only when the restored rooms match it: the same rooms, entries, keys and
+verification problems. A problem the live database already had is reported as a
+known problem and does not fail the drill, because the backup did not cause it.
+It still needs a look: `backup create` prints the count, so a count that grows
+means live history changed. If the live check could not run, `backup create`
+says so and still takes the backup. The drill of such a backup, or of one made
+before this check existed, fails on any verification problem.
+
+One JSON line per drill is
 appended to `.sigil/backup-drills.jsonl` (`--record`): time, backup name, table
-and migration counts, rooms, entries, rooms that failed, and `ok`. Exit 1 means
+and migration counts, rooms, entries, whether it was compared with the live
+database, known problems, rooms that failed, and `ok`. Exit 1 means
 the drill failed.
 
 ```sh

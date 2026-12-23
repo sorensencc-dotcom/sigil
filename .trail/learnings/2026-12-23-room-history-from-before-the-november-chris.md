@@ -19,6 +19,6 @@ touches:
 - Blaming the restore: a read-only export and verify of the live room gives the same count.
 
 ## Watch out
-- verifyRestoredRooms in sigil/cli/backup-command.mjs requires every room to verify, so the drill cannot pass on this database until these entries are handled.
+- `sigil backup drill` handles these since 2026-12-23: backup create records the live rooms' problems (room_check in the manifest) and compareRooms in sigil/cli/backup-command.mjs requires the restore to match. `sigil verify` still fails for this room, on purpose. Accepting the rename in the verifier was rejected because it loosens a security check.
 - The renamed rows date from 2026-10-28 to 2026-11-11. Entries signed after the change verify.
 - The drill reports only a problem count per room. Export the room and run `sigil verify` to see the codes.
