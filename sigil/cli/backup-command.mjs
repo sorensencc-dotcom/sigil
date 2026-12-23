@@ -14,16 +14,18 @@
 // or in --pg-bin) or inside the Postgres container (--docker-container), which
 // keeps the tool version equal to the server's. Passwords go through
 // PGPASSWORD, never argv.
+import crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { DEFAULT_BACKUP_KEY_ENV, DEFAULT_WRAP_KEY_ENVS, decryptFile, encryptFile, loadBackupKey, sha256File } from './backup-crypto.mjs';
+import { DEFAULT_BACKUP_KEY_ENV, DEFAULT_WRAP_KEY_ENVS, decryptFile, encryptFile, loadBackupKey, openJson, sealJson, sha256File } from './backup-crypto.mjs';
 import { createBackupTarget, manifestNameFor } from './backup-target.mjs';
 import { loadServiceConfigFile } from './service-config.mjs';
 import { loadServiceSecrets } from './service-runner.mjs';
+import { canonicalJson } from '../relay/v1/jcs.mjs';
 import { writeFileAtomicSync } from '../relay/v1/atomic-write.mjs';
 
 export const BACKUP_USAGE = `usage:
@@ -208,7 +210,10 @@ function writeJsonAtomic(filePath, value) {
   writeFileAtomicSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-export async function createBackup(values, { env = process.env, now = () => new Date(), run = runTool, makeTarget = createBackupTarget, out = console.log } = {}) {
+// Ties a recorded room check to one backup file.
+const roomCheckContext = (manifest) => `sigil-backup room_check v1\n${manifest.file}\n${manifest.sha256}`;
+
+export async function createBackup(values, { env = process.env, now = () => new Date(), run = runTool, makeTarget = createBackupTarget, withRoomSnapshot = withLiveRoomSnapshot, out = console.log } = {}) {
   const ctx = prepareEnvironment(values, { env });
   if (!ctx.databaseUrl) throw usageError('backup create needs --database-url or SIGIL_DATABASE_URL');
   const keep = values.keep === undefined ? DEFAULT_KEEP : Number(values.keep);
@@ -224,7 +229,13 @@ export async function createBackup(values, { env = process.env, now = () => new 
       const encrypted = path.join(dir, name);
       const tools = await matchToolsToServer('pg_dump', ctx.databaseUrl, ctx.tools, run);
       const version = String(await run(pgToolVersionInvocation('pg_dump', tools))).trim();
-      await run(pgToolInvocation('pg_dump', ctx.databaseUrl, { ...tools, args: ['--format=custom', '--no-password'] }), { stdoutPath: plain });
+      // The room check and the dump read one snapshot, so a message sent in
+      // between cannot make a good backup look different from the live rooms.
+      const live = await withRoomSnapshot(ctx.databaseUrl, { now: started }, async (check) => {
+        const args = ['--format=custom', '--no-password', ...(check.snapshot ? [`--snapshot=${check.snapshot}`] : [])];
+        await run(pgToolInvocation('pg_dump', ctx.databaseUrl, { ...tools, args }), { stdoutPath: plain });
+        return check;
+      });
       const plainBytes = (await fs.promises.stat(plain)).size;
       if (plainBytes === 0) throw backupError('pg_dump wrote nothing', 'BACKUP_EMPTY');
       await encryptFile(plain, encrypted, key);
@@ -242,16 +253,20 @@ export async function createBackup(values, { env = process.env, now = () => new 
         dump_format: 'pg_dump custom',
         pg_dump_version: version,
       };
+      // Encrypted because the manifest is stored in the clear and this names rooms.
+      if (live.rooms) manifest.room_check = sealJson(live.rooms, key, roomCheckContext(manifest));
       const manifestPath = path.join(dir, manifestNameFor(name));
       fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
       await target.put(encrypted, name);
       await target.put(manifestPath, manifestNameFor(name));
       const pruned = await target.prune(keep);
-      return { name, bytes, pruned };
+      const problems = live.rooms ? live.rooms.reduce((sum, room) => sum + room.problems.length, 0) : null;
+      return { name, bytes, pruned, problems, roomCheckError: live.rooms ? null : String(live.error?.message ?? 'unknown error').slice(0, 300) };
     });
+    const roomNote = result.roomCheckError ? `; live rooms were not checked: ${result.roomCheckError}` : result.problems ? `; ${result.problems} room entry problem(s) already in the live database` : '';
     const status = { last_success_at: started.toISOString(), last_backup: result.name, bytes: result.bytes, target: target.kind };
     writeJsonAtomic(statusFile, status);
-    out(values.json ? JSON.stringify({ code: 'BACKUP_OK', ...status, pruned: result.pruned.length }) : `backup ${result.name} (${result.bytes} bytes, encrypted) saved to ${target.describe()}${result.pruned.length ? `; removed ${result.pruned.length} older backup(s)` : ''}`);
+    out(values.json ? JSON.stringify({ code: 'BACKUP_OK', ...status, pruned: result.pruned.length, live_room_problems: result.problems, room_check_error: result.roomCheckError }) : `backup ${result.name} (${result.bytes} bytes, encrypted) saved to ${target.describe()}${result.pruned.length ? `; removed ${result.pruned.length} older backup(s)` : ''}${roomNote}`);
     return result;
   } catch (error) {
     let previous = {};
@@ -333,27 +348,79 @@ async function recreateDrillDatabase(scratchUrl, tools, run) {
   return () => call(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
 }
 
-/** Default room check: export every room from the restored database and verify each transcript offline. */
-export async function verifyRestoredRooms(databaseUrl, { now = new Date() } = {}) {
-  const { default: pg } = await import('pg');
+/** Exports every room through `client` and verifies each transcript offline. */
+async function inspectRooms(client, now) {
   const { PostgresRepository } = await import('../relay/v1/postgres-repository.mjs');
   const { exportRoomTranscript } = await import('./transcript-commands.mjs');
   const { verifyTranscript } = await import('../contracts/v1/transcript-verify.mjs');
+  const repository = new PostgresRepository({ pool: client });
+  const ids = (await client.query('SELECT conversation_id FROM rooms ORDER BY created_at, conversation_id')).rows.map((r) => r.conversation_id);
+  const rooms = [];
+  for (const roomId of ids) {
+    const transcript = await exportRoomTranscript(repository, roomId, { now });
+    const { problems } = await verifyTranscript(transcript);
+    rooms.push({
+      room_id: roomId,
+      entries: transcript.count,
+      digest: crypto.createHash('sha256').update(canonicalJson({ keys: transcript.keys, entries: transcript.entries })).digest('hex'),
+      problems: problems.map(({ room_seq, message_id, code }) => ({ room_seq, message_id, code })),
+    });
+  }
+  return rooms;
+}
+
+/**
+ * Checks the live rooms and calls `fn({ snapshot, rooms, error })` once while the
+ * read-only transaction that exported `snapshot` is still open. A check that
+ * cannot run gives null values and an error: it must never cost a backup.
+ */
+export async function withLiveRoomSnapshot(databaseUrl, { now = new Date() } = {}, fn) {
+  const { default: pg } = await import('pg');
+  const client = new pg.Client({ connectionString: databaseUrl, connectionTimeoutMillis: 10_000 });
+  client.on('error', () => { /* a lost connection fails the next query or the dump */ });
+  try {
+    let check;
+    try {
+      await client.connect();
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      const snapshot = (await client.query('SELECT pg_export_snapshot() AS id')).rows[0].id;
+      check = { snapshot, rooms: await inspectRooms(client, now), error: null };
+    } catch (error) {
+      check = { snapshot: null, rooms: null, error };
+    }
+    return await fn(check);
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
+/** Compares restored rooms with the state recorded at backup time. `known` counts problems the live rooms already had. */
+export function compareRooms(expected, actual) {
+  const failed = [];
+  const restored = new Map(actual.map((room) => [room.room_id, room]));
+  for (const live of expected) {
+    const room = restored.get(live.room_id);
+    restored.delete(live.room_id);
+    const reason = !room ? 'room is missing'
+      : room.entries !== live.entries || room.digest !== live.digest ? 'entries differ from the live database'
+        : canonicalJson(room.problems) !== canonicalJson(live.problems) ? 'verification problems differ from the live database'
+          : null;
+    if (reason) failed.push({ room_id: live.room_id, problems: room?.problems.length ?? 0, reason });
+  }
+  for (const room of restored.values()) failed.push({ room_id: room.room_id, problems: room.problems.length, reason: 'room was not in the live database' });
+  return { failed, known: expected.reduce((sum, room) => sum + room.problems.length, 0) };
+}
+
+/** Default room check for the restored database. */
+export async function verifyRestoredRooms(databaseUrl, { now = new Date() } = {}) {
+  const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 2 });
   try {
-    const repository = new PostgresRepository({ pool });
-    const rooms = (await pool.query('SELECT conversation_id FROM rooms ORDER BY created_at, conversation_id')).rows.map((r) => r.conversation_id);
+    const details = await inspectRooms(pool, now);
     let migrations = null;
     try { migrations = Number((await pool.query('SELECT count(*)::int AS n FROM _sigil_schema_migrations')).rows[0].n); } catch { /* older schema */ }
-    let entries = 0;
-    const failed = [];
-    for (const roomId of rooms) {
-      const transcript = await exportRoomTranscript(repository, roomId, { now });
-      entries += transcript.count;
-      const result = await verifyTranscript(transcript);
-      if (!result.ok) failed.push({ room_id: roomId, problems: result.problems.length });
-    }
-    return { rooms: rooms.length, entries, failed, migrations };
+    const failed = details.filter((room) => room.problems.length).map((room) => ({ room_id: room.room_id, problems: room.problems.length }));
+    return { rooms: details.length, entries: details.reduce((sum, room) => sum + room.entries, 0), failed, migrations, details };
   } finally {
     await pool.end();
   }
@@ -378,12 +445,15 @@ export async function runDrill(values, { env = process.env, now = () => new Date
       record.backup = fetched.name;
       record.backup_created_at = fetched.manifest?.created_at ?? null;
       record.hash_checked = Boolean(fetched.manifest);
+      const live = fetched.manifest?.room_check === undefined ? null : openJson(fetched.manifest.room_check, key, roomCheckContext(fetched.manifest));
+      record.compared_with_live = Boolean(live);
       const dropDrill = await recreateDrillDatabase(scratchUrl, ctx.tools, run);
       try {
         record.tables = await restoreInto(fetched.encrypted, scratchUrl, { key, tools: ctx.tools, run, dir });
         const rooms = await checkRooms(scratchUrl, { now: started });
-        Object.assign(record, { migrations: rooms.migrations, rooms: rooms.rooms, entries: rooms.entries, failed_rooms: rooms.failed });
-        record.ok = record.tables > 0 && rooms.failed.length === 0;
+        const compared = live ? compareRooms(live, rooms.details) : { failed: rooms.failed, known: 0 };
+        Object.assign(record, { migrations: rooms.migrations, rooms: rooms.rooms, entries: rooms.entries, known_problems: compared.known, failed_rooms: compared.failed });
+        record.ok = record.tables > 0 && compared.failed.length === 0;
       } finally {
         if (!values['keep-db']) await dropDrill();
       }
@@ -397,8 +467,8 @@ export async function runDrill(values, { env = process.env, now = () => new Date
     fs.appendFileSync(recordPath, `${JSON.stringify(record)}\n`);
   }
   if (values.json) out(JSON.stringify({ code: record.ok ? 'DRILL_OK' : 'DRILL_FAILED', ...record }));
-  else if (record.ok) out(`drill passed: ${record.backup} restored (${record.tables} tables), ${record.rooms} room(s) and ${record.entries} entries exported and verified; recorded in ${recordPath}`);
-  else out(`drill FAILED: ${record.failed_rooms?.length ?? 0} room(s) did not verify${record.tables === 0 ? ', and the restore produced no tables' : ''}; recorded in ${recordPath}`);
+  else if (record.ok) out(`drill passed: ${record.backup} restored (${record.tables} tables), ${record.rooms} room(s) and ${record.entries} entries exported and verified${record.compared_with_live ? ', matching the live database at backup time' : ''}${record.known_problems ? ` (${record.known_problems} known problem(s) that the live database also has)` : ''}; recorded in ${recordPath}`);
+  else out(`drill FAILED: ${record.failed_rooms?.length ?? 0} room(s) did not ${record.compared_with_live ? 'match the live database at backup time' : 'verify'}${record.tables === 0 ? ', and the restore produced no tables' : ''}; recorded in ${recordPath}`);
   return record;
 }
 
