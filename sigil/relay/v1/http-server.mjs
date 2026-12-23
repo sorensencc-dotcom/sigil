@@ -31,6 +31,7 @@ import { formatAgUiSseEvent, projectRelayFact } from './ag-ui-projection.mjs';
 // Public through the package's ./relay entry so consumers can frame AG-UI events the same way.
 export { formatAgUiSseEvent } from './ag-ui-projection.mjs';
 import { createApprovalRoomHook } from './approval-room-events.mjs';
+import { isExactLoopbackHost } from '../../contracts/v1/loopback-host.mjs';
 
 function normalizeIssuerOrRespond(rawIssuer, response, requestId) {
   try {
@@ -306,6 +307,10 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
     if (request.method === 'GET' && parsedUrl.pathname === '/v1/health') {
       const health = { status: 'ok' };
       if (typeof registryRefreshAvailable === 'function') health.registry_refresh = Boolean(registryRefreshAvailable());
+      // For `sigil health check` on this host (#435). Behind a local tunnel the
+      // remote address is loopback too, so the Host the caller asked for decides.
+      const streams = request.headers.host && isExactLoopbackHost(parsedUrl.hostname) ? stream?.disconnectStats?.() : undefined;
+      if (streams) health.streams = streams;
       if (typeof repository?.query === 'function') {
         try {
           await Promise.race([

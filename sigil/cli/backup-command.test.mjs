@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { backupNameFor, cmdBackup, createBackup, matchToolsToServer, parseDatabaseUrl, pgToolInvocation, restoreBackup, runDrill } from './backup-command.mjs';
+import { backupNameFor, cmdBackup, compareRooms, createBackup, matchToolsToServer, parseDatabaseUrl, pgToolInvocation, restoreBackup, runDrill } from './backup-command.mjs';
 
 // A throwaway password made per run, so no credential is written in the file.
 const FIXTURE_PW = crypto.randomBytes(8).toString('hex');
@@ -43,6 +43,10 @@ function fakeTools({ tablesBefore = 0, tablesAfter = 12 } = {}) {
   return { run, calls, restored: () => restored };
 }
 
+// Stands in for the live room check. `rooms: null` is a check that could not run.
+const withRooms = (rooms = null, snapshot = rooms && '00000003-0000001B-1') => async (_url, _options, fn) => fn({ snapshot, rooms, error: rooms ? null : new Error('no live database here') });
+const roomState = (room_id, extra = {}) => ({ room_id, entries: 2, digest: `digest-${room_id}`, problems: [], ...extra });
+
 test('parseDatabaseUrl and pgToolInvocation keep the password out of argv', () => {
   assert.deepEqual(parseDatabaseUrl(dbUrl('sigil%5Fdb', { query: '?sslmode=require' })), { host: '127.0.0.1', port: '55432', user: 'sigil', password: FIXTURE_PW, database: 'sigil_db', sslmode: 'require' });
   assert.throws(() => parseDatabaseUrl('mysql://x/y'), { code: 'BACKUP_DB_URL' });
@@ -71,7 +75,7 @@ test('backup create writes an encrypted backup and manifest to the target, recor
   const lines = [];
   const now = new Date('2026-12-20T03:00:00.123Z');
   const before = new Set(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('sigil-backup-')));
-  const result = await createBackup({ 'status-file': path.join(dir, 'status.json') }, { env, now: () => now, run: tools.run, out: (l) => lines.push(l) });
+  const result = await createBackup({ 'status-file': path.join(dir, 'status.json') }, { env, now: () => now, run: tools.run, withRoomSnapshot: withRooms([]), out: (l) => lines.push(l) });
   assert.equal(result.name, backupNameFor(now));
   assert.equal(result.name, 'sigil-backup-20261220T030000Z.sigilbk');
   const files = fs.readdirSync(path.join(dir, 'off-host')).sort();
@@ -99,7 +103,7 @@ test('backup create records a failure without losing the last success, and refus
     if (invocation.args.includes('--version')) return 'pg_dump 16';
     throw Object.assign(new Error('pg_dump exited with code 1: connection refused'), { code: 'BACKUP_TOOL' });
   };
-  await assert.rejects(createBackup({ 'status-file': statusFile }, { env, run: failing, out: () => {} }), { code: 'BACKUP_TOOL' });
+  await assert.rejects(createBackup({ 'status-file': statusFile }, { env, run: failing, withRoomSnapshot: withRooms(), out: () => {} }), { code: 'BACKUP_TOOL' });
   const status = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
   assert.equal(status.last_success_at, '2026-12-19T03:00:00.000Z');
   assert.match(status.last_error, /connection refused/);
@@ -112,8 +116,8 @@ test('backup create records a failure without losing the last success, and refus
 test('backup restore decrypts the newest backup into an empty database and refuses a database that has tables', async (t) => {
   const dir = tmp(t);
   const env = { ...keys(), SIGIL_BACKUP_TARGET: `dir:${path.join(dir, 'off-host')}`, SIGIL_DATABASE_URL: 'postgres://sigil@127.0.0.1/sigil' };
-  await createBackup({ 'status-file': path.join(dir, 's.json') }, { env, now: () => new Date('2026-12-19T03:00:00Z'), run: fakeTools().run, out: () => {} });
-  await createBackup({ 'status-file': path.join(dir, 's.json') }, { env, now: () => new Date('2026-12-20T03:00:00Z'), run: fakeTools().run, out: () => {} });
+  await createBackup({ 'status-file': path.join(dir, 's.json') }, { env, now: () => new Date('2026-12-19T03:00:00Z'), run: fakeTools().run, withRoomSnapshot: withRooms(), out: () => {} });
+  await createBackup({ 'status-file': path.join(dir, 's.json') }, { env, now: () => new Date('2026-12-20T03:00:00Z'), run: fakeTools().run, withRoomSnapshot: withRooms(), out: () => {} });
 
   const tools = fakeTools();
   const lines = [];
@@ -141,7 +145,7 @@ test('backup restore decrypts the newest backup into an empty database and refus
 test('backup drill only touches a *_drill database, verifies rooms, records the result and drops the scratch database', async (t) => {
   const dir = tmp(t);
   const env = { ...keys(), SIGIL_BACKUP_TARGET: `dir:${path.join(dir, 'off-host')}`, SIGIL_DATABASE_URL: 'postgres://sigil@127.0.0.1/sigil' };
-  await createBackup({ 'status-file': path.join(dir, 's.json') }, { env, now: () => new Date('2026-12-20T03:00:00Z'), run: fakeTools().run, out: () => {} });
+  await createBackup({ 'status-file': path.join(dir, 's.json') }, { env, now: () => new Date('2026-12-20T03:00:00Z'), run: fakeTools().run, withRoomSnapshot: withRooms(), out: () => {} });
   const record = path.join(dir, 'drills.jsonl');
 
   for (const bad of ['postgres://sigil@127.0.0.1/sigil', 'postgres://sigil@127.0.0.1/sigil_restore', 'postgres://sigil@127.0.0.1/Bad_drill', 'postgres://sigil@127.0.0.1/x%22y_drill']) {
@@ -181,6 +185,74 @@ test('backup drill only touches a *_drill database, verifies rooms, records the 
   assert.equal(last.ok, false);
   assert.match(last.error, /boom/);
   assert.equal(broken.calls.filter((c) => /DROP DATABASE/.test(c.args.join(' '))).length, 2);
+});
+
+test('compareRooms accepts only the state recorded at backup time', () => {
+  const problem = (room_seq, code = 'ENVELOPE_MISMATCH') => ({ room_seq, message_id: `m${room_seq}`, code });
+  const expected = [roomState('room_a', { problems: [problem('1'), problem('2')] }), roomState('room_b')];
+  const change = (extra) => [{ ...expected[0], ...extra }, expected[1]];
+  const reasons = (actual) => compareRooms(expected, actual).failed.map((f) => [f.room_id, f.reason]);
+  assert.deepEqual(compareRooms(expected, structuredClone(expected)), { failed: [], known: 2 });
+  assert.deepEqual(reasons([expected[1]]), [['room_a', 'room is missing']]);
+  assert.deepEqual(reasons([...expected, roomState('room_c')]), [['room_c', 'room was not in the live database']]);
+  assert.deepEqual(reasons(change({ entries: 1 })), [['room_a', 'entries differ from the live database']]);
+  assert.deepEqual(reasons(change({ digest: 'other' })), [['room_a', 'entries differ from the live database']]);
+  // Same number of problems, but a different one.
+  assert.deepEqual(reasons(change({ problems: [problem('1'), problem('3')] })), [['room_a', 'verification problems differ from the live database']]);
+  assert.deepEqual(reasons(change({ problems: [problem('1'), problem('2', 'BAD_SIGNATURE')] })), [['room_a', 'verification problems differ from the live database']]);
+});
+
+test('backup create records the live room check in the dump snapshot, and the drill passes only when the restore matches it', async (t) => {
+  const dir = tmp(t);
+  const offHost = path.join(dir, 'off-host');
+  const env = { ...keys(), SIGIL_BACKUP_TARGET: `dir:${offHost}`, SIGIL_DATABASE_URL: 'postgres://sigil@127.0.0.1/sigil' };
+  const live = [roomState('room_a', { problems: [{ room_seq: '1', message_id: 'm1', code: 'ENVELOPE_MISMATCH' }] })];
+  const tools = fakeTools();
+  const lines = [];
+  await createBackup({ 'status-file': path.join(dir, 's.json') }, { env, now: () => new Date('2026-12-20T03:00:00Z'), run: tools.run, withRoomSnapshot: withRooms(live), out: (l) => lines.push(l) });
+  assert.ok(tools.calls.find((c) => c.label === 'pg_dump' && !c.args.includes('--version')).args.includes('--snapshot=00000003-0000001B-1'));
+  assert.match(lines[0], /1 room entry problem\(s\) already in the live database/);
+  const manifestPath = path.join(offHost, 'sigil-backup-20261220T030000Z.manifest.json');
+  const manifestText = fs.readFileSync(manifestPath, 'utf8');
+  assert.equal(manifestText.includes('room_a'), false);
+
+  const drill = async (details) => {
+    const out = [];
+    const checkRooms = async () => ({ rooms: details.length, entries: 2, failed: details.filter((d) => d.problems.length).map((d) => ({ room_id: d.room_id, problems: d.problems.length })), migrations: 48, details });
+    const result = await runDrill({ 'scratch-database-url': 'postgres://sigil@127.0.0.1/sigil_drill', record: path.join(dir, 'd.jsonl') }, { env, run: fakeTools().run, checkRooms, out: (l) => out.push(l) });
+    return { result, line: out[0] };
+  };
+  const same = await drill(live);
+  assert.deepEqual([same.result.ok, same.result.compared_with_live, same.result.known_problems, same.result.failed_rooms], [true, true, 1, []]);
+  assert.match(same.line, /^drill passed: .*matching the live database.*1 known problem\(s\)/);
+  const lost = await drill([]);
+  assert.equal(lost.result.ok, false);
+  assert.deepEqual(lost.result.failed_rooms, [{ room_id: 'room_a', problems: 0, reason: 'room is missing' }]);
+  assert.match(lost.line, /^drill FAILED: 1 room\(s\) did not match the live database/);
+
+  // Without a recorded check the drill stays strict: any problem fails it.
+  const { room_check: sealed, ...bare } = JSON.parse(manifestText);
+  assert.ok(sealed);
+  fs.writeFileSync(manifestPath, JSON.stringify(bare));
+  const strict = await drill(live);
+  assert.deepEqual([strict.result.ok, strict.result.compared_with_live, strict.result.failed_rooms], [false, false, [{ room_id: 'room_a', problems: 1 }]]);
+
+  // A changed record is refused, not ignored.
+  fs.writeFileSync(manifestPath, JSON.stringify({ ...bare, room_check: Buffer.alloc(64).toString('base64') }));
+  await assert.rejects(drill(live), { code: 'BACKUP_AUTH_FAILED' });
+});
+
+test('backup create still takes the backup when the live room check cannot run, and says so', async (t) => {
+  const dir = tmp(t);
+  const env = { ...keys(), SIGIL_BACKUP_TARGET: `dir:${path.join(dir, 'off-host')}`, SIGIL_DATABASE_URL: 'postgres://sigil@127.0.0.1/sigil' };
+  const tools = fakeTools();
+  const lines = [];
+  const result = await createBackup({ 'status-file': path.join(dir, 's.json') }, { env, now: () => new Date('2026-12-20T03:00:00Z'), run: tools.run, withRoomSnapshot: withRooms(), out: (l) => lines.push(l) });
+  assert.ok(result.bytes > 0);
+  assert.equal(tools.calls.some((c) => c.args.some((a) => a.startsWith('--snapshot'))), false);
+  assert.match(lines[0], /live rooms were not checked: no live database here/);
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'off-host', result.name.replace('.sigilbk', '.manifest.json')), 'utf8'));
+  assert.equal('room_check' in manifest, false);
 });
 
 test('matchToolsToServer keeps matching tools, picks the per-version folder, and otherwise names the fix', async () => {

@@ -92,6 +92,26 @@ export async function decryptFile(sourcePath, destPath, key) {
   }
 }
 
+/** Encrypts a small JSON value to base64 text (iv | ciphertext | tag). `context` is authenticated, so the text opens only beside what it was made for. */
+export function sealJson(value, key, context) {
+  const iv = crypto.randomBytes(IV_BYTES);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv, { authTagLength: TAG_BYTES });
+  cipher.setAAD(Buffer.from(context, 'utf8'));
+  return Buffer.concat([iv, cipher.update(JSON.stringify(value), 'utf8'), cipher.final(), cipher.getAuthTag()]).toString('base64');
+}
+
+export function openJson(sealed, key, context) {
+  try {
+    const bytes = Buffer.from(sealed, 'base64');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, bytes.subarray(0, IV_BYTES), { authTagLength: TAG_BYTES });
+    decipher.setAAD(Buffer.from(context, 'utf8'));
+    decipher.setAuthTag(bytes.subarray(-TAG_BYTES));
+    return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(IV_BYTES, -TAG_BYTES)), decipher.final()]).toString('utf8'));
+  } catch {
+    throw backupError('an encrypted record failed its integrity check: wrong backup key, or it was changed', 'BACKUP_AUTH_FAILED');
+  }
+}
+
 export async function sha256File(filePath) {
   const hash = crypto.createHash('sha256');
   await pipeline(fs.createReadStream(filePath), hash);

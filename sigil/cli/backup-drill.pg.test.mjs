@@ -15,7 +15,7 @@ import { PostgresRepository } from '../relay/v1/postgres-repository.mjs';
 import { ROOM_SYSTEM_ENDPOINT_ID, ROOM_SYSTEM_OWNER_ID } from '../relay/v1/room-system-identity.mjs';
 import { emitRoomEvent } from '../relay/v1/room-events.mjs';
 import { createIdentity } from './identity.mjs';
-import { createBackup, runDrill, verifyRestoredRooms } from './backup-command.mjs';
+import { compareRooms, createBackup, runDrill, verifyRestoredRooms } from './backup-command.mjs';
 
 const connectionString = process.env.SIGIL_TEST_DATABASE_URL;
 
@@ -89,6 +89,9 @@ test('backup create and backup drill round-trip a real room through an encrypted
     SIGIL_DATABASE_URL: connectionString,
     ...(container ? { SIGIL_BACKUP_DOCKER_CONTAINER: container } : {}),
   };
+  // A live entry that already fails to verify must not fail the drill: the
+  // backup records it, and the restore has to show the same problem.
+  await pool.query(`UPDATE envelopes SET signature_value = reverse(signature_value) WHERE conversation_id = $1 AND room_seq = 2`, [roomId]);
   const created = await createBackup({ 'status-file': path.join(dir, 'status.json') }, { env, out: () => {} });
   assert.ok(created.bytes > 0);
 
@@ -105,16 +108,24 @@ test('backup create and backup drill round-trip a real room through an encrypted
     await adminPool.end();
   });
   assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(result.compared_with_live, true);
+  assert.equal(result.known_problems, 1);
   assert.ok(result.tables > 10);
   assert.ok(result.rooms >= 1);
   assert.ok(result.entries >= 2);
   assert.ok(result.migrations > 0);
   assert.equal(JSON.parse(fs.readFileSync(record, 'utf8').trim()).ok, true);
 
-  // The drill's room check catches a changed signature in the restored data.
-  const drillPool = new pg.Pool({ connectionString: scratchUrl });
-  await drillPool.query(`UPDATE envelopes SET signature_value = reverse(signature_value) WHERE conversation_id = $1 AND room_seq = 1`, [roomId]);
-  await drillPool.end();
-  const checked = await verifyRestoredRooms(scratchUrl);
-  assert.deepEqual(checked.failed.map((f) => f.room_id), [roomId]);
+  // The comparison catches a changed signature and a lost entry in the restored data.
+  const live = await verifyRestoredRooms(connectionString);
+  const differs = async (sql) => {
+    const drillPool = new pg.Pool({ connectionString: scratchUrl });
+    await drillPool.query(sql, [roomId]);
+    await drillPool.end();
+    return compareRooms(live.details, (await verifyRestoredRooms(scratchUrl)).details).failed.map((f) => f.room_id);
+  };
+  assert.deepEqual(await differs('SELECT $1::text'), []);
+  assert.deepEqual(await differs('UPDATE envelopes SET signature_value = reverse(signature_value) WHERE conversation_id = $1 AND room_seq = 1'), [roomId]);
+  assert.deepEqual(await differs('UPDATE envelopes SET signature_value = reverse(signature_value) WHERE conversation_id = $1 AND room_seq = 1'), []);
+  assert.deepEqual(await differs('UPDATE envelopes SET room_seq = NULL WHERE conversation_id = $1 AND room_seq = 2'), [roomId]);
 });

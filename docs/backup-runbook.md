@@ -78,7 +78,8 @@ key covers. Keep the three apart.
    ```
 
    Each backup is two objects: `sigil-backup-<UTC time>.sigilbk` (encrypted)
-   and its `.manifest.json` (size, SHA-256, `pg_dump` version; no secrets).
+   and its `.manifest.json` (size, SHA-256, `pg_dump` version, and the encrypted
+   result of the live room check).
    The manifest is written last, so a backup without one is an upload that did
    not finish. The last result is written to `.sigil/backup-status.json`.
 
@@ -127,9 +128,22 @@ key covers. Keep the three apart.
 the target, checks it against its manifest, drops and recreates the scratch
 database (only a name ending in `_drill`), restores into it, exports every room
 and verifies each transcript offline (the same checks as `sigil verify`), then
-drops the scratch database (`--keep-db` keeps it). One JSON line per drill is
+drops the scratch database (`--keep-db` keeps it).
+
+`sigil backup create` runs the same room check on the live database, in the
+same snapshot it dumps, and stores the result with the backup. The drill passes
+only when the restored rooms match it: the same rooms, entries, keys and
+verification problems. A problem the live database already had is reported as a
+known problem and does not fail the drill, because the backup did not cause it.
+It still needs a look: `backup create` prints the count, so a count that grows
+means live history changed. If the live check could not run, `backup create`
+says so and still takes the backup. The drill of such a backup, or of one made
+before this check existed, fails on any verification problem.
+
+One JSON line per drill is
 appended to `.sigil/backup-drills.jsonl` (`--record`): time, backup name, table
-and migration counts, rooms, entries, rooms that failed, and `ok`. Exit 1 means
+and migration counts, rooms, entries, whether it was compared with the live
+database, known problems, rooms that failed, and `ok`. Exit 1 means
 the drill failed.
 
 ```sh
@@ -150,6 +164,7 @@ result in the issue or retro, for example:
 | Public URL n | A URL passed with `--public-url` (or `SIGIL_HEALTH_PUBLIC_URLS`, comma-separated) answers 5xx or not at all. Point it at the rooms site to catch a stopped tunnel. |
 | Dead-letter deliveries / relay jobs | Any delivery or relay job reached `dead_letter` since the last run. |
 | Relay job backlog | More than 50 open `relay_jobs`, or the oldest is over 15 minutes old. |
+| Agent stream disconnects | More than 10 agent streams dropped since the last run (`--max-stream-disconnects`). Skipped when the relay is older than this check. |
 | Backups | The last good backup is over 36 hours old, or the latest run failed. Skipped until the first backup writes `.sigil/backup-status.json`. |
 
 Alerts go to `SIGIL_ALERT_WEBHOOK_URL` when a check starts failing, every 60
@@ -167,6 +182,16 @@ powered-off host, a lost network, a stopped scheduler or failing checks.
 Both URLs are secrets (anyone with them can send you alerts or silence the
 heartbeat). Keep them in the secrets env file; the command never prints them.
 
-Not covered yet: stream disconnects. The relay counts nothing about them that
-lives outside the relay process, so there is nothing for an outside check to
-read. See the threat model's known gaps.
+### Agent stream disconnects
+
+The relay counts streams that drop without a clean close: a crashed or killed
+process, a lost connection, or a client that gave up on missed heartbeats. It
+does not count clean exits, refused sign-ins or streams the relay closed itself.
+`GET /v1/health` reports the totals since the relay started under `streams`, only
+when the request's `Host` is loopback. Each drop also writes a `stream.dropped`
+line with the endpoint id to the relay log, which is where to look first when
+this alert fires.
+
+The check compares agent drops with the last run. Browser drops are counted but
+never alert, because a sleeping laptop causes them. One agent that dies and stays
+down is a single drop, so this check does not catch it.

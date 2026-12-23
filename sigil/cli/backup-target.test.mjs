@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -118,4 +119,17 @@ test('s3 target signs every request and puts, lists and gets objects under its p
     return true;
   });
   assert.deepEqual(await target.prune(1), []);
+});
+
+// AWS Signature Version 4 encodes "/" in a query value, unlike in a path. A
+// bucket listing always sends one, in the prefix, and R2 refused it (#435).
+test('signS3Request encodes a slash in a query value', () => {
+  const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest();
+  const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
+  const payloadHash = sha256('');
+  const canonicalRequest = ['GET', '/bucket', 'list-type=2&prefix=sigil%2F', 'host:s3.example.test', `x-amz-content-sha256:${payloadHash}`, 'x-amz-date:20261223T143220Z', '', 'host;x-amz-content-sha256;x-amz-date', payloadHash].join('\n');
+  const stringToSign = ['AWS4-HMAC-SHA256', '20261223T143220Z', '20261223/auto/s3/aws4_request', sha256(canonicalRequest)].join('\n');
+  const key = ['20261223', 'auto', 's3', 'aws4_request'].reduce((k, part) => hmac(k, part), 'AWS4secret');
+  const headers = signS3Request({ method: 'GET', url: 'https://s3.example.test/bucket?list-type=2&prefix=sigil%2F', payloadHash, accessKeyId: 'id', secretAccessKey: 'secret', region: 'auto', now: new Date('2026-12-23T14:32:20Z') });
+  assert.equal(headers.authorization.split('Signature=')[1], hmac(key, stringToSign).toString('hex'));
 });

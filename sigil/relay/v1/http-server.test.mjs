@@ -61,6 +61,23 @@ test('GET /v1/health reports registry_refresh when registryRefreshAvailable is p
   assert.deepEqual(result.body, { status: 'ok', registry_refresh: true });
 });
 
+test('GET /v1/health shows stream drop counts to a loopback Host only, even while the database is down', async () => {
+  const stats = { since: '2026-12-23T00:00:00.000Z', agent: 3, browser: 1 };
+  const server = createRelayServer({ registry: new Map(), stream: { disconnectStats: () => stats }, repository: { query: async () => { throw new Error('down'); } }, logger: { error() {} } });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+  const health = (host) => new Promise((resolve, reject) => {
+    http.get({ port, path: '/v1/health', headers: { host } }, (response) => {
+      let body = ''; response.on('data', (chunk) => { body += chunk; }); response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(body) }));
+    }).on('error', reject);
+  });
+  const local = [await health(`127.0.0.1:${port}`), await health(`localhost:${port}`), await health(`[::1]:${port}`)];
+  const proxied = [await health('relay.example.test'), await health('127.0.0.1.example.test')];
+  await new Promise((resolve) => server.close(resolve));
+  for (const result of local) assert.deepEqual(result, { status: 503, body: { status: 'degraded', streams: stats, db: 'unavailable' } });
+  for (const result of proxied) assert.deepEqual(result, { status: 503, body: { status: 'degraded', db: 'unavailable' } });
+});
+
 test('HTTP relay accepts signed envelope and returns request ID', async () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const envelope = JSON.parse(fs.readFileSync(new URL('../../contracts/v1/envelope.example.json', import.meta.url)));

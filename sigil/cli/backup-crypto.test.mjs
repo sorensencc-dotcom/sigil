@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BACKUP_MAGIC, decryptFile, encryptFile, loadBackupKey, sha256File } from './backup-crypto.mjs';
+import { BACKUP_MAGIC, decryptFile, encryptFile, loadBackupKey, openJson, sealJson, sha256File } from './backup-crypto.mjs';
 
 const tmp = (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigil-bk-crypto-'));
@@ -60,4 +60,15 @@ test('loadBackupKey reads a 32-byte key and refuses a missing, short or reused k
   assert.throws(() => loadBackupKey('SIGIL_ROOM_KEY_WRAP_KEY', { env: { SIGIL_ROOM_KEY_WRAP_KEY: wrap } }), { code: 'BACKUP_KEY_REUSED' });
   // An unset or invalid wrap key is not a reason to refuse the backup key.
   assert.equal(loadBackupKey('SIGIL_BACKUP_KEY', { env: { SIGIL_BACKUP_KEY: backup, SIGIL_ROOM_KEY_WRAP_KEY: 'bad' } }).length, 32);
+});
+
+test('sealJson hides its value and opens only with the same key and context', () => {
+  const key = crypto.randomBytes(32);
+  const sealed = sealJson([{ room_id: 'room_secret' }], key, 'backup-a');
+  assert.equal(typeof sealed, 'string');
+  assert.equal(Buffer.from(sealed, 'base64').includes(Buffer.from('room_secret')), false);
+  assert.deepEqual(openJson(sealed, key, 'backup-a'), [{ room_id: 'room_secret' }]);
+  assert.throws(() => openJson(sealed, key, 'backup-b'), { code: 'BACKUP_AUTH_FAILED' });
+  assert.throws(() => openJson(sealed, crypto.randomBytes(32), 'backup-a'), { code: 'BACKUP_AUTH_FAILED' });
+  for (const junk of ['AAAA', 12, null]) assert.throws(() => openJson(junk, key, 'backup-a'), { code: 'BACKUP_AUTH_FAILED' });
 });
