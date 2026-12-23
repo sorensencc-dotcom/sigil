@@ -1,0 +1,33 @@
+.trail/learnings/2026-12-23-room-history-from-before-the-november-chris.md
+  s_3fee6bbc4a4f02::t_c89a7a2e7c67e2 22
+CHANGELOG.md
+  s_e37a6b54f291b1::t_fd03b3c10bd215 19
+STATUS.md
+  s_e37a6b54f291b1::t_bb63d8c29cdc2b 10-12
+docs/backup-runbook.md
+  s_e37a6b54f291b1::t_ad725381ff9e24 81-82,131-143,145-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe4e94d18ed1f3629d6fc97ab6e34cc14bd16004",
+  "prompts": {},
+  "sessions": {
+    "s_3fee6bbc4a4f02": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f097c933-7e85-4344-ae2b-71afa0dd3d02",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_e37a6b54f291b1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7cb5fc88-64d7-43a3-b72a-553af4ae74c0",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
