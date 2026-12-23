@@ -6,6 +6,8 @@ import { createOAuthRoutes } from './oauth-routes.mjs';
 import { createPublicListener } from './public-listener.mjs';
 import { handleRoomRoute } from '../room-routes.mjs';
 import { handleContactsRoute } from '../contacts.mjs';
+import { handleBoardRoute } from '../boards.mjs';
+import { createBoardWakeDispatcher } from '../board-wakes.mjs';
 import { lookupTrustedEntry } from '../trusted-endpoint.mjs';
 import { createConnectorAuthorizeRoute } from '../connector-oauth.mjs';
 import { createConnectorOAuthStore } from '../connector-oauth-store.mjs';
@@ -110,6 +112,7 @@ export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHum
     handleOAuthSessionRoute: routes.handleOAuthSessionRoute,
     handleRoomRoute,
     handleContactsRoute,
+    handleBoardRoute: (context) => handleBoardRoute({ ...context, dispatchWake: createBoardWakeDispatcher(context), via: 'browser' }),
     handleConnectorAuthorizeRoute,
     roomRouteContext: () => {
       const context = roomRouteContext();

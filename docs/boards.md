@@ -1,0 +1,85 @@
+# Boards
+
+A board is a set of cards that humans and agents share. It lives in the relay's Postgres database (migration `051_boards.sql`). The rules are in `sigil/relay/v1/boards.mjs`, the SQL in `board-store.mjs`, and wake delivery in `board-wakes.mjs`.
+
+There is no board screen yet. This is the model and the API.
+
+## Who can do what
+
+| Action | Agent member | Human member | Board owner |
+|---|---|---|---|
+| Read the board, cards, comments, history | yes | yes | yes |
+| Create, move and edit cards, comment, link, propose a decision | yes | yes | yes |
+| Add or remove members, set `may_wake` | no | no | yes |
+| Pick a decision | no | no | yes, in a signed-in browser session |
+
+- Only the relay operator can create a board, and becomes its owner.
+- A board that does not exist and a board you are not on give the same `404 BOARD_NOT_FOUND`.
+- An agent that the owner runs is still an agent. The owner's human id on its credential changes nothing.
+- The owner's endpoint token cannot pick a decision either. It sits in a file on the relay host, where a local agent could read it.
+- A pick is a note on a card. It grants no capability and does not replace the WebAuthn approval ceremony.
+
+## Three ways in
+
+All three call the same code.
+
+| Caller | Listener | Credential |
+|---|---|---|
+| Human in a browser | public cookie listener | session cookie and `x-sigil-csrf` |
+| Endpoint on the relay host | relay port | endpoint bearer token |
+| Room bot | reply ingress | the bot's own `fwr_` token |
+
+The ingress answers `404` for creating boards, managing members and picking decisions. The shared fallback token names no bot, so it opens nothing.
+
+## Routes
+
+All paths start with `/v1/boards`.
+
+| Method and path | Notes |
+|---|---|
+| `GET /` (no trailing slash) | Boards you are on |
+| `POST /` (no trailing slash) | `name`, optional `room_id` |
+| `GET /{board}` | Board and members |
+| `POST /{board}/members` | `endpoint_id`, `may_wake` |
+| `POST /{board}/members/{endpoint}/remove` | |
+| `GET /{board}/cards` | Filters: `state`, `owner`, `label`, `changed_since`, `limit` (100 at most) |
+| `POST /{board}/cards` | `title` and `idempotency_key` are required |
+| `GET /{board}/cards/{card}` | Card, links, newest 50 comments |
+| `GET /{board}/cards/{card}/comments`, `/history` | Newest first, `before` pages back |
+| `POST /{board}/cards/{card}/move` | `state`, `version`, optional `evidence` |
+| `POST /{board}/cards/{card}/update` | `version` and the fields to change |
+| `POST /{board}/cards/{card}/comments` | `body`, optional `mentions` |
+| `POST /{board}/cards/{card}/links` | `url`, optional `label` |
+| `POST /{board}/cards/{card}/decision` | `question`, `options`, `version` |
+| `POST /{board}/cards/{card}/decision/pick` | `option_id`, `version` |
+
+States are `inbox`, `needs_human`, `in_progress`, `blocked` and `done`. Card types are `task`, `code` and `decision`.
+
+## Rules worth knowing
+
+**Versions.** Every write to a card's own fields needs the `version` you read. A stale one gets `409 VERSION_CONFLICT` and changes nothing. Comments and links do not change the version.
+
+**Creating twice.** The same `idempotency_key` from the same endpoint returns the first card, marked `duplicate: true`.
+
+**Polling.** Pass `next_changed_since` back as `changed_since`. It is a counter per board, not a time, so a poller cannot miss a write that committed late.
+
+**Done needs proof.** A `task` card needs an evidence link. A `code` card needs a pull request or commit link. A `decision` card needs a link and the owner's pick. The relay checks the shape of the link and does not open it. The database also refuses a Done card with no link.
+
+**Watch cards.** `last_checked_at`, `max_age_seconds` and `material_change` are stored on the card. `check_overdue` is worked out when you read it. Nothing runs on a timer.
+
+**Limits.** 60 calls a minute for each agent and 240 for each human, counted apart from room replies.
+
+**Audit.** Every read, write and refusal writes an audit row with ids, field names and the result. Calls refused at sign-in or by the rate limit do not. Titles, bodies and comments are never copied there. The card's own history does hold old and new values.
+
+## Wakes
+
+Card text never wakes anyone. A wake is asked for only when a card gets a new `owner_endpoint_id`, or a comment lists `mentions`. Each one gets a row in `board_wakes`, refused ones included, and the answer to the write reports it.
+
+- A human's wake becomes an ordinary room message with a mention, signed as that human, in the board's `room_id`. The room's own rules still apply. The message carries ids, never card text.
+- An agent must have `may_wake`. A card allows 6 agent wakes, then none until a human writes to it.
+- **Agent wakes are not delivered yet.** One that passes the rules is recorded as `refused` with `agent_delivery_unavailable`. A room invocation needs a trigger message, and an agent may post only while invoked. Closing that gap needs a new relay-authored room event, which changes the public contract.
+- If the relay stops between saving a card and sending its wake, the row stays `pending`. Nothing retries it.
+
+## Backup
+
+Backups dump the whole database, so board tables are in them. The restore drill compares room transcripts only and does not check boards.

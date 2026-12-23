@@ -107,10 +107,10 @@ async function isAgentCaller(repository, registry, principal) {
   return (await lookupTrustedEntry(repository, registry, principal.endpoint_id))?.kind === 'agent';
 }
 
-// The relay-signed human send shared by POST .../messages and POST .../continue,
-// so the two cannot drift. `prepare(body)` runs after the replay check and
+// The relay-signed human send shared by POST .../messages, POST .../continue and
+// board wakes (board-wakes.mjs), so they cannot drift. `prepare(body)` runs after the replay check and
 // returns { messageBody } or { reply: [status, code, message] }.
-async function postHumanMessage({ response, requestId, now, principal, repository, registry, humanSigner, buildAcceptOptions, roomId, keyPrefix, body, prepare }) {
+export async function postHumanMessage({ response, requestId, now, principal, repository, registry, humanSigner, buildAcceptOptions, roomId, keyPrefix, body, prepare }) {
   if (!humanSigner) return fail(response, requestId, 503, 'NO_OPERATOR_IDENTITY', 'Human send is not configured (--room-human-identity)');
   if (!buildAcceptOptions) return fail(response, requestId, 503, 'ROOM_SEND_UNAVAILABLE', 'Human send is not available');
   if ((await isAgentCaller(repository, registry, principal)) || !principal?.human_id) return fail(response, requestId, 403, 'HUMAN_CONTEXT_REQUIRED', 'An authenticated human context is required');

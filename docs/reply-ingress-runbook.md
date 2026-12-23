@@ -39,6 +39,7 @@ The listener binds `127.0.0.1` only. The relay listener, the stream listener, an
 | Credential | A per-bot reply token. Each token works for one `bot_id`. |
 | Global token | Refused unless you pass `--ingress-allow-global-token`, and always refused for reads. The relay prints a startup warning when you do. |
 | Ingress-wide limit | 120 requests per minute for all callers. Override with `--ingress-rate-per-minute`. |
+| Board routes | `/v1/boards` is served with the bot's own token, for boards the bot belongs to. It has its own ingress-wide count and a limit of 60 calls a minute per bot, apart from replies. See `docs/boards.md`. |
 | Per-bot limit | 30 requests per minute for each bot, reads and replies together. This is a constant. |
 | Limit response | `429 RATE_LIMITED` with `Retry-After: 60` |
 

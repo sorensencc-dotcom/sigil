@@ -11,6 +11,8 @@ import { sendReceiptFrame } from './receipt-notify.mjs';
 import { createBearerAuthenticator } from './transport-auth.mjs';
 import { handleRoomRoute } from './room-routes.mjs';
 import { handleContactsRoute } from './contacts.mjs';
+import { handleBoardRoute } from './boards.mjs';
+import { createBoardWakeDispatcher } from './board-wakes.mjs';
 import { createConnectorOAuthBearerRoutes } from './connector-oauth.mjs';
 import { createConnectorOAuthStore } from './connector-oauth-store.mjs';
 import { lookupTrustedEntry } from './trusted-endpoint.mjs';
@@ -977,6 +979,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
     try {
       if (handleConnectorOAuthBearerRoute && await handleConnectorOAuthBearerRoute({ request, response, parsedUrl, principal })) return;
       if (await handleContactsRoute({ request, response, parsedUrl, principal, repository, requestId, now, readBody, isAgent: async (p) => (await lookupTrustedEntry(repository, registry, p.endpoint_id))?.kind === 'agent' })) return;
+      if (await handleBoardRoute({ request, response, parsedUrl, principal, repository, registry, requestId, now, readBody, humanSigner, logger, dispatchWake: createBoardWakeDispatcher({ repository, registry, humanSigner, buildAcceptOptions }) })) return;
       if (await handleRoomRoute({ request, response, parsedUrl, principal, repository, registry, requestId, now, readBody, stream, inboxDepthLimit: DEFAULT_INBOX_DEPTH_LIMIT, systemIdentity: roomSystemIdentity, logger, ticketStore, humanSigner, buildAcceptOptions, resolveRelayOrigin, rpId })) return;
     } catch (error) {
       logger?.error?.('room route failed', error);

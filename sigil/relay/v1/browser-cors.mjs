@@ -6,6 +6,7 @@ export function isAllowedOrigin(origin, allowedOrigins) {
 const BROWSER_ROUTES = [
   /^\/v1\/rooms(\/.*)?$/,
   /^\/v1\/me\/contacts(\/.*)?$/,
+  /^\/v1\/boards(\/.*)?$/,
 ];
 export const isBrowserRoute = (pathname) => BROWSER_ROUTES.some((pattern) => pattern.test(pathname));
 
