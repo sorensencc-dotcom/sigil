@@ -7,8 +7,9 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Goal:** Finish the last code item of #435, so the relay is safe to lose its host and problems raise an alert.
 - **Completed:** The relay counts agent and browser streams that drop without a clean close and reports them in `/v1/health` to loopback callers. `sigil health check` alerts on more than 10 agent drops per run.
 - **Decisions:** Browser drops never alert, because sleeping laptops cause them. One agent that dies and stays down is not caught (threat model, known gap 4).
-- **Blockers:** Backups are not live yet. They need an R2 bucket and token, a Discord webhook, a heartbeat URL, and an elevated shell to register the tasks.
-- **Next action:** Merge, restart the relay, then follow "One-time setup" in `docs/backup-runbook.md`: first backup, first drill, scheduled tasks.
+- **Backups:** The first encrypted backup reached the R2 bucket `sigil-backups` on 2026-12-23. Its restore is not proven: `backup list` and `backup drill` fail with `SignatureDoesNotMatch`.
+- **Blockers:** `signS3Request` in `sigil/cli/backup-target.mjs` signs query values with `encodeS3Path`, which leaves `/` unencoded. SigV4 needs `%2F`, so the `prefix=sigil/` listing is refused. Not fixed yet. The branch is unpushed: three Windows ACL tests time out in the pre-push hook on this PC.
+- **Next action:** Fix the signer with a failing test first, rerun the drill against R2, push and open the PR. Then set the heartbeat URL, register the scheduled tasks from an elevated shell, and restart the relay.
 
 ## Session update: 2026-12-21 Read routes for room bots on the reply ingress
 
