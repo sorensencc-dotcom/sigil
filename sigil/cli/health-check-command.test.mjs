@@ -151,3 +151,49 @@ test('runHealthCheck accepts http://[::1] secret URLs and refuses plain http non
   assert.ok(ok.calls.some((c) => c.url === 'http://[::1]:19090/ping'));
   await assert.rejects(runHealthCheck([], { env: { SIGIL_HEARTBEAT_URL: 'http://example.test/ping' } }), (e) => e.exitCode === 2 && !/example\.test/.test(e.message));
 });
+
+// Runs the command every five minutes against the given /v1/health answers.
+async function streamRuns(t, answers, { args = [], webhookStatus = () => 200 } = {}) {
+  const state = path.join(tmp(t), 'state.json');
+  const runs = [];
+  for (const [i, answer] of answers.entries()) {
+    const route = answer instanceof Error ? answer : { json: { status: 'ok', ...(answer ? { streams: answer } : {}) } };
+    const net = fakeFetch({ 'http://127.0.0.1:8791/v1/health': route, 'https://alerts.example.test/x': { status: webhookStatus(i) } });
+    const lines = [];
+    const code = await runHealthCheck(['--state', state, ...args], { env: { SIGIL_ALERT_WEBHOOK_URL: 'https://alerts.example.test/x' }, now: () => new Date(NOW.getTime() + i * 5 * 60000), fetchImpl: net.impl, out: (l) => lines.push(l) });
+    runs.push({ code, stream: lines.find((l) => l.includes('Agent stream disconnects')), alert: net.calls.find((c) => c.url.includes('alerts.'))?.body });
+  }
+  return runs;
+}
+const drops = (agent, since = '2026-12-20T00:00:00.000Z', browser = 0) => ({ since, agent, browser });
+
+test('health check alerts when agent streams drop too often between runs, then recovers', async (t) => {
+  const runs = await streamRuns(t, [drops(400), drops(410), drops(421), drops(421)]);
+  assert.deepEqual(runs.map((r) => r.code), [0, 0, 1, 0]);
+  assert.equal(runs[0].stream, 'ok   Agent stream disconnects: baseline recorded');
+  assert.equal(runs[1].stream, 'ok   Agent stream disconnects: 10 since the last run');
+  assert.equal(runs[2].alert, 'FAILING Agent stream disconnects: 11 since the last run');
+  assert.equal(runs[3].alert, 'RESOLVED Agent stream disconnects: 0 since the last run');
+});
+
+test('health check takes its stream limit from a flag and ignores browser drops', async (t) => {
+  const runs = await streamRuns(t, [drops(0), drops(3, undefined, 500)], { args: ['--max-stream-disconnects', '2'] });
+  assert.equal(runs[1].alert, 'FAILING Agent stream disconnects: 3 since the last run');
+  const browserOnly = await streamRuns(t, [drops(0), drops(0, undefined, 500)]);
+  assert.equal(browserOnly[1].code, 0);
+  await assert.rejects(runHealthCheck(['--max-stream-disconnects', '0'], { env: {} }), (e) => e.exitCode === 2);
+});
+
+test('health check counts from zero after a relay restart and skips a relay that reports no streams', async (t) => {
+  const restarted = await streamRuns(t, [drops(400), drops(12, '2026-12-20T12:03:00.000Z')]);
+  assert.equal(restarted[1].stream, 'FAIL Agent stream disconnects: 12 since the last run');
+  const old = await streamRuns(t, [null, null]);
+  assert.deepEqual(old.map((r) => [r.code, r.stream]), [[0, undefined], [0, undefined]]);
+});
+
+test('health check keeps its stream baseline while the relay is down and when an alert is lost', async (t) => {
+  const down = await streamRuns(t, [drops(5), new Error('ECONNREFUSED'), drops(20)]);
+  assert.equal(down[2].stream, 'FAIL Agent stream disconnects: 15 since the last run');
+  const lost = await streamRuns(t, [drops(5), drops(20), drops(21)], { webhookStatus: (i) => (i === 1 ? 500 : 200) });
+  assert.equal(lost[2].alert, 'FAILING Agent stream disconnects: 16 since the last run');
+});

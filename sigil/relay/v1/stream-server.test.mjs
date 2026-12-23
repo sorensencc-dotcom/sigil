@@ -313,3 +313,82 @@ test('revalidateAll closes failing sockets across endpoints and keeps live socke
   assert.equal(b.readyState, WebSocket.OPEN);
   await rig.done(b);
 });
+
+// Issue #435: `sigil health check` alerts on agent streams that drop.
+async function disconnectHarness(t, options = {}) {
+  const httpServer = http.createServer();
+  const stream = createStreamServer({ server: httpServer, authenticate: (request) => request.headers['x-endpoint-id'], ...options });
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const sockets = [];
+  t.after(async () => {
+    for (const socket of sockets) socket.terminate();
+    await stream.close();
+    await new Promise((resolve) => httpServer.close(resolve));
+  });
+  const open = async ({ endpointId, query = '' } = {}) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${httpServer.address().port}/v1/stream${query}`, { headers: endpointId ? { 'x-endpoint-id': endpointId } : {} });
+    sockets.push(socket);
+    socket.on('error', () => {});
+    await new Promise((resolve) => socket.once('open', resolve));
+    return socket;
+  };
+  return { stream, open };
+}
+
+async function until(check, message) {
+  const deadline = Date.now() + 5000;
+  while (!check()) {
+    if (Date.now() > deadline) assert.fail(message);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+const counts = (stream) => { const { agent, browser } = stream.disconnectStats(); return { agent, browser }; };
+
+test('disconnectStats counts an agent stream that vanishes, and not one that says goodbye', async (t) => {
+  const { stream, open } = await disconnectHarness(t);
+  assert.ok(Number.isFinite(Date.parse(stream.disconnectStats().since)));
+  for (const [i, code] of [undefined, 1000, 1001].entries()) {
+    const socket = await open({ endpointId: `ep_clean_${i}` });
+    await until(() => stream.notify(`ep_clean_${i}`, 'del_1'), 'clean socket never registered');
+    socket.close(code);
+    await until(() => !stream.notify(`ep_clean_${i}`, 'del_1'), 'clean socket never closed');
+  }
+  assert.deepEqual(counts(stream), { agent: 0, browser: 0 });
+
+  const dropped = await open({ endpointId: 'ep_dropped' });
+  await until(() => stream.notify('ep_dropped', 'del_1'), 'socket never registered');
+  dropped.terminate();
+  await until(() => stream.disconnectStats().agent === 1, 'the drop was not counted');
+  assert.deepEqual(counts(stream), { agent: 1, browser: 0 });
+});
+
+test('disconnectStats counts browser streams apart from agent streams', async (t) => {
+  const ticketStore = { redeem: (ticket) => (ticket === 'tk_1' ? { endpoint_id: 'ep_browser' } : null) };
+  const { stream, open } = await disconnectHarness(t, { ticketStore });
+  const socket = await open({ query: '?ticket=tk_1' });
+  await until(() => stream.notifyRoom('ep_browser', { room_id: 'room_1', changed: 'messages' }), 'browser socket never registered');
+  socket.terminate();
+  await until(() => stream.disconnectStats().browser === 1, 'the browser drop was not counted');
+  assert.deepEqual(counts(stream), { agent: 0, browser: 1 });
+});
+
+test('disconnectStats ignores refused upgrades and streams the relay closed itself', async (t) => {
+  const { stream, open } = await disconnectHarness(t);
+  const refused = await open();
+  if (refused.readyState !== WebSocket.CLOSED) await new Promise((resolve) => refused.once('close', resolve));
+
+  const revoked = await open({ endpointId: 'ep_revoked' });
+  await until(() => stream.notify('ep_revoked', 'del_1'), 'socket never registered');
+  // The peer drops the connection instead of answering the relay's close frame.
+  revoked.pause();
+  assert.equal(stream.closeRevoked({ endpointId: 'ep_revoked', endpointRemoved: true }), 1);
+  revoked.terminate();
+
+  // A later drop proves the relay has already seen the earlier closes.
+  const dropped = await open({ endpointId: 'ep_dropped' });
+  await until(() => stream.notify('ep_dropped', 'del_1'), 'socket never registered');
+  dropped.terminate();
+  await until(() => !stream.notify('ep_dropped', 'del_1'), 'the drop was not seen');
+  assert.deepEqual(counts(stream), { agent: 1, browser: 0 });
+});
