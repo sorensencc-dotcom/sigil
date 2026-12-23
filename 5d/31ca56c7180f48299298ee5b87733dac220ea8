@@ -1,0 +1,21 @@
+sigil/cli/backup-command.mjs
+  s_e37a6b54f291b1::t_ecfe17742835b6 17,24,28,213-216,232-238,256-257,263-264,266,269,351-352,356-416,419,422-423,448-449,454-456,470-471
+sigil/cli/backup-crypto.mjs
+  s_e37a6b54f291b1::t_c4b6437b6b7a22 95-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5d31ca56c7180f48299298ee5b87733dac220ea8",
+  "prompts": {},
+  "sessions": {
+    "s_e37a6b54f291b1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7cb5fc88-64d7-43a3-b72a-553af4ae74c0",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
