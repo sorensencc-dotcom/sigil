@@ -116,6 +116,7 @@ function checkAuthData(authData, rpId) {
 export function verifyRegistration({ credential, challenge, origin, rpId }) {
   const response = credential?.response;
   if (!response || typeof credential.id !== 'string') throw fail('missing credential');
+  if (credential.type !== undefined && credential.type !== 'public-key') throw fail('wrong credential type');
   checkClientData(response.clientDataJSON, { type: 'webauthn.create', challenge, origin });
   const decoded = readCbor(fromB64u(response.attestationObject));
   const root = decoded.value;
@@ -146,14 +147,18 @@ export function verifyAssertion({ credential, challenge, origin, rpId, stored })
   try { ok = crypto.verify(algorithm, signed, keyFromStored(stored), fromB64u(response.signature)); } catch { ok = false; }
   if (!ok) throw fail('signature invalid');
   // A counter that does not move forward means a cloned authenticator. Many
-  // passkeys always report 0, which is allowed.
+  // passkeys always report 0, which is allowed. Those passkeys give no clone
+  // signal, and two sign-ins that each hold a valid one-use challenge can both
+  // succeed; the challenge, not the counter, is the replay guard.
   const previous = Number(stored.sign_count ?? 0);
   if ((signCount !== 0 || previous !== 0) && signCount <= previous) throw fail('sign counter did not advance');
   if (response.userHandle != null && response.userHandle !== '' && response.userHandle !== userHandleFor(stored.human_id)) throw fail('user handle mismatch');
   return { signCount };
 }
 
-// One-use challenges, process-local like the OAuth flow store. Keyed by the
+// One-use challenges, process-local like the OAuth flow store. They are not
+// shared between relay instances: run a single relay, or pin a person's
+// sign-in to one instance, until this moves to the database. Keyed by the
 // session (registration) or by a short-lived cookie (sign-in).
 export function createChallengeStore({ now = () => Date.now(), ttlMs = CHALLENGE_TTL_MS, maxEntries = 10_000 } = {}) {
   const entries = new Map();
