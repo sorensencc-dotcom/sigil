@@ -1,0 +1,23 @@
+sigil/relay/v1/http-server.test.mjs
+  s_e37a6b54f291b1::t_e34d9854dafc67 64-80
+sigil/cli/health-check-command.test.mjs
+  s_e37a6b54f291b1::t_fdefcc136af741 154-199
+sigil/relay/v1/stream-server.test.mjs
+  s_e37a6b54f291b1::t_d8741352990716 316-394
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a60c097e7e0c647d19cb0bdc4cfac36ccc1c7f90",
+  "prompts": {},
+  "sessions": {
+    "s_e37a6b54f291b1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7cb5fc88-64d7-43a3-b72a-553af4ae74c0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
