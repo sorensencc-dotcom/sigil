@@ -724,6 +724,33 @@ test('halt retries stay alive past maxAttempts with bounded backoff and deliver 
   assert.equal(s.sessions.get('room_1').floor_warden.forwards.inv_1, undefined);
 });
 
+test('halt retries give up after haltGiveUpMs and drop the forward record', async (t) => {
+  const s = setup(t, {
+    respond: (n) => ({ status: n === 1 ? 200 : 503 }),
+    haltMaxBackoffMs: POLL,
+    haltGiveUpMs: POLL * 3,
+  });
+  await s.make().handle({ envelope: envelopeFor(s.relay, 'msg_t') });
+  s.relay.invocations[0].status = 'cancelled';
+  s.relay.messages.push(haltEvent('room_1', 5, 'msg_halt'));
+  // First failure at POLL starts the clock; retries at 2*POLL and 3*POLL still fail.
+  for (let i = 0; i < 3; i += 1) { t.mock.timers.tick(POLL); await flush(); }
+  assert.equal(s.posts.filter((p) => p.body.type === 'halt').length, 3);
+  assert.ok(s.sessions.get('room_1').floor_warden.forwards.inv_1, 'record kept while retrying');
+  // At 4*POLL the failure is haltGiveUpMs after the first one: give up.
+  t.mock.timers.tick(POLL);
+  await flush();
+  assert.equal(s.posts.filter((p) => p.body.type === 'halt').length, 4);
+  assert.ok(s.logs.some((line) => /gave up on the halt frame for inv_1/.test(line)));
+  assert.equal(s.sessions.get('room_1').floor_warden.forwards.inv_1, undefined);
+  assert.equal(s.sessions.get('room_1').floor_warden.halts.inv_1, undefined);
+  const before = s.relay.calls.length;
+  t.mock.timers.tick(POLL * 10);
+  await flush();
+  assert.equal(s.posts.filter((p) => p.body.type === 'halt').length, 4, 'no more halt tries');
+  assert.equal(s.relay.calls.length, before, 'no watch remains');
+});
+
 test('bug: exhausting a fail-watch with no forward leaves a running invocation unwatched', async (t) => {
   const s = setup(t, { maxAttempts: 2 });
   let failCalls = 0;

@@ -66,7 +66,7 @@ const toSeq = (value) => {
 
 export function createFloorWardenBridge({
   identity, bot, relay, sessions, fetchImpl, postTimeoutMs, webhook, transport = createWebhookTransport({ webhook, fetchImpl, postTimeoutMs }), replyUrl,
-  replyTimeoutMs = 15 * 60_000, maxAttempts = 5, pollIntervalMs = 2000, haltMaxBackoffMs = HALT_MAX_BACKOFF_MS, logger = console,
+  replyTimeoutMs = 15 * 60_000, maxAttempts = 5, pollIntervalMs = 2000, haltMaxBackoffMs = HALT_MAX_BACKOFF_MS, haltGiveUpMs = RECORD_TTL_MS, logger = console,
   retryBackoffMs = [1000, 2000, 4000], sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
   const self = identity.endpoint_id;
@@ -190,6 +190,7 @@ export function createFloorWardenBridge({
       errors: logical.errors,
       deadlineErrors: logical.deadlineErrors,
       nextHaltAt: 0,
+      haltSince: 0,
       source: logical.source ?? 'recover',
       deadline: null,
       poll: null,
@@ -281,6 +282,15 @@ export function createFloorWardenBridge({
       if (closed || watches.get(invocationId) !== watch) return;
       if (row?.status === 'cancelled') {
         if (!(await sendHalt(watch.roomId, invocationId))) {
+          // A halt notice is a courtesy, and the reply route refuses a late reply
+          // to a stopped run, so stop retrying a day after the first failure.
+          watch.haltSince ||= Date.now();
+          if (Date.now() - watch.haltSince >= haltGiveUpMs) {
+            warn(`${label}: gave up on the halt frame for ${invocationId} after ${Math.round(haltGiveUpMs / 60_000)} minutes of failed tries`);
+            finish(watch.roomId, invocationId);
+            dropMessage(watch.roomId, `halt:${invocationId}`);
+            return;
+          }
           const after = applyAndCommit(watch.roomId, invocationId, 'poll.halt.retry');
           const attempts = after.snapshot.watch?.haltAttempts ?? 0;
           watch.nextHaltAt = Date.now() + haltBackoffMs(attempts);
