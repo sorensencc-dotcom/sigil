@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { READ_VIEWS } from './floor-warden-reads.mjs';
+import { isBoardPath, matchBoardRoute } from './boards.mjs';
 import { DEFAULT_REPLY_INGRESS_LIMITS } from './relay-config.mjs';
 
 const NOT_FOUND_BODY = JSON.stringify({ code: 'NOT_FOUND', message: 'Not found', details: {} });
@@ -7,8 +8,13 @@ const UNAUTHENTICATED_BODY = JSON.stringify({ code: 'UNAUTHENTICATED', message: 
 const REPLY_PATH = /^\/v1\/rooms\/([^/]+)\/replies$/;
 const READ_PATH = /^\/v1\/rooms\/([^/]+)\/invocations\/([^/]+?)(\/thread)?$/;
 
-// The whole public surface: one write and two reads. Anything else is a 404.
+// The whole public surface: one reply write, two invocation reads, and the
+// board routes an agent may use (boards.mjs). Anything else is a 404.
 function matchRoute(method, pathname) {
+  if (isBoardPath(pathname)) {
+    const board = matchBoardRoute(method, pathname, { ingress: true });
+    return board && { board: true, read: !board.write, params: {} };
+  }
   const found = method === 'POST' ? pathname.match(REPLY_PATH) : method === 'GET' ? pathname.match(READ_PATH) : null;
   if (!found || found.slice(1, 3).some((id) => /%2f|%2e/i.test(id))) return null;
   if (method === 'POST') return { read: false, params: { roomId: found[1] } };
@@ -25,15 +31,16 @@ function unauthenticated(response) {
   response.end(UNAUTHENTICATED_BODY);
 }
 
-export function createReplyIngress({ gate, readGate = null, match: tokenMatcher, limiter, perBotLimiter, repository, ratePerMinute = DEFAULT_REPLY_INGRESS_LIMITS.ingress, perBotRatePerMinute = DEFAULT_REPLY_INGRESS_LIMITS.perBot, metrics = null, logger = console, bodyMaxBytes = 96 * 1024, requestTimeoutMs = 10_000, now = () => new Date() } = {}) {
+export function createReplyIngress({ gate, readGate = null, boardGate = null, match: tokenMatcher, limiter, perBotLimiter, repository, ratePerMinute = DEFAULT_REPLY_INGRESS_LIMITS.ingress, perBotRatePerMinute = DEFAULT_REPLY_INGRESS_LIMITS.perBot, metrics = null, logger = console, bodyMaxBytes = 96 * 1024, requestTimeoutMs = 10_000, now = () => new Date() } = {}) {
   const ingressBuckets = new Map();
   const authFailures = { window: -1, count: 0 };
-  const reserveIngress = limiter ?? (async ({ now: current }) => {
+  // Board calls and replies count apart, so board polling cannot shut out a reply.
+  const reserveIngress = limiter ?? (async ({ now: current, board = false }) => {
     const minute = Math.floor(new Date(current).getTime() / 60_000);
-    const bucket = ingressBuckets.get(minute) ?? 0;
-    ingressBuckets.set(minute, bucket + 1);
-    for (const key of ingressBuckets.keys()) if (key !== minute) ingressBuckets.delete(key);
-    return { allowed: bucket + 1 <= ratePerMinute };
+    const bucket = ingressBuckets.get(board);
+    const count = bucket?.minute === minute ? bucket.count + 1 : 1;
+    ingressBuckets.set(board, { minute, count });
+    return { allowed: count <= ratePerMinute };
   });
   const reserveBot = perBotLimiter ?? (async ({ botId, now: current }) => {
     if (!botId) return { allowed: true };
@@ -44,11 +51,11 @@ export function createReplyIngress({ gate, readGate = null, match: tokenMatcher,
   const server = http.createServer(async (request, response) => {
     const parsed = new URL(request.url, 'http://127.0.0.1');
     const route = matchRoute(request.method, parsed.pathname);
-    const routeGate = route?.read ? readGate : gate;
+    const routeGate = route?.board ? boardGate : route?.read ? readGate : gate;
     if (!route || !routeGate) return notFound(response);
     const current = typeof now === 'function' ? now() : now;
     let allowed;
-    try { allowed = await reserveIngress({ request, now: current }); } catch (error) {
+    try { allowed = await reserveIngress({ request, now: current, board: Boolean(route.board) }); } catch (error) {
       metrics?.increment('sigil_ingress_requests_total', 1, { result: 'error' });
       logger?.error?.({ event: 'reply_ingress_limit_failed', code: error?.code ?? null });
       response.writeHead(503, { 'content-type': 'application/json' });
@@ -116,7 +123,8 @@ export function createReplyIngress({ gate, readGate = null, match: tokenMatcher,
       if (route.read) request.resume();
       const rawBody = route.read ? '' : await readBody(request);
       let botAllowed;
-      try { botAllowed = await reserveBot({ request, bearer, match: tokenMatch, botId: tokenMatch?.botId, now: current, body: rawBody }); } catch (error) {
+      // boards.mjs charges board calls to its own per-endpoint limit.
+      if (!route.board) try { botAllowed = await reserveBot({ request, bearer, match: tokenMatch, botId: tokenMatch?.botId, now: current, body: rawBody }); } catch (error) {
         logger?.error?.({ event: 'reply_ingress_bot_limit_failed', code: error?.code ?? null });
         response.writeHead(503, { 'content-type': 'application/json' });
         return response.end(JSON.stringify({ code: 'DATABASE_UNAVAILABLE', message: 'Rooms temporarily unavailable', details: {} }));
@@ -128,7 +136,7 @@ export function createReplyIngress({ gate, readGate = null, match: tokenMatcher,
         return response.end(JSON.stringify({ code: 'RATE_LIMITED', message: 'Too many requests', details: {} }));
       }
       metrics?.increment('sigil_ingress_requests_total', 1, { result: 'accepted' });
-      return await routeGate({ request, response, requestId: request.headers['x-sigil-request-id'] ?? 'ingress', ...route.params, now: current, readBody: async () => rawBody, matched: tokenMatch });
+      return await routeGate({ request, response, requestId: request.headers['x-sigil-request-id'] ?? 'ingress', ...route.params, parsedUrl: parsed, now: current, readBody: async () => rawBody, matched: tokenMatch });
     } catch (error) {
       logger?.error?.({ event: 'reply_ingress_failed', code: error?.code ?? null });
       if (!response.headersSent) { response.writeHead(503, { 'content-type': 'application/json' }); response.end(JSON.stringify({ code: 'DATABASE_UNAVAILABLE', message: 'Rooms temporarily unavailable', details: {} })); }

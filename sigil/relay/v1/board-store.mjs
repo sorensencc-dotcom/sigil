@@ -1,0 +1,170 @@
+// Postgres storage for boards (migration 051). Every method takes the caller's
+// transaction client, so a card write, its history, its wakes and its audit row
+// commit together. Rules live in boards.mjs; this file only reads and writes.
+const iso = (value) => (value == null ? null : (value instanceof Date ? value : new Date(value)).toISOString());
+
+const CARD_FIELDS = ['card_type', 'title', 'body', 'state', 'owner_endpoint_id', 'labels', 'due_at', 'source', 'evidence_url', 'evidence_note',
+  'decision_question', 'decision_options', 'decision_pick', 'decided_by_human_id', 'decided_at',
+  'last_checked_at', 'max_age_seconds', 'material_change'];
+const JSON_FIELDS = new Set(['decision_options']);
+const dbValue = (field, value) => (JSON_FIELDS.has(field) && value != null ? JSON.stringify(value) : value);
+
+function boardRow(row) {
+  return row && { board_id: row.board_id, name: row.name, owner_human_id: row.owner_human_id, room_id: row.room_id, change_seq: Number(row.change_seq), created_at: iso(row.created_at) };
+}
+
+function cardRow(row) {
+  if (!row) return null;
+  const { idempotency_key: _key, ...card } = row;
+  for (const field of ['due_at', 'decided_at', 'last_checked_at', 'created_at', 'updated_at']) card[field] = iso(card[field]);
+  card.change_seq = Number(card.change_seq);
+  return card;
+}
+
+const withIso = (idField) => (row) => ({ ...row, [idField]: Number(row[idField]), created_at: iso(row.created_at) });
+
+export const boardStore = {
+  async createBoard(client, { boardId, name, ownerHumanId, roomId, now }) {
+    const { rows } = await client.query(
+      `INSERT INTO boards (board_id, name, owner_human_id, room_id, created_at) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (owner_human_id, lower(name)) DO NOTHING RETURNING *`,
+      [boardId, name, ownerHumanId, roomId, iso(now)]);
+    return boardRow(rows[0]);
+  },
+  // A human is a member through any of their human endpoints, because each
+  // sign-in method can carry its own endpoint. An agent is a member only as itself.
+  async listBoards(client, { endpointId, humanId }) {
+    const { rows } = await client.query(
+      `SELECT * FROM boards b WHERE EXISTS (
+         SELECT 1 FROM board_members m JOIN endpoints e ON e.endpoint_id = m.endpoint_id
+          WHERE m.board_id = b.board_id AND m.removed_at IS NULL
+            AND (m.endpoint_id = $1 OR (e.kind = 'human' AND e.owner_id = $2)))
+       ORDER BY b.created_at, b.board_id`, [endpointId, humanId]);
+    return rows.map(boardRow);
+  },
+  // `lock` serializes the board's writers. change_seq depends on it.
+  async memberBoard(client, { boardId, endpointId, humanId, lock = false }) {
+    const board = boardRow((await client.query(`SELECT * FROM boards WHERE board_id = $1${lock ? ' FOR UPDATE' : ''}`, [boardId])).rows[0]);
+    if (!board) return null;
+    const { rows } = await client.query(
+      `SELECT bool_or(m.may_wake) AS may_wake FROM board_members m JOIN endpoints e ON e.endpoint_id = m.endpoint_id
+        WHERE m.board_id = $1 AND m.removed_at IS NULL AND (m.endpoint_id = $2 OR (e.kind = 'human' AND e.owner_id = $3))
+       HAVING count(*) > 0`, [boardId, endpointId, humanId]);
+    return rows[0] ? { board, mayWake: rows[0].may_wake } : null;
+  },
+  async lookupMember(client, boardId, endpointId) {
+    const { rows } = await client.query(
+      `SELECT m.endpoint_id, m.may_wake, e.kind, e.status, e.display_name FROM board_members m JOIN endpoints e ON e.endpoint_id = m.endpoint_id
+        WHERE m.board_id = $1 AND m.endpoint_id = $2 AND m.removed_at IS NULL`, [boardId, endpointId]);
+    return rows[0] ?? null;
+  },
+  async listMembers(client, boardId) {
+    const { rows } = await client.query(
+      `SELECT m.endpoint_id, m.may_wake, e.kind, e.display_name FROM board_members m JOIN endpoints e ON e.endpoint_id = m.endpoint_id
+        WHERE m.board_id = $1 AND m.removed_at IS NULL ORDER BY m.added_at, m.endpoint_id`, [boardId]);
+    return rows;
+  },
+  async putMember(client, { boardId, endpointId, mayWake, humanId, now }) {
+    await client.query(
+      `INSERT INTO board_members (board_id, endpoint_id, may_wake, added_by_human_id, added_at) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (board_id, endpoint_id) DO UPDATE SET may_wake = $3, added_by_human_id = $4, added_at = $5, removed_at = NULL`,
+      [boardId, endpointId, mayWake, humanId, iso(now)]);
+  },
+  async removeMember(client, { boardId, endpointId, now }) {
+    const { rowCount } = await client.query(
+      `UPDATE board_members SET removed_at = $3 WHERE board_id = $1 AND endpoint_id = $2 AND removed_at IS NULL`, [boardId, endpointId, iso(now)]);
+    return rowCount === 1;
+  },
+  async nextChange(client, boardId) {
+    const { rows } = await client.query(`UPDATE boards SET change_seq = change_seq + 1 WHERE board_id = $1 RETURNING change_seq`, [boardId]);
+    return Number(rows[0].change_seq);
+  },
+  async listCards(client, { boardId, state, owner, label, changedSince, limit }) {
+    const { rows } = await client.query(
+      `SELECT * FROM board_cards
+        WHERE board_id = $1 AND change_seq > $2 AND ($3::text IS NULL OR state = $3)
+          AND ($4::text IS NULL OR owner_endpoint_id = $4) AND ($5::text IS NULL OR $5 = ANY (labels))
+        ORDER BY change_seq LIMIT $6`, [boardId, changedSince, state, owner, label, limit]);
+    return rows.map(cardRow);
+  },
+  async lookupCard(client, boardId, cardId) {
+    const { rows } = await client.query(`SELECT * FROM board_cards WHERE board_id = $1 AND card_id = $2`, [boardId, cardId]);
+    return cardRow(rows[0]);
+  },
+  async lookupCardByKey(client, boardId, endpointId, key) {
+    const { rows } = await client.query(
+      `SELECT * FROM board_cards WHERE board_id = $1 AND created_by_endpoint_id = $2 AND idempotency_key = $3`, [boardId, endpointId, key]);
+    return cardRow(rows[0]);
+  },
+  async insertCard(client, { boardId, cardId, fields, key, endpointId, changeSeq, now }) {
+    const names = CARD_FIELDS.filter((field) => field in fields);
+    const values = [cardId, boardId, key, endpointId, changeSeq, iso(now), ...names.map((field) => dbValue(field, fields[field]))];
+    const { rows } = await client.query(
+      `INSERT INTO board_cards (card_id, board_id, idempotency_key, created_by_endpoint_id, updated_by_endpoint_id, change_seq, created_at, updated_at, ${names.join(', ')})
+       VALUES ($1, $2, $3, $4, $4, $5, $6, $6, ${names.map((_, i) => `$${i + 7}`).join(', ')}) RETURNING *`, values);
+    return cardRow(rows[0]);
+  },
+  // Only names in CARD_FIELDS reach the statement. The caller holds the board
+  // lock and has compared the version.
+  async updateCard(client, { cardId, fields, endpointId, changeSeq, now }) {
+    const names = CARD_FIELDS.filter((field) => field in fields);
+    const { rows } = await client.query(
+      `UPDATE board_cards SET version = version + 1, change_seq = $2, updated_by_endpoint_id = $3, updated_at = $4${names.map((field, i) => `, ${field} = $${i + 5}`).join('')}
+        WHERE card_id = $1 RETURNING *`,
+      [cardId, changeSeq, endpointId, iso(now), ...names.map((field) => dbValue(field, fields[field]))]);
+    return cardRow(rows[0]);
+  },
+  // Comments and links leave `version` alone, so a comment never makes someone
+  // else's pending move stale. Pollers still see the card change.
+  async touchCard(client, { cardId, changeSeq }) {
+    const { rows } = await client.query(`UPDATE board_cards SET change_seq = $2 WHERE card_id = $1 RETURNING *`, [cardId, changeSeq]);
+    return cardRow(rows[0]);
+  },
+  async setAgentWakes(client, cardId, count) {
+    await client.query(`UPDATE board_cards SET agent_wakes = $2 WHERE card_id = $1`, [cardId, count]);
+  },
+  async insertHistory(client, { cardId, action, version, changes, actor, now }) {
+    await client.query(
+      `INSERT INTO board_card_history (card_id, action, version, changes, actor_endpoint_id, actor_human_id, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [cardId, action, version, JSON.stringify(changes), actor.endpointId, actor.humanId, iso(now)]);
+  },
+  async insertComment(client, { cardId, body, mentions, endpointId, now }) {
+    const { rows } = await client.query(
+      `INSERT INTO board_card_comments (card_id, body, mentions, created_by_endpoint_id, created_at) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+      [cardId, body, mentions, endpointId, iso(now)]);
+    return withIso('comment_id')(rows[0]);
+  },
+  // null when the card already has this URL.
+  async insertLink(client, { cardId, url, label, endpointId, now }) {
+    const { rows } = await client.query(
+      `INSERT INTO board_card_links (card_id, url, label, created_by_endpoint_id, created_at) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (card_id, url) DO NOTHING RETURNING *`, [cardId, url, label, endpointId, iso(now)]);
+    return rows[0] ? withIso('link_id')(rows[0]) : null;
+  },
+  async listLinks(client, cardId) {
+    const { rows } = await client.query(`SELECT * FROM board_card_links WHERE card_id = $1 ORDER BY link_id`, [cardId]);
+    return rows.map(withIso('link_id'));
+  },
+  // Newest first. `before` pages back.
+  async listComments(client, cardId, { before = null, limit }) {
+    const { rows } = await client.query(
+      `SELECT * FROM board_card_comments WHERE card_id = $1 AND ($2::bigint IS NULL OR comment_id < $2) ORDER BY comment_id DESC LIMIT $3`, [cardId, before, limit]);
+    return rows.map(withIso('comment_id'));
+  },
+  async listHistory(client, cardId, { before = null, limit }) {
+    const { rows } = await client.query(
+      `SELECT * FROM board_card_history WHERE card_id = $1 AND ($2::bigint IS NULL OR history_id < $2) ORDER BY history_id DESC LIMIT $3`, [cardId, before, limit]);
+    return rows.map(withIso('history_id'));
+  },
+  async insertWake(client, { wakeId, boardId, cardId, actor, targetEndpointId, trigger, status, reason, now }) {
+    await client.query(
+      `INSERT INTO board_wakes (wake_id, board_id, card_id, actor_endpoint_id, actor_kind, target_endpoint_id, trigger, status, reason, created_at, finished_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $8 = 'pending' THEN NULL ELSE $10::timestamptz END)`,
+      [wakeId, boardId, cardId, actor.endpointId, actor.kind, targetEndpointId, trigger, status, reason, iso(now)]);
+  },
+  async finishWake(client, { wakeId, status, reason = null, messageId = null, now }) {
+    await client.query(
+      `UPDATE board_wakes SET status = $2, reason = $3, message_id = $4, finished_at = $5 WHERE wake_id = $1 AND status = 'pending'`,
+      [wakeId, status, reason, messageId, iso(now)]);
+  },
+};

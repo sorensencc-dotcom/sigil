@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { checkCookieCsrf } from './csrf.mjs';
+import { matchBoardRoute } from '../boards.mjs';
 
 export const json = (response, status, body) => {
   response.writeHead(status, { 'content-type': 'application/json' });
@@ -33,6 +34,7 @@ export function matchPublicRoute(method, rawUrl) {
   if (b === 'me' && c === 'contacts' && d && segments.length === 4) return method === 'PUT' || method === 'DELETE' ? 'contacts' : null;
   if (b === 'connector-oauth' && c === 'authorize' && segments.length === 3) return method === 'GET' || method === 'POST' ? 'connector_authorize' : null;
   if (b === 'rooms') return method === 'GET' || method === 'POST' ? 'rooms' : null;
+  if (b === 'boards') return matchBoardRoute(method, pathname) ? 'boards' : null;
   if (b === 'mentions' && segments.length === 2) return method === 'GET' ? 'rooms' : null;
   // The requester's own join requests (#272): the list, and withdraw on one of them.
   if (b === 'join-requests' && segments.length === 2) return method === 'GET' ? 'rooms' : null;
@@ -40,7 +42,7 @@ export function matchPublicRoute(method, rawUrl) {
   return null;
 }
 
-export function createPublicListener({ publicOrigin, authenticateCookie, handleOAuthPublicRoute, handleOAuthSessionRoute, handleRoomRoute, handleContactsRoute, handleConnectorAuthorizeRoute = null, roomRouteContext = () => ({}), logger = null }) {
+export function createPublicListener({ publicOrigin, authenticateCookie, handleOAuthPublicRoute, handleOAuthSessionRoute, handleRoomRoute, handleContactsRoute, handleBoardRoute = async () => false, handleConnectorAuthorizeRoute = null, roomRouteContext = () => ({}), logger = null }) {
   return http.createServer(async (request, response) => {
     try {
       const route = matchPublicRoute(request.method, request.url);
@@ -67,7 +69,7 @@ export function createPublicListener({ publicOrigin, authenticateCookie, handleO
       const principal = await authenticateCookie(request);
       if (!principal) return json(response, 401, { code: 'UNAUTHENTICATED', message: 'Authentication required', details: {} });
       if (!checkCookieCsrf(request, publicOrigin)) return json(response, 403, { code: 'CSRF_REJECTED', message: 'Forbidden', details: {} });
-      const handler = route === 'oauth_session' ? handleOAuthSessionRoute : route === 'contacts' ? handleContactsRoute : handleRoomRoute;
+      const handler = route === 'oauth_session' ? handleOAuthSessionRoute : route === 'contacts' ? handleContactsRoute : route === 'boards' ? handleBoardRoute : handleRoomRoute;
       if (await handler({ request, response, parsedUrl, principal, requestId: crypto.randomUUID(), ...roomRouteContext() })) return;
       return notFound(response);
     } catch (error) {

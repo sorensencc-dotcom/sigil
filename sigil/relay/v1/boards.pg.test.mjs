@@ -1,0 +1,366 @@
+// Board rules against real Postgres, through the relay server (humans) and the
+// reply ingress (agents). Nothing leaves this process: the agent wake dispatcher
+// is a recorder, and human wakes only reach room_invocations in the test database.
+import test, { before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import pg from 'pg';
+import { PostgresRepository } from './postgres-repository.mjs';
+import { createRelayServer } from './http-server.mjs';
+import { createReplyIngress } from './reply-ingress.mjs';
+import { createBoardIngressGate, AGENT_WAKE_LIMIT, BOARD_CALLS_PER_MINUTE } from './boards.mjs';
+import { createReplyTokenMatcher, generateReplyToken } from './reply-token.mjs';
+import { createRoomHumanSigner } from './room-human-signer.mjs';
+import { buildOAuthStack } from './oauth/wiring.mjs';
+import { hashCookie, SESSION_COOKIE } from './oauth/cookies.mjs';
+import { createIdentity } from '../../cli/identity.mjs';
+import { assertDisposableTestDatabase } from '../../scripts/assert-disposable-test-db.mjs';
+import { applyMigrations } from '../../scripts/apply-migrations.mjs';
+
+const connectionString = process.env.SIGIL_TEST_DATABASE_URL;
+const skip = !connectionString;
+const OP = 'usr_op';
+const ROOM = 'room_boards';
+const PR = 'https://git.example/acme/app/pull/7';
+const GLOBAL = `fwr_${crypto.randomBytes(32).toString('base64url')}`;
+// Who the relay's authenticator says is calling. `session_id` is what the
+// cookie listener adds; an endpoint token never carries one.
+const PRINCIPALS = {
+  op: { endpoint_id: 'ep_op', owner_id: OP, human_id: OP, session_id: 'sess_1' },
+  opToken: { endpoint_id: 'ep_op', owner_id: OP, human_id: OP },
+  guest: { endpoint_id: 'ep_guest', owner_id: 'usr_guest', human_id: 'usr_guest', session_id: 'sess_2' },
+  // The operator's own agent, with the operator's human id and even a session.
+  opAgent: { endpoint_id: 'ep_a', owner_id: OP, human_id: OP, session_id: 'sess_3' },
+};
+let clock = new Date();
+let humanSigner; let pool; let repository; let relay; let ingress; let relayUrl; let ingressUrl;
+const tokens = { global: GLOBAL };
+const dispatched = [];
+
+const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)));
+
+before(async () => {
+  if (skip) return;
+  assertDisposableTestDatabase(connectionString);
+  await applyMigrations(connectionString, { reset: true });
+  pool = new pg.Pool({ connectionString });
+  repository = new PostgresRepository({ pool });
+  for (const id of [OP, 'usr_guest']) await pool.query(`INSERT INTO humans (human_id, status, created_at) VALUES ($1, 'active', NOW())`, [id]);
+  const identity = createIdentity({ ownerId: OP, endpointId: 'ep_op', kind: 'human' });
+  for (const [id, owner, kind] of [['ep_op', OP, 'human'], ['ep_guest', 'usr_guest', 'human'], ['ep_a', OP, 'agent'], ['ep_b', OP, 'agent'], ['ep_out', OP, 'agent']]) {
+    await pool.query(`INSERT INTO endpoints (endpoint_id, owner_id, runtime, kind, installation_id, display_name, status, created_at) VALUES ($1, $2, 'web', $3, $1, $1, 'active', NOW())`, [id, owner, kind]);
+    const key = id === 'ep_op' ? identity : createIdentity({ ownerId: owner, endpointId: id, kind });
+    await pool.query(`INSERT INTO endpoint_keys (key_id, endpoint_id, algorithm, public_key, status, valid_from) VALUES ($1, $2, 'Ed25519', $3, 'active', NOW())`,
+      [key.key_id, id, crypto.createPublicKey(key.public_key_pem).export({ type: 'spki', format: 'der' })]);
+  }
+  await repository.createRoom({ conversationId: ROOM, workspaceId: `ws_${OP}`, name: 'boards', createdByHumanId: OP, ownerEndpointId: 'ep_op', now: clock });
+  await repository.addRoomMember({ conversationId: ROOM, endpointId: 'ep_a', role: 'member', responseMode: 'mentions_only', addedByHumanId: OP, now: clock });
+  for (const name of ['a', 'b', 'out']) {
+    await repository.insertFloorWardenBot({ bot_id: name, endpoint_id: `ep_${name}`, display_name: name, status: 'active', created_at: clock });
+    const issued = generateReplyToken();
+    await repository.insertReplyToken({ tokenId: issued.tokenId, botId: name, tokenSha256: issued.sha256, status: 'active', createdAt: clock, expiresAt: null });
+    tokens[name] = issued.token;
+  }
+  humanSigner = createRoomHumanSigner({ identity, repository });
+  const quiet = { info() {}, warn() {}, error() {} };
+  relay = createRelayServer({
+    registry: new Map(), repository, humanSigner, now: () => clock, logger: quiet,
+    authenticate: async (request) => PRINCIPALS[request.headers.authorization?.slice(7)] ?? null,
+  });
+  relayUrl = await listen(relay);
+  const dispatchWake = async ({ wake, roomId }) => { dispatched.push({ target: wake.target_endpoint_id, roomId }); return { status: 'sent', messageId: 'msg_fake' }; };
+  ingress = createReplyIngress({
+    gate: async () => { throw new Error('a board call reached the reply gate'); }, repository, now: () => clock, logger: quiet, ratePerMinute: 10_000,
+    match: createReplyTokenMatcher({ repository, now: () => clock, allowGlobal: true, globalTokens: { matches: (bearer) => bearer === GLOBAL } }),
+    boardGate: createBoardIngressGate({ repository, logger: quiet, dispatchWake }),
+  }).server;
+  ingressUrl = await listen(ingress);
+});
+after(async () => {
+  relay?.close(); ingress?.close();
+  await pool?.end();
+});
+// A new rate-limit minute for each test.
+beforeEach(() => { clock = new Date(clock.getTime() + 60_000); dispatched.length = 0; });
+
+async function call(who, method, path, body) {
+  const agent = tokens[who] !== undefined;
+  const res = await fetch(`${agent ? ingressUrl : relayUrl}/v1/boards${path}`, {
+    method, headers: { authorization: `Bearer ${agent ? tokens[who] : who}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+const code = ({ status, body }) => [status, body.code];
+let serial = 0;
+const key = () => `k${serial += 1}`;
+
+async function board({ members = [['ep_a', false], ['ep_b', false]], room = ROOM } = {}) {
+  const made = await call('op', 'POST', '', { name: `Board ${key()}`, ...(room ? { room_id: room } : {}) });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const path = `/${made.body.board.board_id}`;
+  for (const [endpointId, mayWake] of members) assert.equal((await call('op', 'POST', `${path}/members`, { endpoint_id: endpointId, may_wake: mayWake })).status, 200);
+  return path;
+}
+async function card(path, fields = {}, who = 'a') {
+  const made = await call(who, 'POST', `${path}/cards`, { title: 'Card', idempotency_key: key(), ...fields });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  return { path: `${path}/cards/${made.body.card.card_id}`, ...made.body };
+}
+const OPTIONS = [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }];
+
+test('an agent sees only boards it belongs to, and a foreign board looks missing', { skip }, async () => {
+  const mine = await board();
+  const other = await board({ members: [['ep_out', false]] });
+  const theirs = await card(other, {}, 'out');
+  const listed = (await call('a', 'GET', '')).body.items.map((item) => `/${item.board_id}`);
+  assert.ok(listed.includes(mine) && !listed.includes(other));
+  const answer = async (path, method = 'GET', body) => { const { request_id: _id, ...rest } = (await call('a', method, path, body)).body; return rest; };
+  const missing = `/board_${'0'.repeat(32)}`;
+  assert.equal((await answer(other)).code, 'BOARD_NOT_FOUND');
+  for (const [suffix, method, body] of [['', 'GET'], ['/cards', 'GET'], ['/cards', 'POST', { title: 'x', idempotency_key: 'x' }]]) {
+    assert.deepEqual(await answer(other + suffix, method, body), await answer(missing + suffix, method, body));
+  }
+  assert.deepEqual(await answer(theirs.path), await answer(theirs.path.replace(other, missing)));
+  // A card id from another board does not open through a board the agent is on.
+  assert.deepEqual(code(await call('a', 'GET', theirs.path.replace(other, mine))), [404, 'CARD_NOT_FOUND']);
+  assert.deepEqual(code(await call('guest', 'GET', mine)), [404, 'BOARD_NOT_FOUND']);
+  assert.deepEqual(code(await call('global', 'GET', '')), [401, 'UNAUTHENTICATED']);
+});
+
+test('removing a member ends access, and only the owner manages members', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_guest', false]] });
+  for (const who of ['guest', 'opAgent']) assert.equal((await call(who, 'POST', `${path}/members`, { endpoint_id: 'ep_out' })).status, 403, who);
+  assert.deepEqual(code(await call('op', 'POST', `${path}/members/ep_op/remove`, {})), [403, 'ROUTE_NOT_AUTHORIZED']);
+  assert.equal((await call('a', 'GET', path)).status, 200);
+  assert.equal((await call('op', 'POST', `${path}/members/ep_a/remove`, {})).status, 200);
+  assert.deepEqual(code(await call('a', 'GET', path)), [404, 'BOARD_NOT_FOUND']);
+  assert.deepEqual(code(await call('op', 'POST', `${path}/members/ep_a/remove`, {})), [404, 'BOARD_MEMBER_NOT_FOUND']);
+});
+
+test('only the operator creates boards, and a name is used once', { skip }, async () => {
+  assert.deepEqual(code(await call('opAgent', 'POST', '', { name: 'x' })), [403, 'HUMAN_CONTEXT_REQUIRED']);
+  assert.deepEqual(code(await call('guest', 'POST', '', { name: 'x' })), [403, 'ROUTE_NOT_AUTHORIZED']);
+  assert.deepEqual(code(await call('op', 'POST', '', { name: 'x', room_id: 'room_missing' })), [404, 'ROOM_NOT_FOUND']);
+  assert.equal((await call('op', 'POST', '', { name: 'Once' })).status, 201);
+  assert.deepEqual(code(await call('op', 'POST', '', { name: 'once' })), [409, 'BOARD_NAME_TAKEN']);
+});
+
+test('creating a card twice with one key makes one card, also when the calls race', { skip }, async () => {
+  const path = await board();
+  const body = { title: 'Same', idempotency_key: 'race' };
+  const answers = await Promise.all(Array.from({ length: 5 }, () => call('a', 'POST', `${path}/cards`, body)));
+  assert.deepEqual(answers.map((res) => res.status).sort(), [200, 200, 200, 200, 201]);
+  assert.equal(new Set(answers.map((res) => res.body.card.card_id)).size, 1);
+  // The key belongs to its creator.
+  assert.equal((await call('b', 'POST', `${path}/cards`, body)).status, 201);
+  assert.equal((await call('a', 'GET', `${path}/cards`)).body.items.length, 2);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/cards`, { title: 'No key' })), [400, 'INVALID_REQUEST']);
+});
+
+test('a stale or missing version changes nothing, and racing moves have one winner', { skip }, async () => {
+  const c = await card(await board());
+  assert.deepEqual(code(await call('a', 'POST', `${c.path}/move`, { state: 'blocked' })), [400, 'INVALID_REQUEST']);
+  const raced = await Promise.all(['a', 'b'].map((who) => call(who, 'POST', `${c.path}/move`, { state: 'in_progress', version: 1 })));
+  assert.deepEqual(raced.map((res) => res.status).sort(), [200, 409]);
+  assert.equal(raced.find((res) => res.status === 409).body.code, 'VERSION_CONFLICT');
+  for (const [route, body] of [['move', { state: 'blocked' }], ['update', { title: 'Late' }], ['decision', { question: 'q', options: OPTIONS }]]) {
+    assert.deepEqual(code(await call('b', 'POST', `${c.path}/${route}`, { ...body, version: 1 })), [409, 'VERSION_CONFLICT'], route);
+  }
+  // A comment does not make a pending move stale.
+  assert.equal((await call('b', 'POST', `${c.path}/comments`, { body: 'hi' })).status, 201);
+  assert.equal((await call('a', 'POST', `${c.path}/move`, { state: 'blocked', version: 2 })).body.card.version, 3);
+});
+
+test('only the signed-in board owner can pick, and the pick freezes the options', { skip }, async () => {
+  const path = await board({ members: [['ep_a', true], ['ep_guest', false]] });
+  const c = await card(path, { card_type: 'decision', decision: { question: 'Ship?', options: OPTIONS } });
+  const pick = { option_id: 'yes', version: 1 };
+  assert.deepEqual(code(await call('a', 'POST', `${c.path}/decision/pick`, pick)), [404, 'NOT_FOUND']);
+  assert.deepEqual(code(await call('opAgent', 'POST', `${c.path}/decision/pick`, pick)), [403, 'HUMAN_CONTEXT_REQUIRED']);
+  assert.deepEqual(code(await call('guest', 'POST', `${c.path}/decision/pick`, pick)), [403, 'ROUTE_NOT_AUTHORIZED']);
+  assert.deepEqual(code(await call('opToken', 'POST', `${c.path}/decision/pick`, pick)), [403, 'HUMAN_CONTEXT_REQUIRED']);
+  // No other write can carry the field.
+  for (const field of ['decision_pick', 'decided_by_human_id', 'decided_at']) {
+    for (const [route, extra] of [['update', {}], ['move', { state: 'blocked' }], ['decision', { question: 'q', options: OPTIONS }]]) {
+      assert.deepEqual(code(await call('a', 'POST', `${c.path}/${route}`, { ...extra, version: 1, [field]: 'yes' })), [400, 'INVALID_REQUEST'], `${route} ${field}`);
+    }
+    assert.deepEqual(code(await call('a', 'POST', `${path}/cards`, { title: 't', idempotency_key: key(), [field]: 'yes' })), [400, 'INVALID_REQUEST']);
+  }
+  assert.equal((await call('a', 'GET', c.path)).body.card.decision_pick, null);
+  assert.deepEqual(code(await call('op', 'POST', `${c.path}/decision/pick`, { option_id: 'maybe', version: 1 })), [400, 'INVALID_REQUEST']);
+  const picked = await call('op', 'POST', `${c.path}/decision/pick`, pick);
+  assert.deepEqual([picked.status, picked.body.card.decision_pick, picked.body.card.decided_by_human_id, picked.body.card.decided_at, picked.body.card.state], [200, 'yes', OP, clock.toISOString(), 'inbox']);
+  assert.deepEqual(code(await call('a', 'POST', `${c.path}/decision`, { question: 'Other?', options: OPTIONS, version: 2 })), [409, 'DECISION_LOCKED']);
+});
+
+test('Done needs evidence that fits the card type', { skip }, async () => {
+  const path = await board();
+  const move = (c, version, evidence) => call('a', 'POST', `${c.path}/move`, { state: 'done', version, ...(evidence ? { evidence: { url: evidence } } : {}) });
+  const refused = [409, 'EVIDENCE_REQUIRED'];
+
+  const task = await card(path);
+  assert.deepEqual(code(await move(task, 1)), refused);
+  assert.deepEqual(code(await move(task, 1, 'javascript:alert(1)')), [400, 'INVALID_REQUEST']);
+  assert.equal((await move(task, 1, 'https://proof.example/1')).body.card.state, 'done');
+  assert.deepEqual(code(await call('a', 'POST', `${task.path}/update`, { evidence: null, version: 2 })), refused);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/cards`, { title: 't', idempotency_key: key(), state: 'done' })), refused);
+
+  const codeCard = await card(path, { card_type: 'code' });
+  assert.deepEqual(code(await move(codeCard, 1, 'https://proof.example/1')), refused);
+  assert.equal((await move(codeCard, 1, PR)).status, 200);
+
+  const decision = await card(path, { card_type: 'decision', decision: { question: 'Ship?', options: OPTIONS } });
+  assert.deepEqual(code(await move(decision, 1, 'https://proof.example/1')), refused);
+  assert.equal((await call('op', 'POST', `${decision.path}/decision/pick`, { option_id: 'no', version: 1 })).status, 200);
+  assert.equal((await move(decision, 2, 'https://proof.example/1')).status, 200);
+
+  await assert.rejects(pool.query(`UPDATE board_cards SET evidence_url = NULL WHERE card_id = $1`, [task.card.card_id]), { constraint: 'board_cards_done_needs_evidence' });
+});
+
+test('an agent cannot relabel a card, or leave a question open, to get past the Done rule', { skip }, async () => {
+  const path = await board();
+  const done = (c, version, url) => call('a', 'POST', `${c.path}/move`, { state: 'done', version, evidence: { url } });
+  const decision = { question: 'Ship?', options: OPTIONS };
+  for (const fields of [{ card_type: 'decision', decision }, { card_type: 'code' }]) {
+    const c = await card(path, fields);
+    assert.deepEqual(code(await call('a', 'POST', `${c.path}/update`, { card_type: 'task', version: 1 })), [403, 'HUMAN_CONTEXT_REQUIRED']);
+    assert.deepEqual(code(await done(c, 1, 'https://proof.example/1')), [409, 'EVIDENCE_REQUIRED']);
+  }
+  const task = await card(path, { decision });
+  assert.deepEqual(code(await done(task, 1, PR)), [409, 'EVIDENCE_REQUIRED']);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/cards`, { title: 't', idempotency_key: key(), state: 'done', evidence: { url: PR }, decision })), [409, 'EVIDENCE_REQUIRED']);
+  // Adding a question to a finished card is refused for the same reason.
+  const finished = await card(path, { state: 'done', evidence: { url: PR } });
+  assert.deepEqual(code(await call('a', 'POST', `${finished.path}/decision`, { ...decision, version: 1 })), [409, 'EVIDENCE_REQUIRED']);
+  assert.equal((await call('op', 'POST', `${task.path}/update`, { card_type: 'code', version: 1 })).body.card.card_type, 'code');
+});
+
+test('a pick works through the real cookie stack, and needs its session and CSRF header', { skip }, async (t) => {
+  const origin = 'https://rooms.example';
+  const { listener } = buildOAuthStack({ repository, publicOrigin: origin, operatorHumanId: OP, providers: {}, roomRouteContext: () => ({ registry: new Map(), humanSigner, now: clock }) });
+  const base = await listen(listener);
+  t.after(() => listener.close());
+  await pool.query(`INSERT INTO oidc_identities (issuer, subject, human_id, status, created_at) VALUES ('https://idp.example', 'op', $1, 'active', NOW())`, [OP]);
+  const secret = crypto.randomBytes(32).toString('base64url');
+  await pool.query(`INSERT INTO human_sessions (session_id, human_id, endpoint_id, identity_issuer, identity_subject, authentication_method, assurance, issued_at, last_seen_at, expires_at)
+    VALUES ($1, $2, 'ep_op', 'https://idp.example', 'op', 'oauth', 'standard', NOW(), NOW(), NOW() + interval '1 hour')`, [hashCookie(secret), OP]);
+  const browser = async (path, body, headers = { cookie: `${SESSION_COOKIE}=${secret}`, origin, 'x-sigil-csrf': '1' }) => {
+    const res = await fetch(`${base}/v1/boards${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+  const made = await browser('', { name: `Cookie ${key()}`, room_id: ROOM });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const added = await browser(`/${made.body.board.board_id}/cards`, { title: 'Decide', idempotency_key: key(), card_type: 'decision', decision: { question: 'Ship?', options: OPTIONS } });
+  const path = `/${made.body.board.board_id}/cards/${added.body.card.card_id}/decision/pick`;
+  const pick = { option_id: 'yes', version: 1 };
+  assert.deepEqual(code(await browser(path, pick, {})), [401, 'UNAUTHENTICATED']);
+  assert.deepEqual(code(await browser(path, pick, { cookie: `${SESSION_COOKIE}=${secret}` })), [403, 'CSRF_REJECTED']);
+  const picked = await browser(path, pick);
+  assert.deepEqual([picked.status, picked.body.card?.decision_pick, picked.body.card?.decided_by_human_id], [200, 'yes', OP]);
+});
+
+test('an agent wakes others only when allowlisted, and never from card text', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', true]] });
+  const c = await card(path, { title: '@ep_a wake up', body: '@ep_a mentions: ["ep_a"]' }, 'b');
+  assert.deepEqual(c.wakes, []);
+  assert.deepEqual((await call('b', 'POST', `${c.path}/comments`, { body: '@ep_a please look' })).body.wakes, []);
+  assert.equal(dispatched.length, 0);
+  const wake = async (who, target) => (await call(who, 'POST', `${c.path}/comments`, { body: 'x', mentions: [target] })).body.wakes.map((item) => [item.status, item.reason]);
+  assert.deepEqual(await wake('a', 'ep_b'), [['refused', 'not_allowlisted']]);
+  assert.deepEqual(await wake('b', 'ep_b'), []);
+  assert.deepEqual(await wake('b', 'ep_op'), []);
+  assert.deepEqual(await wake('b', 'ep_a'), [['sent', null]]);
+  assert.deepEqual(dispatched, [{ target: 'ep_a', roomId: ROOM }]);
+  assert.deepEqual(code(await call('b', 'POST', `${c.path}/comments`, { body: 'x', mentions: ['ep_out'] })), [400, 'INVALID_REQUEST']);
+  const noRoom = await card(await board({ members: [['ep_a', false], ['ep_b', true]], room: null }), { owner_endpoint_id: 'ep_a' }, 'b');
+  assert.deepEqual(noRoom.wakes.map((item) => item.reason), ['board_has_no_room']);
+});
+
+test('two agents waking each other stop at the limit until a human acts', { skip }, async () => {
+  const path = await board({ members: [['ep_a', true], ['ep_b', true]] });
+  const c = await card(path);
+  const ping = async (turn) => (await call(turn % 2 ? 'b' : 'a', 'POST', `${c.path}/comments`, { body: 'x', mentions: [turn % 2 ? 'ep_a' : 'ep_b'] })).body.wakes[0];
+  for (let turn = 0; turn < AGENT_WAKE_LIMIT; turn += 1) assert.equal((await ping(turn)).status, 'sent');
+  for (let turn = 0; turn < 2; turn += 1) assert.deepEqual([(await ping(turn)).reason, dispatched.length], ['agent_wake_limit', AGENT_WAKE_LIMIT]);
+  // Assigning counts against the same limit.
+  assert.equal((await call('a', 'POST', `${c.path}/update`, { owner_endpoint_id: 'ep_b', version: 1 })).body.wakes[0].reason, 'agent_wake_limit');
+  assert.equal((await call('op', 'POST', `${c.path}/comments`, { body: 'go on' })).status, 201);
+  assert.equal((await ping(0)).status, 'sent');
+  const { rows } = await pool.query(`SELECT status, count(*)::int AS n FROM board_wakes WHERE card_id = $1 GROUP BY status ORDER BY status`, [c.card.card_id]);
+  assert.deepEqual(rows, [{ status: 'refused', n: 3 }, { status: 'sent', n: AGENT_WAKE_LIMIT + 1 }]);
+});
+
+test('racing agent wakes cannot pass the limit together', { skip }, async () => {
+  const path = await board({ members: [['ep_a', true], ['ep_b', true]] });
+  const c = await card(path);
+  await Promise.all(Array.from({ length: AGENT_WAKE_LIMIT + 4 }, () => call('a', 'POST', `${c.path}/comments`, { body: 'x', mentions: ['ep_b'] })));
+  assert.equal(dispatched.length, AGENT_WAKE_LIMIT);
+});
+
+test('a human assignment starts one room invocation, and the message carries ids only', { skip }, async () => {
+  const path = await board();
+  const c = await card(path, { title: 'Private title', body: 'Private body', owner_endpoint_id: 'ep_a' }, 'op');
+  assert.deepEqual(c.wakes.map((wake) => [wake.status, wake.reason]), [['sent', null]]);
+  const { rows: [wake] } = await pool.query(`SELECT * FROM board_wakes WHERE card_id = $1`, [c.card.card_id]);
+  const { rows: invocations } = await pool.query(`SELECT endpoint_id FROM room_invocations WHERE trigger_message_id = $1`, [wake.message_id]);
+  assert.deepEqual(invocations, [{ endpoint_id: 'ep_a' }]);
+  const { rows: [message] } = await pool.query(`SELECT to_jsonb(e)::text AS raw FROM envelopes e WHERE message_id = $1`, [wake.message_id]);
+  assert.ok(message.raw.includes(c.card.card_id));
+  assert.equal(/Private (title|body)/.test(message.raw), false);
+  // ep_b is on the board but not in the room: recorded, and the write stands.
+  const mention = await call('op', 'POST', `${c.path}/comments`, { body: 'x', mentions: ['ep_b'] });
+  assert.deepEqual([mention.status, mention.body.wakes[0].reason], [201, 'target_not_invocable_in_room']);
+});
+
+test('changed_since pages forward, and filters narrow the list', { skip }, async () => {
+  const path = await board();
+  const first = await card(path, { labels: ['ops'] });
+  await card(path, { owner_endpoint_id: 'ep_a' });
+  await card(path, { state: 'blocked' });
+  const ids = (res) => res.body.items.map((item) => `${path}/cards/${item.card_id}`);
+  const page = await call('a', 'GET', `${path}/cards?limit=2`);
+  assert.deepEqual([page.body.items.length, page.body.has_more, 'body' in page.body.items[0]], [2, true, false]);
+  const rest = await call('a', 'GET', `${path}/cards?limit=2&changed_since=${page.body.next_changed_since}`);
+  assert.deepEqual([rest.body.items.length, rest.body.has_more], [1, false]);
+  const poll = `${path}/cards?changed_since=${rest.body.next_changed_since}`;
+  assert.deepEqual(ids(await call('a', 'GET', poll)), []);
+  await call('b', 'POST', `${first.path}/comments`, { body: 'news' });
+  assert.deepEqual(ids(await call('a', 'GET', poll)), [first.path]);
+  assert.deepEqual(ids(await call('a', 'GET', `${path}/cards?label=ops`)), [first.path]);
+  for (const filter of ['owner=ep_a', 'state=blocked']) assert.equal((await call('a', 'GET', `${path}/cards?${filter}`)).body.items.length, 1, filter);
+  for (const bad of ['state=nope', 'changed_since=-1', 'limit=0', 'limit=999', 'owner=%00']) assert.deepEqual(code(await call('a', 'GET', `${path}/cards?${bad}`)), [400, 'INVALID_REQUEST'], bad);
+});
+
+test('card detail holds links and comments, and history names who changed what', { skip }, async () => {
+  const c = await card(await board(), { max_age_seconds: 60, last_checked_at: new Date(clock.getTime() - 61_000).toISOString() });
+  assert.equal(c.card.check_overdue, true);
+  assert.equal((await call('a', 'POST', `${c.path}/links`, { url: PR, label: 'PR' })).status, 201);
+  assert.deepEqual([(await call('b', 'POST', `${c.path}/links`, { url: PR })).body.duplicate, code(await call('a', 'POST', `${c.path}/links`, { url: 'file:///etc/passwd' }))], [true, [400, 'INVALID_REQUEST']]);
+  await call('b', 'POST', `${c.path}/comments`, { body: 'note' });
+  await call('op', 'POST', `${c.path}/move`, { state: 'blocked', version: 1 });
+  const detail = (await call('a', 'GET', c.path)).body;
+  assert.deepEqual([detail.links.map((link) => link.url), detail.comments.map((item) => [item.body, item.created_by_endpoint_id])], [[PR], [['note', 'ep_b']]]);
+  const history = (await call('a', 'GET', `${c.path}/history`)).body.items;
+  assert.deepEqual(history.map((row) => [row.action, row.actor_endpoint_id, row.actor_human_id]), [['move', 'ep_op', OP], ['comment', 'ep_b', null], ['link', 'ep_a', null], ['create', 'ep_a', null]]);
+  assert.deepEqual(history[0].changes, { state: { from: 'inbox', to: 'blocked' } });
+});
+
+test('writes and refusals are audited to the endpoint, without text', { skip }, async () => {
+  const c = await card(await board(), { title: 'SECRETTEXT', body: 'SECRETTEXT', labels: ['SECRETTEXT'] });
+  await call('b', 'POST', `${c.path}/comments`, { body: 'SECRETTEXT' });
+  await call('b', 'POST', `${c.path}/move`, { state: 'blocked', version: 9 });
+  await call('b', 'POST', `${c.path}/update`, { SECRETTEXT: 1, version: 1 });
+  const { rows } = await pool.query(`SELECT event_type, endpoint_id, outcome, reason, to_jsonb(a)::text AS raw FROM audit_events a WHERE object_id = $1`, [c.card.card_id]);
+  assert.deepEqual(rows.map((row) => [row.event_type, row.endpoint_id, row.outcome, row.reason]).sort(), [
+    ['board.card_comment', 'ep_b', 'accepted', null], ['board.card_create', 'ep_a', 'accepted', null],
+    ['board.card_move', 'ep_b', 'refused', 'VERSION_CONFLICT'], ['board.card_update', 'ep_b', 'refused', 'INVALID_REQUEST'],
+  ]);
+  assert.equal(rows.some((row) => row.raw.includes('SECRETTEXT')), false);
+});
+
+test('each endpoint has its own board call limit', { skip }, async () => {
+  const minute = new Date(Math.floor(clock.getTime() / 60_000) * 60_000).toISOString();
+  for (let i = 0; i < BOARD_CALLS_PER_MINUTE.agent; i += 1) await repository.reserveRateLimit('board_api', 'ep_a', minute, BOARD_CALLS_PER_MINUTE.agent);
+  assert.deepEqual(code(await call('a', 'GET', '')), [429, 'RATE_LIMITED']);
+  assert.equal((await call('b', 'GET', '')).status, 200);
+});

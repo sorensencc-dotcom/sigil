@@ -1,0 +1,541 @@
+// Boards: /v1/boards. One set of rules for every way in. The bearer server, the
+// cookie listener and the reply ingress each authenticate their own caller and
+// then call handleBoardRoute, so none of them can drift on who may do what.
+//
+// - A caller reaches a board only while it is a member. A missing board and
+//   someone else's board get the same 404.
+// - Only the board owner, signed in through a browser session, can pick a
+//   decision. A pick is a note on a card: it grants no capability and is not an
+//   approval (that stays in the WebAuthn ceremony).
+// - Card text is data. A wake comes only from an explicit owner or mentions
+//   field, never from parsing text.
+// - Audit rows carry ids and field names, never card or comment text.
+import crypto from 'node:crypto';
+import { boardStore as store } from './board-store.mjs';
+import { lookupTrustedEntry } from './trusted-endpoint.mjs';
+
+export const CARD_STATES = Object.freeze(['inbox', 'needs_human', 'in_progress', 'blocked', 'done']);
+export const CARD_TYPES = Object.freeze(['task', 'code', 'decision']);
+// Agent-started wakes allowed on one card before a human has to act on it.
+// The same number as a room thread's default turn budget.
+export const AGENT_WAKE_LIMIT = 6;
+export const BOARD_CALLS_PER_MINUTE = Object.freeze({ agent: 60, human: 240 });
+
+const BODY_BYTES_MAX = 96 * 1024;
+const TEXT_MAX = 16_000;
+const URL_MAX = 2000;
+const MENTIONS_MAX = 10;
+const LIST_LIMIT_MAX = 100;
+const PAGE = 50;
+const AUDIT_ID_MAX = 128;
+const UNTRUSTED_FIELDS = Object.freeze(['board.name', 'card.title', 'card.body', 'card.source', 'card.labels', 'card.evidence_note', 'card.decision_question', 'card.decision_options', 'card.material_change', 'links[].label', 'comments[].body', 'history[].changes', '*.display_name']);
+
+class BoardError extends Error {
+  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+}
+const refuse = (status, code, message) => { throw new BoardError(status, code, message); };
+const invalid = (message) => refuse(400, 'INVALID_REQUEST', message);
+
+// ---------------------------------------------------------------- routes
+
+const B = '/v1/boards/([^/]+)';
+const C = `${B}/cards/([^/]+)`;
+// `ingress: false` keeps a route off the public agent ingress entirely.
+const ROUTES = [
+  ['GET', '/v1/boards', { name: 'board.list' }],
+  ['POST', '/v1/boards', { name: 'board.create', ingress: false }],
+  ['GET', B, { name: 'board.read' }],
+  ['POST', `${B}/members`, { name: 'board.member_put', ingress: false }],
+  ['POST', `${B}/members/([^/]+)/remove`, { name: 'board.member_remove', ingress: false, second: 'memberId' }],
+  ['GET', `${B}/cards`, { name: 'board.cards_list' }],
+  ['POST', `${B}/cards`, { name: 'board.card_create' }],
+  ['GET', C, { name: 'board.card_read' }],
+  ['GET', `${C}/comments`, { name: 'board.comments_list' }],
+  ['GET', `${C}/history`, { name: 'board.history_list' }],
+  ['POST', `${C}/move`, { name: 'board.card_move' }],
+  ['POST', `${C}/update`, { name: 'board.card_update' }],
+  ['POST', `${C}/comments`, { name: 'board.card_comment' }],
+  ['POST', `${C}/links`, { name: 'board.card_link' }],
+  ['POST', `${C}/decision`, { name: 'board.decision_propose' }],
+  ['POST', `${C}/decision/pick`, { name: 'board.decision_pick', ingress: false }],
+].map(([method, pattern, spec]) => ({ method, pattern: new RegExp(`^${pattern}$`), ...spec }));
+
+export const isBoardPath = (pathname) => pathname === '/v1/boards' || pathname.startsWith('/v1/boards/');
+
+export function matchBoardRoute(method, pathname, { ingress = false } = {}) {
+  if (/%2f|%5c|%2e/i.test(pathname)) return null;
+  for (const route of ROUTES) {
+    if (route.method !== method || (ingress && route.ingress === false)) continue;
+    const found = pathname.match(route.pattern);
+    if (!found) continue;
+    let ids;
+    try { ids = found.slice(1).map(decodeURIComponent); } catch { return null; }
+    if (ids.some((id) => id.includes('\u0000'))) return null;
+    return { name: route.name, write: method === 'POST', boardId: ids[0], [route.second ?? 'cardId']: ids[1] };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- parsing
+
+function text(value, name, { max, min = 0 }) {
+  if (typeof value !== 'string' || value.includes('\u0000') || !value.isWellFormed()) invalid(`${name} must be a string of valid text`);
+  if (value.trim().length < min || value.length > max) invalid(`${name} must be ${min}-${max} characters`);
+  return value;
+}
+const nullable = (parse) => (value, name) => (value === null ? null : parse(value, name));
+const oneOf = (allowed) => (value, name) => (allowed.includes(value) ? value : invalid(`${name} must be one of ${allowed.join(', ')}`));
+const optionalText = (max) => nullable((value, name) => text(value, name, { min: 1, max }));
+
+function httpUrl(value, name) {
+  text(value, name, { min: 1, max: URL_MAX });
+  let url;
+  try { url = new URL(value); } catch { invalid(`${name} must be an http or https URL`); }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) invalid(`${name} must be an http or https URL without credentials`);
+  return url.href.length > URL_MAX ? invalid(`${name} is too long`) : url.href;
+}
+
+function timestamp(value, name) {
+  const at = typeof value === 'string' && /^[1-9]\d{3}-\d{2}-\d{2}T/.test(value) ? new Date(value) : null;
+  if (!at || Number.isNaN(at.getTime())) invalid(`${name} must be an ISO 8601 date and time`);
+  return at.toISOString();
+}
+
+function labels(value, name) {
+  if (!Array.isArray(value) || value.length > 20) invalid(`${name} must be an array of at most 20 labels`);
+  return [...new Set(value.map((label) => text(label, 'a label', { min: 1, max: 40 }).trim()))];
+}
+
+function object(value, name, allowed) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid(`${name} must be a JSON object`);
+  const unknown = Object.keys(value).find((key) => !allowed.includes(key));
+  if (unknown !== undefined) invalid(`${name} has an unknown field`);
+  return value;
+}
+
+function evidence(value) {
+  if (value === null) return { evidence_url: null, evidence_note: null };
+  const { url, note = null } = object(value, 'evidence', ['url', 'note']);
+  return { evidence_url: httpUrl(url, 'evidence.url'), evidence_note: optionalText(1000)(note, 'evidence.note') };
+}
+
+function proposal(value) {
+  const { question, options } = object(value, 'decision', ['question', 'options']);
+  if (!Array.isArray(options) || options.length < 2 || options.length > 10) invalid('decision.options must hold 2-10 options');
+  const parsed = options.map((option) => {
+    const { id, label } = object(option, 'an option', ['id', 'label']);
+    if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(id)) invalid('an option id must be 1-40 letters, digits, _ or -');
+    return { id, label: text(label, 'an option label', { min: 1, max: 200 }) };
+  });
+  if (new Set(parsed.map((option) => option.id)).size !== parsed.length) invalid('option ids must be unique');
+  return { decision_question: text(question, 'decision.question', { min: 1, max: 1000 }), decision_options: parsed };
+}
+
+const FIELD_PARSERS = {
+  card_type: oneOf(CARD_TYPES),
+  title: (value, name) => text(value, name, { min: 1, max: 200 }).trim(),
+  body: (value, name) => text(value, name, { max: TEXT_MAX }),
+  owner_endpoint_id: optionalText(200),
+  labels,
+  due_at: nullable(timestamp),
+  source: optionalText(500),
+  last_checked_at: nullable(timestamp),
+  max_age_seconds: nullable((value, name) => (Number.isInteger(value) && value >= 60 && value <= 31_536_000 ? value : invalid(`${name} must be 60-31536000`))),
+  material_change: optionalText(500),
+};
+const EDITABLE = Object.keys(FIELD_PARSERS);
+
+function cardFields(body) {
+  const fields = {};
+  for (const name of EDITABLE) if (body[name] !== undefined) fields[name] = FIELD_PARSERS[name](body[name], name);
+  if (body.evidence !== undefined) Object.assign(fields, evidence(body.evidence));
+  return fields;
+}
+
+function intParam(query, name, { fallback, min, max }) {
+  const raw = query.get(name);
+  if (raw === null) return fallback;
+  const value = /^\d{1,15}$/.test(raw) ? Number(raw) : NaN;
+  return value >= min && value <= max ? value : invalid(`${name} must be an integer from ${min} to ${max}`);
+}
+const textParam = (query, name) => (query.has(name) ? text(query.get(name), name, { min: 1, max: 200 }) : null);
+const before = (query) => intParam(query, 'before', { fallback: null, min: 1, max: 999_999_999_999_999 });
+
+// ---------------------------------------------------------------- rules
+
+// What counts as proof that a card is done, per card type. null: accepted.
+const EVIDENCE_RULES = {
+  task: () => null,
+  code: (card) => (/\/(pull|merge_requests)\/\d+|\/commit\/[0-9a-f]{7,64}/.test(new URL(card.evidence_url).pathname)
+    ? null : 'A code card needs a pull request or commit link as evidence'),
+  decision: (card) => (card.decision_pick ? null : 'A decision card needs the owner\'s pick before it is done'),
+};
+function assertEvidence(card) {
+  if (card.state !== 'done') return;
+  // An open question on any type of card still waits for the owner.
+  const problem = !card.evidence_url ? 'Done needs an evidence link'
+    : (card.decision_question ? EVIDENCE_RULES.decision(card) : null) ?? EVIDENCE_RULES[card.card_type](card);
+  if (problem) refuse(409, 'EVIDENCE_REQUIRED', problem);
+}
+
+function assertVersion(card, version) {
+  if (!Number.isInteger(version)) invalid('version is required');
+  if (version !== card.version) refuse(409, 'VERSION_CONFLICT', `The card is at version ${card.version}. Read it again before you change it`);
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const diff = (from, fields) => Object.fromEntries(Object.entries(fields).filter(([name, to]) => !same(from[name], to)).map(([name, to]) => [name, { from: from[name], to }]));
+
+async function assertMember(client, boardId, endpointId, message) {
+  const member = await store.lookupMember(client, boardId, endpointId);
+  return member?.status === 'active' ? member : refuse(400, 'INVALID_REQUEST', message);
+}
+
+function cardView(card, now) {
+  const { agent_wakes: _wakes, ...view } = card;
+  if (card.max_age_seconds !== null) {
+    view.check_overdue = card.last_checked_at === null || Date.parse(card.last_checked_at) + card.max_age_seconds * 1000 < new Date(now).getTime();
+  }
+  return view;
+}
+
+// Decides each wake under the board lock, so two agents cannot both take the
+// last one. Every target gets a row, refused ones included. Any human write to
+// the card gives agents a fresh budget.
+async function requestWakes({ client, actor, board, mayWake, now }, card, targets, trigger) {
+  let used = card.agent_wakes;
+  if (actor.kind === 'human' && used > 0) { used = 0; await store.setAgentWakes(client, card.card_id, 0); }
+  const wakes = [];
+  for (const target of targets) {
+    if (target.kind !== 'agent' || target.endpoint_id === actor.endpointId) continue;
+    let reason = null;
+    if (actor.kind === 'agent' && !mayWake) reason = 'not_allowlisted';
+    else if (actor.kind === 'agent' && used >= AGENT_WAKE_LIMIT) reason = 'agent_wake_limit';
+    else if (!board.room_id) reason = 'board_has_no_room';
+    const wake = { wake_id: `bwake_${crypto.randomBytes(16).toString('hex')}`, target_endpoint_id: target.endpoint_id, trigger, status: reason ? 'refused' : 'pending', reason };
+    if (!reason && actor.kind === 'agent') { used += 1; await store.setAgentWakes(client, card.card_id, used); }
+    await store.insertWake(client, { wakeId: wake.wake_id, boardId: board.board_id, cardId: card.card_id, actor, targetEndpointId: target.endpoint_id, trigger, status: wake.status, reason, now });
+    wakes.push(wake);
+  }
+  return wakes;
+}
+
+// The one write path for a card's own fields: evidence rule, history, wakes.
+async function writeCard(ctx, card, fields, action) {
+  const { client, actor, board, now } = ctx;
+  const changes = diff(card, fields);
+  ctx.facts.fields = Object.keys(changes);
+  if (!ctx.facts.fields.length) return { status: 200, body: { card: cardView(card, now), changed: false, wakes: [] } };
+  let assignee = null;
+  if (changes.owner_endpoint_id && fields.owner_endpoint_id !== null) assignee = await assertMember(client, board.board_id, fields.owner_endpoint_id, 'owner_endpoint_id must be a member of this board');
+  assertEvidence({ ...card, ...fields });
+  const updated = await store.updateCard(client, { cardId: card.card_id, fields, endpointId: actor.endpointId, changeSeq: await store.nextChange(client, board.board_id), now });
+  ctx.facts.version = updated.version;
+  await store.insertHistory(client, { cardId: card.card_id, action, version: updated.version, changes, actor, now });
+  const wakes = await requestWakes(ctx, updated, assignee ? [assignee] : [], 'assignment');
+  return { status: 200, body: { card: cardView(updated, now), changed: true, wakes } };
+}
+
+// ---------------------------------------------------------------- handlers
+
+const requireOwner = ({ actor, board }) => {
+  if (actor.kind !== 'human') refuse(403, 'HUMAN_CONTEXT_REQUIRED', 'An authenticated human context is required');
+  if (actor.humanId !== board.owner_human_id) refuse(403, 'ROUTE_NOT_AUTHORIZED', 'Only the board owner can do this');
+};
+
+const HANDLERS = {
+  async 'board.list'({ client, actor }) {
+    return { status: 200, body: { items: await store.listBoards(client, actor) } };
+  },
+
+  async 'board.create'({ client, actor, body, now, repository, registry, humanSigner }) {
+    if (actor.kind !== 'human') refuse(403, 'HUMAN_CONTEXT_REQUIRED', 'Agents cannot create boards');
+    // The operator, found the way room creation finds them (room-routes.mjs).
+    if (!humanSigner) refuse(503, 'NO_OPERATOR_IDENTITY', 'Board creation is not configured (--room-human-identity)');
+    const operator = await lookupTrustedEntry(repository, registry, humanSigner.endpointId, client);
+    if (!operator?.owner_id || operator.status !== 'active' || operator.owner_id !== actor.humanId) refuse(403, 'ROUTE_NOT_AUTHORIZED', 'Only the operator can create boards');
+    const { name, room_id: roomId = null } = object(body, 'body', ['name', 'room_id']);
+    const boardName = text(name, 'name', { min: 1, max: 80 }).trim();
+    if (roomId !== null && (typeof roomId !== 'string' || !(await repository.lookupRoomMember(roomId, actor.endpointId, client)))) refuse(404, 'ROOM_NOT_FOUND', 'Room not found');
+    const board = await store.createBoard(client, { boardId: `board_${crypto.randomBytes(16).toString('hex')}`, name: boardName, ownerHumanId: actor.humanId, roomId, now });
+    if (!board) refuse(409, 'BOARD_NAME_TAKEN', 'You already have a board with that name');
+    await store.putMember(client, { boardId: board.board_id, endpointId: actor.endpointId, mayWake: false, humanId: actor.humanId, now });
+    return { status: 201, body: { board }, boardId: board.board_id };
+  },
+
+  async 'board.read'({ client, board }) {
+    return { status: 200, body: { board, members: await store.listMembers(client, board.board_id) } };
+  },
+
+  async 'board.member_put'(ctx) {
+    requireOwner(ctx);
+    const { client, board, body, actor, now, repository, registry } = ctx;
+    const { endpoint_id: endpointId, may_wake: mayWake = false } = object(body, 'body', ['endpoint_id', 'may_wake']);
+    text(endpointId, 'endpoint_id', { min: 1, max: 200 });
+    if (typeof mayWake !== 'boolean') invalid('may_wake must be true or false');
+    const entry = await lookupTrustedEntry(repository, registry, endpointId, client);
+    if (entry?.status !== 'active' || !['human', 'agent'].includes(entry.kind)) invalid('endpoint_id must be an active human or agent endpoint');
+    ctx.facts.fields = ['endpoint_id', 'may_wake'];
+    await store.putMember(client, { boardId: board.board_id, endpointId, mayWake, humanId: actor.humanId, now });
+    return { status: 200, body: { members: await store.listMembers(client, board.board_id) } };
+  },
+
+  async 'board.member_remove'(ctx) {
+    requireOwner(ctx);
+    const { client, board, route, now, repository, registry } = ctx;
+    // The owner's own endpoints stay, or nobody could answer a decision.
+    const entry = await lookupTrustedEntry(repository, registry, route.memberId, client);
+    if (entry?.kind === 'human' && entry.owner_id === board.owner_human_id) refuse(403, 'ROUTE_NOT_AUTHORIZED', 'The board owner cannot be removed');
+    if (!(await store.removeMember(client, { boardId: board.board_id, endpointId: route.memberId, now }))) refuse(404, 'BOARD_MEMBER_NOT_FOUND', 'Member not found');
+    return { status: 200, body: { members: await store.listMembers(client, board.board_id) } };
+  },
+
+  // Ordered by change_seq. Pass next_changed_since back as changed_since to
+  // read the next page now, or what changed later.
+  async 'board.cards_list'({ client, board, query, now }) {
+    const state = query.get('state');
+    if (state !== null) oneOf(CARD_STATES)(state, 'state');
+    const changedSince = intParam(query, 'changed_since', { fallback: 0, min: 0, max: 999_999_999_999_999 });
+    const limit = intParam(query, 'limit', { fallback: PAGE, min: 1, max: LIST_LIMIT_MAX });
+    const rows = await store.listCards(client, { boardId: board.board_id, state, owner: textParam(query, 'owner'), label: textParam(query, 'label'), changedSince, limit: limit + 1 });
+    const items = rows.slice(0, limit).map((card) => { const { body: _body, ...view } = cardView(card, now); return view; });
+    return { status: 200, body: { items, has_more: rows.length > limit, next_changed_since: items.at(-1)?.change_seq ?? changedSince, untrusted_fields: UNTRUSTED_FIELDS } };
+  },
+
+  async 'board.card_create'(ctx) {
+    const { client, actor, board, body, now } = ctx;
+    object(body, 'body', [...EDITABLE, 'idempotency_key', 'state', 'evidence', 'decision']);
+    const key = text(body.idempotency_key, 'idempotency_key', { min: 1, max: 128 });
+    // The board lock is held, so a racing create with the same key waits here
+    // and then finds the winner. A replay wakes nobody.
+    const prior = await store.lookupCardByKey(client, board.board_id, actor.endpointId, key);
+    if (prior) return { status: 200, body: { card: cardView(prior, now), duplicate: true, wakes: [] }, cardId: prior.card_id };
+    if (body.title === undefined) invalid('title is required');
+    const fields = {
+      card_type: 'task', body: '', labels: [], state: oneOf(CARD_STATES)(body.state ?? 'inbox', 'state'),
+      ...cardFields(body), ...(body.decision === undefined ? {} : proposal(body.decision)),
+    };
+    const assignee = fields.owner_endpoint_id ? await assertMember(client, board.board_id, fields.owner_endpoint_id, 'owner_endpoint_id must be a member of this board') : null;
+    assertEvidence({ evidence_url: null, decision_pick: null, ...fields });
+    const cardId = `card_${crypto.randomBytes(16).toString('hex')}`;
+    const card = await store.insertCard(client, { boardId: board.board_id, cardId, fields, key, endpointId: actor.endpointId, changeSeq: await store.nextChange(client, board.board_id), now });
+    ctx.facts.fields = Object.keys(fields);
+    ctx.facts.version = card.version;
+    await store.insertHistory(client, { cardId, action: 'create', version: card.version, changes: Object.fromEntries(Object.entries(fields).map(([name, to]) => [name, { from: null, to }])), actor, now });
+    return { status: 201, body: { card: cardView(card, now), duplicate: false, wakes: await requestWakes(ctx, card, assignee ? [assignee] : [], 'assignment') }, cardId };
+  },
+
+  async 'board.card_read'({ client, card, now }) {
+    const comments = await store.listComments(client, card.card_id, { limit: PAGE + 1 });
+    return { status: 200, body: {
+      card: cardView(card, now), links: await store.listLinks(client, card.card_id),
+      comments: comments.slice(0, PAGE), comments_truncated: comments.length > PAGE, untrusted_fields: UNTRUSTED_FIELDS,
+    } };
+  },
+  async 'board.comments_list'({ client, card, query }) {
+    const rows = await store.listComments(client, card.card_id, { before: before(query), limit: PAGE + 1 });
+    return { status: 200, body: { items: rows.slice(0, PAGE), has_more: rows.length > PAGE, untrusted_fields: UNTRUSTED_FIELDS } };
+  },
+  async 'board.history_list'({ client, card, query }) {
+    const rows = await store.listHistory(client, card.card_id, { before: before(query), limit: PAGE + 1 });
+    return { status: 200, body: { items: rows.slice(0, PAGE), has_more: rows.length > PAGE, untrusted_fields: UNTRUSTED_FIELDS } };
+  },
+
+  async 'board.card_move'(ctx) {
+    const { card, body } = ctx;
+    object(body, 'body', ['state', 'version', 'evidence']);
+    const state = oneOf(CARD_STATES)(body.state, 'state');
+    assertVersion(card, body.version);
+    return writeCard(ctx, card, { state, ...(body.evidence === undefined ? {} : evidence(body.evidence)) }, 'move');
+  },
+
+  async 'board.card_update'(ctx) {
+    const { card, body } = ctx;
+    object(body, 'body', [...EDITABLE, 'version', 'evidence']);
+    assertVersion(card, body.version);
+    const fields = cardFields(body);
+    // The type decides what proof Done needs, so an agent cannot relabel a card to get past it.
+    if (ctx.actor.kind !== 'human' && fields.card_type !== undefined && fields.card_type !== card.card_type) refuse(403, 'HUMAN_CONTEXT_REQUIRED', 'Only a human can change a card\'s type');
+    return writeCard(ctx, card, fields, 'update');
+  },
+
+  async 'board.decision_propose'(ctx) {
+    const { card, body } = ctx;
+    object(body, 'body', ['question', 'options', 'version']);
+    const fields = proposal({ question: body.question, options: body.options });
+    assertVersion(card, body.version);
+    // Rewording a question after the answer would change what the owner agreed to.
+    if (card.decision_pick !== null) refuse(409, 'DECISION_LOCKED', 'This decision was already made');
+    return writeCard(ctx, card, fields, 'decision_propose');
+  },
+
+  async 'board.decision_pick'(ctx) {
+    requireOwner(ctx);
+    const { card, body, actor, now } = ctx;
+    // The owner's endpoint token sits in a file on the relay host, where a local
+    // agent could read it. Only a browser sign-in proves the person.
+    if (!actor.sessionId) refuse(403, 'HUMAN_CONTEXT_REQUIRED', 'Sign in through the browser to decide');
+    object(body, 'body', ['option_id', 'version']);
+    assertVersion(card, body.version);
+    if (!card.decision_options?.some((option) => option.id === body.option_id)) invalid('option_id must be one of the card\'s options');
+    if (card.decision_pick === body.option_id) return writeCard(ctx, card, {}, 'decision_pick');
+    return writeCard(ctx, card, { decision_pick: body.option_id, decided_by_human_id: actor.humanId, decided_at: new Date(now).toISOString() }, 'decision_pick');
+  },
+
+  async 'board.card_comment'(ctx) {
+    const { client, actor, board, card, body, now } = ctx;
+    const { body: comment, mentions = [] } = object(body, 'body', ['body', 'mentions']);
+    text(comment, 'body', { min: 1, max: TEXT_MAX });
+    if (!Array.isArray(mentions) || mentions.length > MENTIONS_MAX || mentions.some((id) => typeof id !== 'string')) invalid(`mentions must be an array of at most ${MENTIONS_MAX} endpoint ids`);
+    const targets = [];
+    for (const id of new Set(mentions)) targets.push(await assertMember(client, board.board_id, id, 'mentions must name members of this board'));
+    const row = await store.insertComment(client, { cardId: card.card_id, body: comment, mentions: targets.map((target) => target.endpoint_id), endpointId: actor.endpointId, now });
+    const touched = await store.touchCard(client, { cardId: card.card_id, changeSeq: await store.nextChange(client, board.board_id) });
+    await store.insertHistory(client, { cardId: card.card_id, action: 'comment', version: card.version, changes: { comment_id: { from: null, to: row.comment_id } }, actor, now });
+    return { status: 201, body: { comment: row, wakes: await requestWakes(ctx, touched, targets, 'mention') } };
+  },
+
+  async 'board.card_link'(ctx) {
+    const { client, actor, board, card, body, now } = ctx;
+    const { url, label = null } = object(body, 'body', ['url', 'label']);
+    const href = httpUrl(url, 'url');
+    const link = await store.insertLink(client, { cardId: card.card_id, url: href, label: optionalText(200)(label, 'label'), endpointId: actor.endpointId, now });
+    if (!link) return { status: 200, body: { link: (await store.listLinks(client, card.card_id)).find((item) => item.url === href), duplicate: true } };
+    const touched = await store.touchCard(client, { cardId: card.card_id, changeSeq: await store.nextChange(client, board.board_id) });
+    await store.insertHistory(client, { cardId: card.card_id, action: 'link', version: card.version, changes: { link_id: { from: null, to: link.link_id } }, actor, now });
+    await requestWakes(ctx, touched, [], 'mention');
+    return { status: 201, body: { link, duplicate: false } };
+  },
+};
+
+// ---------------------------------------------------------------- entry
+
+// Who is calling, from the endpoints row. A human_id beside an agent endpoint
+// is ignored, so an agent the owner runs is still an agent.
+async function resolveActor(principal, { repository, registry }) {
+  const entry = await lookupTrustedEntry(repository, registry, principal.endpoint_id);
+  if (entry?.status !== 'active') return null;
+  if (entry.kind === 'agent') return { endpointId: principal.endpoint_id, humanId: null, kind: 'agent', sessionId: null };
+  if (entry.kind === 'human' && principal.human_id && principal.human_id === entry.owner_id) {
+    return { endpointId: principal.endpoint_id, humanId: principal.human_id, kind: 'human', sessionId: principal.session_id ?? null };
+  }
+  return null;
+}
+
+async function execute({ route, actor, query, body, now, facts, services }) {
+  return services.repository.withTransaction(async (client) => {
+    const ctx = { client, route, actor, query, body, now, facts, ...services };
+    if (route.boardId) {
+      const access = await store.memberBoard(client, { boardId: route.boardId, ...actor, lock: route.write });
+      if (!access) refuse(404, 'BOARD_NOT_FOUND', 'Board not found');
+      Object.assign(ctx, access);
+      facts.boardId = access.board.board_id;
+      facts.roomId = access.board.room_id;
+    }
+    if (route.cardId) {
+      ctx.card = await store.lookupCard(client, ctx.board.board_id, route.cardId);
+      if (!ctx.card) refuse(404, 'CARD_NOT_FOUND', 'Card not found');
+    }
+    const result = await HANDLERS[route.name](ctx);
+    if (result.boardId) facts.boardId = result.boardId;
+    await audit(services.repository, { route, actor, facts, now, cardId: result.cardId ?? route.cardId, outcome: 'accepted', status: result.status, wakes: result.body.wakes, client });
+    return result;
+  });
+}
+
+function audit(repository, { route, actor, facts, now, cardId, outcome, reason = null, status, wakes, client }) {
+  const objectId = (cardId ?? facts.boardId ?? route.boardId ?? 'boards').slice(0, AUDIT_ID_MAX);
+  return repository.recordAuditEvent({
+    eventType: route.name, subjectId: actor.endpointId, endpointId: actor.endpointId, actorHumanId: actor.humanId,
+    objectType: cardId ? 'board_card' : 'board', objectId, outcome, reason,
+    payload: {
+      request_id: facts.requestId, via: facts.via, status, board_id: facts.boardId,
+      ...(facts.fields ? { fields: facts.fields } : {}), ...(facts.version ? { version: facts.version } : {}),
+      ...(wakes?.length ? { wakes: wakes.map(({ wake_id, status: wakeStatus, reason: wakeReason }) => ({ wake_id, status: wakeStatus, reason: wakeReason })) } : {}),
+    },
+    now, ...(client ? { client } : {}),
+  });
+}
+
+// Wakes go out only after the card write has committed. A failed wake is
+// recorded and reported, and never undoes the write.
+async function deliverWakes({ result, actor, principal, facts, route, now, services }) {
+  const { repository, dispatchWake, logger } = services;
+  for (const wake of result.body.wakes ?? []) {
+    if (wake.status !== 'pending') continue;
+    let outcome;
+    try {
+      outcome = dispatchWake
+        ? await dispatchWake({ wake, actor, principal, boardId: facts.boardId, cardId: result.cardId ?? route.cardId, roomId: facts.roomId, now, requestId: facts.requestId })
+        : { status: 'refused', reason: 'wake_delivery_unavailable' };
+    } catch (error) {
+      logger?.error?.({ event: 'board_wake_failed', wake_id: wake.wake_id, code: error?.code ?? null });
+      outcome = { status: 'failed', reason: 'dispatch_error' };
+    }
+    Object.assign(wake, { status: outcome.status, reason: outcome.reason ?? null });
+    await store.finishWake(repository.pool, { wakeId: wake.wake_id, status: outcome.status, reason: outcome.reason, messageId: outcome.messageId, now })
+      .catch((error) => logger?.error?.({ event: 'board_wake_record_failed', wake_id: wake.wake_id, code: error?.code ?? null }));
+  }
+}
+
+export async function handleBoardRoute({ request, response, parsedUrl, principal, repository, registry = null, requestId, now, readBody, humanSigner = null, dispatchWake = null, logger = null, via = 'relay' }) {
+  if (!isBoardPath(parsedUrl.pathname)) return false;
+  const send = (status, body, headers = {}) => {
+    // no-store: answers carry card text and may pass through a tunnel provider.
+    response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-sigil-request-id': requestId, ...headers });
+    response.end(JSON.stringify({ request_id: requestId, ...body }));
+    return true;
+  };
+  const fail = (status, code, message, headers) => send(status, { code, message, details: {} }, headers);
+
+  const route = matchBoardRoute(request.method, parsedUrl.pathname, { ingress: via === 'ingress' });
+  if (!route) return fail(404, 'NOT_FOUND', 'Not found');
+  if (!principal?.endpoint_id) return fail(401, 'UNAUTHENTICATED', 'Authentication required');
+  if (!repository?.pool || typeof repository.withTransaction !== 'function') return fail(503, 'DATABASE_UNAVAILABLE', 'Boards need Postgres');
+
+  const services = { repository, registry, humanSigner, dispatchWake, logger };
+  const facts = { requestId: String(requestId).slice(0, AUDIT_ID_MAX), via, boardId: null };
+  let actor;
+  try {
+    actor = await resolveActor(principal, services);
+    if (!actor) return fail(403, 'ROUTE_NOT_AUTHORIZED', 'This endpoint cannot use boards');
+    const minute = new Date(Math.floor(new Date(now).getTime() / 60_000) * 60_000).toISOString();
+    if (!(await repository.reserveRateLimit('board_api', actor.endpointId, minute, BOARD_CALLS_PER_MINUTE[actor.kind])).allowed) {
+      return fail(429, 'RATE_LIMITED', 'Too many requests', { 'retry-after': '60' });
+    }
+    let body = null;
+    if (route.write) {
+      let raw;
+      try { raw = await readBody(request, BODY_BYTES_MAX); } catch (error) {
+        if (error.code === 'REQUEST_TOO_LARGE') refuse(413, 'REQUEST_TOO_LARGE', 'Request body too large');
+        throw error;
+      }
+      try { body = JSON.parse(raw || '{}'); } catch { invalid('Body must be JSON'); }
+    }
+    const result = await execute({ route, actor, query: parsedUrl.searchParams, body, now, facts, services });
+    await deliverWakes({ result, actor, principal, facts, route, now, services });
+    return send(result.status, { code: 'OK', ...result.body });
+  } catch (error) {
+    const known = error instanceof BoardError;
+    if (!known) logger?.error?.({ event: 'board_route_failed', request_id: facts.requestId, code: error?.code ?? null });
+    const [status, code] = known ? [error.status, error.code] : [503, 'DATABASE_UNAVAILABLE'];
+    if (actor) {
+      try { await audit(repository, { route, actor, facts, now, cardId: route.cardId, outcome: 'refused', reason: code, status }); } catch (auditError) {
+        logger?.error?.({ event: 'board_audit_failed', request_id: facts.requestId, code: auditError?.code ?? null });
+      }
+    }
+    if (response.headersSent) { response.end(); return true; }
+    return fail(status, code, known ? error.message : 'Boards temporarily unavailable');
+  }
+}
+
+// The reply ingress side. The credential is a room bot's own reply token, which
+// names one agent endpoint; from there the same rules as everywhere else apply.
+export function createBoardIngressGate({ repository, logger = null, dispatchWake = null }) {
+  return async function boardGate({ request, response, requestId, parsedUrl, now, readBody, matched }) {
+    // The shared fallback token names no bot, so it opens nothing here.
+    const bot = matched?.botId ? await repository.lookupFloorWardenBot(matched.botId) : null;
+    const principal = bot?.status === 'active' ? { endpoint_id: bot.endpoint_id } : null;
+    return handleBoardRoute({ request, response, parsedUrl, principal, repository, requestId, now, readBody, dispatchWake, logger, via: 'ingress' });
+  };
+}
