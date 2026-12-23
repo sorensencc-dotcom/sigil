@@ -1,0 +1,74 @@
+sigil/migrations/051_boards.sql
+  s_1eefae52e7431f::t_5628d56927013e 1-144
+sigil/relay/v1/board-store.mjs
+  s_1eefae52e7431f::t_e20b1c0b13f4af 1-170
+docs/boards.md
+  s_1eefae52e7431f::t_8df5ad82d00cb7 72
+  s_1eefae52e7431f::t_82529f39a93713 1-71,73-85
+sigil/relay/v1/boards.test.mjs
+  s_1eefae52e7431f::t_ac3b19cf4310a5 1-8,10-88,106
+  s_1eefae52e7431f::t_41a3f23d048ab7 9,89-105
+sigil/relay/v1/boards.mjs
+  s_1eefae52e7431f::t_be31251aabfe0f 1-70,75-81,83-98,100-284,287-297,299-427,429-463,465-536
+  s_1eefae52e7431f::t_2ad974bed9963d 99,286
+  s_1eefae52e7431f::t_8a8fa67582faa1 71-74,82,285,298,428,464
+docs/reply-ingress-runbook.md
+  s_1eefae52e7431f::t_82529f39a93713 42
+sigil/migrations/051_boards.test.mjs
+  s_1eefae52e7431f::t_ac3b19cf4310a5 1-19
+sigil/relay/v1/boards.pg.test.mjs
+  s_1eefae52e7431f::t_41a3f23d048ab7 309
+  s_1eefae52e7431f::t_ac3b19cf4310a5 1-308,310-322
+CHANGELOG.md
+  s_1eefae52e7431f::t_82529f39a93713 10
+docs/threat-model.md
+  s_1eefae52e7431f::t_8df5ad82d00cb7 21,80-82
+sigil/cli/sigil.mjs
+  s_06919af5144883::t_412fbc520ebbae 50-51,585
+sigil/relay/v1/board-wakes.mjs
+  s_3fee6bbc4a4f02::t_dcdad2f1da71f6 1-35
+sigil/relay/v1/browser-cors.mjs
+  s_06919af5144883::t_271c726e011563 9
+sigil/relay/v1/http-server.mjs
+  s_06919af5144883::t_4c3be369a0aa06 14-15,982
+sigil/relay/v1/oauth/public-listener.mjs
+  s_06919af5144883::t_6c4f699f6005a6 4,37,45,72
+sigil/relay/v1/oauth/wiring.mjs
+  s_06919af5144883::t_111e402527c150 9-10,115
+sigil/relay/v1/reply-ingress.mjs
+  s_06919af5144883::t_d1127b4da58d8f 3,11-12,14-17,34,37-38,40-43,54,58,126-127,139
+sigil/relay/v1/room-routes.mjs
+  s_06919af5144883::t_01ab7a59d22183 110-111,113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b5f3e067853a9ca6614676aecae71ae7b35ac7d6",
+  "prompts": {},
+  "sessions": {
+    "s_06919af5144883": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6e86f51e-5f2f-4ae0-b979-d8e0c32a5497",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_1eefae52e7431f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1abee09b-c900-44d6-8d46-358129485be7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_3fee6bbc4a4f02": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f097c933-7e85-4344-ae2b-71afa0dd3d02",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
