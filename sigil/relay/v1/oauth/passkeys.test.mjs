@@ -35,6 +35,7 @@ test('registration refuses a wrong challenge, origin, rpId, ceremony type, or mi
   const noUv = createSoftAuthenticator({ rpId: RP_ID, origin: ORIGIN, userVerified: false });
   assert.throws(() => verifyRegistration({ credential: noUv.create({ challenge: 'reg-ch' }), challenge: 'reg-ch', ...ctx }), /user not verified/);
   const credential = create();
+  assert.throws(() => verifyRegistration({ credential: { ...credential, type: 'password' }, challenge: 'reg-ch', ...ctx }), /wrong credential type/);
   assert.throws(() => verifyRegistration({ credential: { ...credential, id: 'AAAA' }, challenge: 'reg-ch', ...ctx }), /credential id mismatch/);
   assert.throws(() => verifyRegistration({ credential: { ...credential, response: { ...credential.response, attestationObject: 'not*base64' } }, challenge: 'reg-ch', ...ctx }), /base64url/);
 });
