@@ -1,0 +1,28 @@
+packages/sigil-rooms-web/src/rooms/Attachments.spec.tsx
+  s_5e4169e7f77bd4::t_c503f78665f128 8-12,107-144
+  s_5e4169e7f77bd4::t_343575174ff778 145
+packages/sigil-rooms-web/src/styles.css
+  s_5e4169e7f77bd4::t_c503f78665f128 615
+packages/sigil-rooms-web/src/pages/MentionsView.tsx
+  s_5e4169e7f77bd4::t_c503f78665f128 47
+sigil/bridges/v1/floor-warden-bridge.test.mjs
+  s_5e4169e7f77bd4::t_c503f78665f128 827-835
+packages/sigil-rooms-web/src/api/types.ts
+  s_5e4169e7f77bd4::t_c503f78665f128 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "266c0991c88f949887f433b6fbb76af2099132dd",
+  "prompts": {},
+  "sessions": {
+    "s_5e4169e7f77bd4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "706d24fb-9fc4-4724-bd56-3cbde3bfaac8",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
