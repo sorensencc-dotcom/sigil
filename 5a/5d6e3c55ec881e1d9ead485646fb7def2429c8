@@ -1,0 +1,20 @@
+sigil/cli/sigil.mjs
+  s_a894f0de5b78b0::t_098cd038c0a0da 123
+  s_a894f0de5b78b0::t_db56fe663aedbe 154,156,158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5a5d6e3c55ec881e1d9ead485646fb7def2429c8",
+  "prompts": {},
+  "sessions": {
+    "s_a894f0de5b78b0": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-11b4e012-86e6-41cc-a56a-1410b385d4f2",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
