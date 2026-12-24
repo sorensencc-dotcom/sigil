@@ -70,7 +70,7 @@ async function world(t, { perBotLimiter = async () => ({ allowed: true }) } = {}
     const res = await fetch(ingressUrl + path, { ...init, headers: token ? { authorization: `Bearer ${token}` } : {} });
     return { status: res.status, headers: res.headers, body: await res.json() };
   };
-  return { repository, registry, audits, logs, tokens, say, invoke, get };
+  return { repository, registry, audits, logs, tokens, relayUrl, say, invoke, get };
 }
 
 async function addToken(repository, botId, extra = {}) {
@@ -116,6 +116,25 @@ test('thread: whole trigger, root, only this thread, clipped text, sender kinds'
   assert.equal(res.body.messages_truncated, false);
   assert.ok(res.body.untrusted_fields.includes('messages[].text'));
   assert.equal(JSON.stringify(res.body).includes('usr_op'), false, 'no human id');
+});
+
+test('thread: attachment references, never bytes', async (t) => {
+  const w = await world(t);
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('FILEBYTES')]);
+  const upload = async () => {
+    const res = await fetch(`${w.relayUrl}/v1/rooms/room_1/attachments`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: png });
+    assert.equal(res.status, 201);
+    const { attachment_id, media_type, bytes, sha256 } = await res.json();
+    return { attachment_id, media_type, bytes, sha256 };
+  };
+  const first = await upload();
+  const second = await upload();
+  const root = await w.say('', { attachments: [first] });
+  const row = await w.invoke(BOT, { thread_root_id: root, attachments: [second] });
+  const { body } = await w.get(threadPath(row));
+  assert.deepEqual(body.thread_root.attachments, [first]);
+  assert.deepEqual(body.trigger.attachments, [second]);
+  assert.equal(JSON.stringify(body).includes('FILEBYTES'), false);
 });
 
 test('thread is bounded to the newest 20 messages, oldest first', async (t) => {

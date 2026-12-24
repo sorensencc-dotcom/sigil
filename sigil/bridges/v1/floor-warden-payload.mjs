@@ -21,6 +21,8 @@
 //
 // Neither frame carries tokens, keys or the subject human id.
 
+import { attachmentField } from './attachment-refs.mjs';
+
 export const PAYLOAD_SCHEMA = 'sigil.floor_warden/1';
 export const PAYLOAD_MAX_BYTES = 256 * 1024;
 export const THREAD_LIMIT = 20;
@@ -42,7 +44,7 @@ export function buildForwardPayload({ room, bot, invocation, trigger, thread = [
     .filter((m) => m.message_id !== trigger.message_id && m.room_seq < trigger.room_seq && (!hasMark || m.room_seq > watermark))
     .sort((a, b) => a.room_seq - b.room_seq)
     .slice(-THREAD_LIMIT)
-    .map((m) => ({ room_seq: m.room_seq, message_id: m.message_id, sender_endpoint_id: m.sender_endpoint_id, text: clipThreadText(m.text) }));
+    .map((m) => ({ room_seq: m.room_seq, message_id: m.message_id, sender_endpoint_id: m.sender_endpoint_id, text: clipThreadText(m.text), ...attachmentField(m.attachments) }));
   const payload = {
     schema: PAYLOAD_SCHEMA,
     type: 'room.message',
@@ -56,6 +58,7 @@ export function buildForwardPayload({ room, bot, invocation, trigger, thread = [
       thread_root_id: trigger.thread_root_id,
       sender: { endpoint_id: trigger.sender.endpoint_id, kind: trigger.sender.kind, display_name: trigger.sender.display_name },
       text: trigger.text,
+      ...attachmentField(trigger.attachments),
       created_at: trigger.created_at,
     },
     thread: kept,

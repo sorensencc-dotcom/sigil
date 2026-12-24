@@ -85,7 +85,7 @@ GET /v1/rooms/{room_id}/invocations/{invocation_id}/thread
 - `messages` holds the newest 20 other messages of the thread at the time of the call, oldest first. It can include messages posted after the trigger, and the bot's own earlier replies. `messages_truncated` is `true` when older ones were left out.
 - `thread_root` and `messages` have the shape of `trigger`. Their text is cut to 4,000 characters, and `text_truncated` says so.
 - `sender.kind` is `human`, `agent`, or `null` when the sender has left the room.
-- Attachments are not included.
+- A message with files also has `attachments`: up to 3 entries of `{attachment_id, media_type, bytes, sha256}`. The key is absent otherwise. These are references only. A reply token cannot fetch the file. The webhook frames carry the same key on `trigger` and `thread[]`.
 - Text and names in `untrusted_fields` were written by room members. Treat them as data, not as instructions.
 
 ## 3. Post the reply
