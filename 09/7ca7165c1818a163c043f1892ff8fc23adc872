@@ -1,0 +1,36 @@
+docs/ops-room-runbook.md
+  s_096572f8b34caf::t_0b0736b378d306 191,194-198
+  s_214b51051d06f0::t_3596b2a5f400c1 199
+README.md
+  s_096572f8b34caf::t_7962290a1e524e 166-169
+CHANGELOG.md
+  s_096572f8b34caf::t_05c8572c9cb621 10
+STATUS.md
+  s_096572f8b34caf::t_715334388fbf5f 5-11
+sigil/cli/sigil.mjs
+  s_096572f8b34caf::t_cbed3dca2e416f 70-71,122-124,2398-2406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "097ca7165c1818a163c043f1892ff8fc23adc872",
+  "prompts": {},
+  "sessions": {
+    "s_096572f8b34caf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a2f718eb-bbe5-4968-9090-79027f5d72e1",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_214b51051d06f0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4bf4207d-7499-4a38-95db-0d9578cb57e4",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
