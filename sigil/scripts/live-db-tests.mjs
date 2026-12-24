@@ -1,16 +1,13 @@
-// Sequential runner for Sigil's live-PostgreSQL test suites.
+// Parallel worker runner for Sigil's live-PostgreSQL test suites.
 //
-// node's default `node --test` runs test *files* concurrently. Every suite
-// that resets the schema (`DROP SCHEMA public CASCADE; CREATE SCHEMA public`)
-// races every other one for the same `pg_catalog` rows when run that way —
-// verified failure: `duplicate key value violates unique constraint
-// "pg_type_typname_nsp_index"`. This runner discovers those suites and runs
-// them one at a time in a child process with Node's in-process test concurrency
-// disabled, so no two schema resets ever overlap while each file's shared
-// before/after lifecycle remains intact. Individual suites are untouched and
-// still run standalone via `node --test <file>` exactly as before.
+// Each suite resets its `public` schema (`DROP SCHEMA public CASCADE; CREATE
+// SCHEMA public`), so suites cannot share a single database concurrently.
+// To parallelize safely, we provision one isolated disposable `*_test` database
+// per worker on the PostgreSQL instance and schedule suites across workers via
+// a work queue, while keeping `--test-concurrency=1` inside each worker.
 import { spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -69,7 +66,7 @@ export async function waitForPostgresReady(connectionString, {
   throw new Error(`PostgreSQL not ready after ${timeoutMs}ms: ${lastError?.message ?? 'unknown error'}`);
 }
 
-const SUMMARY_LINE = /^ℹ (tests|suites|pass|fail|cancelled|skipped|todo) (\d+)$/;
+const SUMMARY_LINE = /^(?:ℹ|#)\s+(tests|suites|pass|fail|cancelled|skipped|todo)\s+(\d+)$/;
 
 // node:test's default reporter always prints this block at the end of a run,
 // regardless of which reporter flags are set, so scraping it needs no extra
@@ -87,36 +84,160 @@ export function nodeTestArgs(file) {
   return ['--test', '--test-concurrency=1', file];
 }
 
-export function defaultRunSuite(file, env, { timeoutMs = Number(env.SIGIL_LIVE_SUITE_TIMEOUT_MS ?? DEFAULT_SUITE_TIMEOUT_MS) } = {}) {
+export function defaultRunSuite(file, env, { timeoutMs = Number(env.SIGIL_LIVE_SUITE_TIMEOUT_MS ?? DEFAULT_SUITE_TIMEOUT_MS), bufferOutput = false } = {}) {
   return new Promise((resolve, reject) => {
     let stdout = '';
+    let stderr = '';
     const child = spawn(process.execPath, nodeTestArgs(file), { env, cwd: sigilRoot });
     child.stdout.on('data', (chunk) => {
       stdout += chunk;
-      try { process.stdout.write(chunk); } catch (error) { if (error.code !== 'EPIPE') throw error; }
+      if (!bufferOutput) {
+        try { process.stdout.write(chunk); } catch (error) { if (error.code !== 'EPIPE') throw error; }
+      }
     });
-    child.stderr.on('data', (chunk) => { try { process.stderr.write(chunk); } catch (error) { if (error.code !== 'EPIPE') throw error; } });
+    child.stderr.on('data', (chunk) => {
+      if (bufferOutput) {
+        stderr += chunk;
+      } else {
+        try { process.stderr.write(chunk); } catch (error) { if (error.code !== 'EPIPE') throw error; }
+      }
+    });
     const timer = setTimeout(() => {
       child.kill();
+      if (bufferOutput) {
+        if (stdout) try { process.stdout.write(stdout); } catch (error) { if (error.code !== 'EPIPE') throw error; }
+        if (stderr) try { process.stderr.write(stderr); } catch (error) { if (error.code !== 'EPIPE') throw error; }
+      }
       resolve({ file, code: 124, summary: parseSummary(stdout), timeout: true });
     }, timeoutMs);
     timer.unref();
     child.on('error', reject);
-    child.on('close', (code) => { clearTimeout(timer); resolve({ file, code, summary: parseSummary(stdout) }); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (bufferOutput) {
+        const rel = path.relative(sigilRoot, file);
+        try {
+          process.stdout.write(`\n--- [${rel}] (exit=${code}) ---\n${stdout}`);
+          if (stderr) process.stderr.write(stderr);
+        } catch (error) { if (error.code !== 'EPIPE') throw error; }
+      }
+      resolve({ file, code, summary: parseSummary(stdout) });
+    });
   });
 }
 
-// The `for...of` + `await` here is load-bearing: it's what guarantees suite
-// N+1 cannot start until suite N's process has exited. Do not replace with
-// Promise.all/map -- that's exactly the parallelism this runner exists to
-// remove. All suites run (a failure doesn't short-circuit the rest) so the
-// final report always reflects the full gate, not a partial one.
+export function resolveConcurrency(filesCount, env = process.env) {
+  if (filesCount <= 1) return Math.max(1, filesCount);
+  const raw = env.SIGIL_LIVE_CONCURRENCY;
+  if (raw !== undefined && raw !== '') {
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed >= 1) return Math.min(parsed, filesCount);
+  }
+  const cpus = typeof os.availableParallelism === 'function' ? os.availableParallelism() : 4;
+  return Math.min(4, Math.max(1, cpus), filesCount);
+}
+
+export function workerDatabaseName(baseDbName, workerIndex) {
+  const prefix = baseDbName.replace(/_test$/, '');
+  const candidate = `${prefix}_w${workerIndex}_test`;
+  if (!/^[a-zA-Z0-9_]+$/.test(candidate)) {
+    throw new Error(`Unsafe worker database name: ${candidate}`);
+  }
+  return candidate;
+}
+
+export function workerConnectionString(baseConnectionString, workerIndex) {
+  const url = new URL(baseConnectionString);
+  const baseDbName = url.pathname.replace(/^\//, '');
+  url.pathname = `/${workerDatabaseName(baseDbName, workerIndex)}`;
+  return url.toString();
+}
+
+export async function defaultCreateWorkerDb(baseConnectionString, dbName) {
+  if (!/^[a-zA-Z0-9_]+$/.test(dbName)) throw new Error(`Invalid database name: ${dbName}`);
+  const pool = new pg.Pool({ connectionString: baseConnectionString, max: 1 });
+  try {
+    await pool.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`).catch(() =>
+      pool.query(`DROP DATABASE IF EXISTS "${dbName}"`)
+    );
+    await pool.query(`CREATE DATABASE "${dbName}"`);
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
+export async function defaultDropWorkerDb(baseConnectionString, dbName) {
+  if (!/^[a-zA-Z0-9_]+$/.test(dbName)) return;
+  const pool = new pg.Pool({ connectionString: baseConnectionString, max: 1 });
+  try {
+    await pool.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`).catch(() =>
+      pool.query(`DROP DATABASE IF EXISTS "${dbName}"`)
+    );
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
+// The `for...of` + `await` here is load-bearing when concurrency === 1: it's
+// what guarantees suite N+1 cannot start until suite N's process has exited.
+// All suites run (a failure doesn't short-circuit the rest) so the final report
+// always reflects the full gate, not a partial one.
 export async function runSuitesSequentially(files, { runSuite = defaultRunSuite, env = process.env } = {}) {
   const results = [];
   for (const file of files) {
     results.push(await runSuite(file, env));
   }
   return results;
+}
+
+export async function runSuitesInParallel(files, {
+  concurrency = resolveConcurrency(files.length),
+  baseConnectionString,
+  createWorkerDb = defaultCreateWorkerDb,
+  dropWorkerDb = defaultDropWorkerDb,
+  runSuite = defaultRunSuite,
+  env = process.env,
+} = {}) {
+  if (concurrency <= 1 || files.length <= 1 || !baseConnectionString) {
+    return runSuitesSequentially(files, { runSuite, env });
+  }
+
+  const createdDbs = [];
+  const workerUrls = [];
+  try {
+    for (let i = 0; i < concurrency; i++) {
+      const workerUrl = workerConnectionString(baseConnectionString, i);
+      assertDisposableTestDatabase(workerUrl);
+      const dbName = new URL(workerUrl).pathname.replace(/^\//, '');
+      await createWorkerDb(baseConnectionString, dbName);
+      createdDbs.push(dbName);
+      workerUrls.push(workerUrl);
+    }
+  } catch (err) {
+    for (const dbName of createdDbs) {
+      await dropWorkerDb(baseConnectionString, dbName).catch(() => {});
+    }
+    console.warn(`Could not provision ${concurrency} worker databases (${err.message}); falling back to sequential execution.`);
+    return runSuitesSequentially(files, { runSuite, env });
+  }
+
+  const results = new Array(files.length);
+  let nextIndex = 0;
+  try {
+    await Promise.all(workerUrls.map(async (workerUrl) => {
+      const workerEnv = { ...env, SIGIL_TEST_DATABASE_URL: workerUrl };
+      while (true) {
+        const idx = nextIndex++;
+        if (idx >= files.length) break;
+        results[idx] = await runSuite(files[idx], workerEnv, { bufferOutput: true });
+      }
+    }));
+    return results;
+  } finally {
+    for (const dbName of createdDbs) {
+      await dropWorkerDb(baseConnectionString, dbName).catch(() => {});
+    }
+  }
 }
 
 export function summarizeResults(results) {
@@ -150,10 +271,15 @@ export async function main() {
       process.exitCode = 1;
       return;
     }
-    console.log(`Live PostgreSQL test gate: running ${files.length} schema-resetting suite(s) sequentially.`);
+    const concurrency = resolveConcurrency(files.length, process.env);
+    console.log(`Live PostgreSQL test gate: running ${files.length} schema-resetting suite(s) across ${concurrency} worker(s).`);
     for (const file of files) console.log(`  - ${path.relative(sigilRoot, file)}`);
 
-    const results = await runSuitesSequentially(files, { env: process.env });
+    const results = await runSuitesInParallel(files, {
+      concurrency,
+      baseConnectionString: connectionString,
+      env: process.env,
+    });
     const { totals, failedFiles } = summarizeResults(results);
 
     console.log('--- Live PostgreSQL test gate summary ---');

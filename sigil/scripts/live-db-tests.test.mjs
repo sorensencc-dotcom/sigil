@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   runSuitesSequentially,
+  runSuitesInParallel,
+  workerConnectionString,
   summarizeResults,
   parseSummary,
   clearLiveTestEnv,
@@ -99,4 +101,56 @@ test('clearLiveTestEnv is a no-op when the variable is already absent', () => {
   const env = { OTHER: 'kept' };
   assert.doesNotThrow(() => clearLiveTestEnv(env));
   assert.deepEqual(env, { OTHER: 'kept' });
+});
+
+test('parseSummary also reads TAP # summary lines produced by Node 22', () => {
+  const output = [
+    '# tests 8',
+    '# suites 2',
+    '# pass 7',
+    '# fail 1',
+    '# cancelled 0',
+    '# skipped 0',
+    '# todo 0'
+  ].join('\n');
+
+  assert.deepEqual(parseSummary(output), {
+    tests: 8, suites: 2, pass: 7, fail: 1, cancelled: 0, skipped: 0, todo: 0
+  });
+});
+
+test('workerConnectionString derives isolated _test database names per worker', () => {
+  const base = 'postgres://localhost:5432/sigil_test';
+  assert.equal(workerConnectionString(base, 0), 'postgres://localhost:5432/sigil_w0_test');
+  assert.equal(workerConnectionString(base, 3), 'postgres://localhost:5432/sigil_w3_test');
+});
+
+test('runSuitesInParallel isolates each worker to its own database and cleans up', async () => {
+  const files = ['a.test.mjs', 'b.test.mjs', 'c.test.mjs', 'd.test.mjs'];
+  const created = [];
+  const dropped = [];
+  const seenUrls = new Set();
+  const activePerDb = new Map();
+
+  const results = await runSuitesInParallel(files, {
+    concurrency: 2,
+    baseConnectionString: 'postgres://localhost:5432/sigil_test',
+    createWorkerDb: async (_base, dbName) => { created.push(dbName); },
+    dropWorkerDb: async (_base, dbName) => { dropped.push(dbName); },
+    runSuite: async (file, env) => {
+      const url = env.SIGIL_TEST_DATABASE_URL;
+      seenUrls.add(url);
+      const count = (activePerDb.get(url) ?? 0) + 1;
+      activePerDb.set(url, count);
+      assert.equal(count, 1, `concurrent suites shared worker database ${url}`);
+      await new Promise((r) => setTimeout(r, 15));
+      activePerDb.set(url, activePerDb.get(url) - 1);
+      return { file, code: 0, summary: { tests: 1, suites: 0, pass: 1, fail: 0, cancelled: 0, skipped: 0, todo: 0 } };
+    },
+  });
+
+  assert.deepEqual(created, ['sigil_w0_test', 'sigil_w1_test']);
+  assert.deepEqual(dropped, ['sigil_w0_test', 'sigil_w1_test']);
+  assert.equal(seenUrls.size, 2);
+  assert.deepEqual(results.map((r) => r.file), files);
 });
