@@ -232,6 +232,8 @@ test('an agent cannot relabel a card, or leave a question open, to get past the 
   // Adding a question to a finished card is refused for the same reason.
   const finished = await card(path, { state: 'done', evidence: { url: PR } });
   assert.deepEqual(code(await call('a', 'POST', `${finished.path}/decision`, { ...decision, version: 1 })), [409, 'EVIDENCE_REQUIRED']);
+  // The owner's endpoint token is readable by a local agent, so it cannot relabel either.
+  assert.deepEqual(code(await call('opToken', 'POST', `${task.path}/update`, { card_type: 'code', version: 1 })), [403, 'HUMAN_CONTEXT_REQUIRED']);
   assert.equal((await call('op', 'POST', `${task.path}/update`, { card_type: 'code', version: 1 })).body.card.card_type, 'code');
 });
 
@@ -284,10 +286,13 @@ test('two agents waking each other stop at the limit until a human acts', { skip
   for (let turn = 0; turn < 2; turn += 1) assert.deepEqual([(await ping(turn)).reason, dispatched.length], ['agent_wake_limit', AGENT_WAKE_LIMIT]);
   // Assigning counts against the same limit.
   assert.equal((await call('a', 'POST', `${c.path}/update`, { owner_endpoint_id: 'ep_b', version: 1 })).body.wakes[0].reason, 'agent_wake_limit');
+  // A comment made with the owner's endpoint token does not reset the limit.
+  assert.equal((await call('opToken', 'POST', `${c.path}/comments`, { body: 'go on' })).status, 201);
+  assert.equal((await ping(0)).reason, 'agent_wake_limit');
   assert.equal((await call('op', 'POST', `${c.path}/comments`, { body: 'go on' })).status, 201);
   assert.equal((await ping(0)).status, 'sent');
   const { rows } = await pool.query(`SELECT status, count(*)::int AS n FROM board_wakes WHERE card_id = $1 GROUP BY status ORDER BY status`, [c.card.card_id]);
-  assert.deepEqual(rows, [{ status: 'refused', n: 3 }, { status: 'sent', n: AGENT_WAKE_LIMIT + 1 }]);
+  assert.deepEqual(rows, [{ status: 'refused', n: 4 }, { status: 'sent', n: AGENT_WAKE_LIMIT + 1 }]);
 });
 
 test('racing agent wakes cannot pass the limit together', { skip }, async () => {
