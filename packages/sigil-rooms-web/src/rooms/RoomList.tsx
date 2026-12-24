@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useId } from 'react';
 import type { HistoryItem, Room } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
+import { attachmentSummary } from './attachmentRefs';
 import { ErrorBanner } from '../errors/ErrorBanner';
 import { NewRoomForm } from './NewRoomForm';
 import { senderKind } from './SenderChip';
@@ -13,7 +14,7 @@ import { usePins } from './usePins';
 function latestText(items: HistoryItem[]): { sender: string; text: string; at: string } | null {
   for (let index = items.length - 1; index >= 0; index -= 1) {
     const item = items[index];
-    const text = item?.envelope.body.text?.trim();
+    const text = item?.envelope.body.text?.trim() || attachmentSummary(item?.envelope.body.attachments);
     if (item && text) {
       return { sender: item.display_name?.trim() || item.envelope.sender.endpoint_id, text, at: item.envelope.created_at };
     }

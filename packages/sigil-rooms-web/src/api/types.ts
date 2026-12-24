@@ -10,11 +10,13 @@ export interface Room {
 export type RoomEventKind = 'router_decision' | 'invocation_refused' | 'invocation_stopped' | 'router_failed' | 'agent_cap_reached' | 'room_halted' | 'invocation_failed' | 'member_joined'
   | 'approval_requested' | 'approval_granted' | 'approval_cancelled' | 'approval_expired';
 
+import type { AttachmentRef } from '../rooms/attachmentRefs';
+
 export interface RoomEnvelope {
   message_id: string;
   message_type: string;
   sender: { endpoint_id: string; owner_id: string };
-  body: { text?: string; kind?: RoomEventKind | (string & {}); reason?: string; endpoint_ids?: string[]; invocation_id?: string; thread_root_id?: string; held_message_id?: string; challenge_id?: string | null; hold_id?: string | null };
+  body: { text?: string; kind?: RoomEventKind | (string & {}); reason?: string; endpoint_ids?: string[]; invocation_id?: string; thread_root_id?: string; held_message_id?: string; challenge_id?: string | null; hold_id?: string | null; attachments?: AttachmentRef[] };
   created_at: string;
   signature?: EnvelopeSignature;
 }

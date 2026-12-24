@@ -601,3 +601,16 @@ li[data-kind='event'] .ghost { background: var(--color-paper-2); border-color: v
   .board-column { scroll-snap-align: start; }
   .card-panel { width: 100%; }
 }
+
+/* Room attachments (#276). The image frame has a fixed size, so a late load never moves the timeline. */
+.attachments { display: grid; gap: var(--space-xs); justify-items: start; margin: var(--space-2xs) 0 0; padding: 0; list-style: none; min-width: 0; }
+/* Beats the timeline's row layout, which also styles li. */
+.attachments > li.attachment { display: grid; gap: var(--space-2xs); box-sizing: border-box; width: min(20rem, 100%); margin: 0; padding: var(--space-xs); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-card); }
+.attachment-frame { display: grid; place-items: center; height: 12rem; overflow: hidden; color: var(--color-muted); font-size: var(--text-sm); }
+.attachment-frame img { display: block; max-width: 100%; max-height: 12rem; object-fit: contain; }
+.attachment-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-sm); font-size: var(--text-sm); }
+.attachment-row a { display: inline-flex; align-items: center; min-height: 32px; }
+.attachment-label { color: var(--color-ink-2); }
+.attachment[data-state='tampered'] { border-color: var(--color-bad); }
+.attachment[data-state='tampered'] .attachment-problem { color: var(--color-bad); font-weight: 500; }
+@media (max-width: 40rem) { .attachment-row a { min-height: 44px; } }

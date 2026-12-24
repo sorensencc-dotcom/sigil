@@ -41,7 +41,8 @@ export function createWebServer({ distDir, relayUrl, streamUrl, authMode = 'toke
   const csp = [
     "default-src 'self'",
     `connect-src ${connectSrc}`,
-    "img-src 'self' data:",
+    // blob: shows room attachments after their digest check (#276).
+    "img-src 'self' data: blob:",
     "style-src 'self' 'unsafe-inline'",
     "frame-ancestors 'none'",
   ].join('; ');

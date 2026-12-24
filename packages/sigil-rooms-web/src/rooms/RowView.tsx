@@ -8,6 +8,8 @@ import type { RowTrustException } from './rowTrust';
 import { RowTrustMark } from './RowTrustMark';
 import { SenderAvatar } from './SenderAvatar';
 import { describeEvent, type EventTone } from './eventText';
+import { Attachments } from './Attachments';
+import { attachmentSummary } from './attachmentRefs';
 
 function RowMenu({ roomId, messageId, text }: { roomId?: string; messageId: string; text: string }) {
   const copy = (value: string) => navigator.clipboard.writeText(value);
@@ -18,7 +20,7 @@ function RowMenu({ roomId, messageId, text }: { roomId?: string; messageId: stri
     <details className="row-menu">
       <summary aria-label="More message actions">More</summary>
       <div className="row-menu-items">
-        <button type="button" className="ghost" onClick={() => void copy(text)}>Copy text</button>
+        {text ? <button type="button" className="ghost" onClick={() => void copy(text)}>Copy text</button> : null}
         <button type="button" className="ghost" onClick={() => void copy(link.href)}>Copy link</button>
       </div>
     </details>
@@ -150,7 +152,8 @@ export function RowView({
         <Stamp at={envelope.created_at} />
       </div>
       {trust ? <RowTrustMark state={trust} /> : null}
-      <span className="text">{formatMentionText(envelope.body.text, nameFor, members)}</span>
+      {envelope.body.text ? <span className="text">{formatMentionText(envelope.body.text, nameFor, members)}</span> : null}
+      <Attachments roomId={roomId} attachments={envelope.body.attachments} />
       {latestReplies.length > 0 && onReply ? (
         <button type="button" className="reply-preview" onClick={onReply}>
           {latestReplies.map((reply) => (
@@ -161,7 +164,7 @@ export function RowView({
                 </span>
                 <Stamp at={reply.envelope.created_at} />
               </span>
-              <span className="reply-preview-text">{previewText(reply.envelope.body.text, nameFor, members)}</span>
+              <span className="reply-preview-text">{previewText(reply.envelope.body.text || attachmentSummary(reply.envelope.body.attachments), nameFor, members)}</span>
             </span>
           ))}
         </button>
