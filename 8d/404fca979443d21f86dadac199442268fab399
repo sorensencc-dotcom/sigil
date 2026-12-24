@@ -1,0 +1,22 @@
+sigil/cli/room-archive-command.test.mjs
+  s_3d2ed56868cf06::t_ae1cf562131151 6-7,15-34
+  s_3d2ed56868cf06::t_f6159ccb4be7ea 35
+bin/sigil.mjs
+  s_3d2ed56868cf06::t_ae1cf562131151 37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8d404fca979443d21f86dadac199442268fab399",
+  "prompts": {},
+  "sessions": {
+    "s_3d2ed56868cf06": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a971-2a24-7672-a87e-1f1b767debcb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
