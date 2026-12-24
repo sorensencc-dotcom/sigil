@@ -1,0 +1,19 @@
+tests/chief-watchdog.test.mjs
+  s_27b92dd9fa7086::t_effa6fd0a76e01 53-55,57-62,83,121-122,132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b5dbc1d32f95c2eee255624ddda80eef7f864b7b",
+  "prompts": {},
+  "sessions": {
+    "s_27b92dd9fa7086": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "131d0df6-e8e0-45d9-8db3-a4af59b100b0",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
