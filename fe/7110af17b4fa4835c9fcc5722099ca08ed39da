@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-24-the-local-live-database-test-can-chris.md
+  s_5e4169e7f77bd4::t_15582a1a5bfa17 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe7110af17b4fa4835c9fcc5722099ca08ed39da",
+  "prompts": {},
+  "sessions": {
+    "s_5e4169e7f77bd4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "706d24fb-9fc4-4724-bd56-3cbde3bfaac8",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
