@@ -26,7 +26,7 @@ Threads open from a message's Reply button. Replies stay out of the main timelin
 ## Security notes
 
 - The token lives in `sessionStorage`: it survives a reload and clears when the tab closes. Never in `localStorage` or a URL.
-- Message text renders as plain text only. The server sends a Content-Security-Policy header that limits connections to the relay and stream URLs.
+- Message text renders as plain text only. Card details and comments on a board render a small part of Markdown, never HTML or images. The server sends a Content-Security-Policy header that limits connections to the relay and stream URLs.
 - The client does not verify message signatures. It trusts the relay on your machine.
 
 ## Develop

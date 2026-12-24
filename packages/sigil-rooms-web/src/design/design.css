@@ -12,3 +12,4 @@
 .design-swatches li { align-items: center; justify-content: flex-start; }
 .design-swatches code { margin-left: auto; color: var(--color-ink-2); }
 .design-swatch { width: 28px; height: 28px; border-radius: var(--radius-pill); border: var(--rule-hair) solid var(--color-rule-2); }
+.design-decisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--space-md); align-items: start; }
