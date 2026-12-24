@@ -64,7 +64,10 @@ const show = (client: Partial<ApiClient>, session: Session | null = OWNER, mode:
 const column = (name: string) => within(screen.getByRole('region', { name: new RegExp(`^${name}`) }));
 const openCard = async (name = /Rotate keys/) => {
   await userEvent.click(await screen.findByRole('button', { name }));
-  return within(await screen.findByRole('complementary', { name: 'Card' }));
+  const panel = within(await screen.findByRole('complementary', { name: 'Card' }));
+  // The panel opens before its card has loaded.
+  await panel.findByRole('heading', { level: 2 });
+  return panel;
 };
 
 afterEach(() => window.history.replaceState(null, '', '/'));
@@ -104,11 +107,17 @@ describe('BoardsPage', () => {
     const { client } = fake([makeCard({ board_id: 'board_s' })]);
     window.history.replaceState(null, '', '/boards?board=board_s&card=card_1');
     const { unmount } = show(client);
-    expect(within(await screen.findByRole('complementary', { name: 'Card' })).getByRole('heading', { name: 'Rotate keys' })).toBeInTheDocument();
+    const panel = within(await screen.findByRole('complementary', { name: 'Card' }));
+    expect(await panel.findByRole('heading', { name: 'Rotate keys' })).toBeInTheDocument();
     unmount();
     window.history.replaceState(null, '', '/boards?board=board_gone');
     show(client);
     expect(await screen.findByText(/does not exist, or you are not on it/)).toBeInTheDocument();
+  });
+
+  it('lets the keyboard reach the columns of an empty board, which scroll sideways on a phone', async () => {
+    show(fake([]).client);
+    expect(await screen.findByRole('group', { name: 'Cards by state' })).toHaveAttribute('tabindex', '0');
   });
 
   it('says so when you are on no board, and shows the relay\'s reason when boards are off', async () => {
