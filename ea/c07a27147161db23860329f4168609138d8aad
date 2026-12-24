@@ -1,0 +1,47 @@
+CHANGELOG.md
+  s_56588dee74c110::t_5bbf1911572821 11
+bin/sigil.mjs
+  s_56588dee74c110::t_9950953af02212 37
+docs/ops-room-runbook.md
+  s_56588dee74c110::t_66fc70db94a8c8 1-221
+sigil/bridges/v1/ironbot-report.mjs
+  s_56588dee74c110::t_5954f225db7ae0 10-12,68-71,226
+sigil/bridges/v1/ironbot-report.test.mjs
+  s_56588dee74c110::t_558a93a35c67ac 162-186,219-251
+sigil/cli/health-check-command.mjs
+  s_56588dee74c110::t_ee8195c7e1269c 14-16,32,36-37,181-192,219,241,271-272,301,304
+sigil/cli/health-check-command.test.mjs
+  s_56588dee74c110::t_3819aaf94700c4 155-197
+sigil/cli/ops-metrics-command.mjs
+  s_56588dee74c110::t_cb65135a38bf6f 1-469
+sigil/cli/ops-metrics-command.pg.test.mjs
+  s_56588dee74c110::t_5b79ec36281a3d 1-139
+sigil/cli/ops-metrics-command.test.mjs
+  s_56588dee74c110::t_5890639855d721 1-336
+sigil/cli/room-archive-command.mjs
+  s_56588dee74c110::t_f61aa062315681 1-144
+sigil/cli/room-archive-command.test.mjs
+  s_56588dee74c110::t_95f65db33ad031 1-178
+sigil/cli/sigil.mjs
+  s_56588dee74c110::t_aa6bf27f21b578 70-71,122-123,155-158,2405-2413
+sigil/scripts/register-ops-room-tasks.ps1
+  s_56588dee74c110::t_44d96f4f9be39f 1-155
+sigil/scripts/register-ops-room-tasks.test.mjs
+  s_56588dee74c110::t_31a7e82a4c1de7 1-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eac07a27147161db23860329f4168609138d8aad",
+  "prompts": {},
+  "sessions": {
+    "s_56588dee74c110": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa26-fe75-7d82-803a-778e55bd8488",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
