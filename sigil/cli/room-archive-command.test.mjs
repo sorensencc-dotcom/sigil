@@ -3,12 +3,35 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { DEFAULT_ARCHIVE_DIR, DEFAULT_ROOM_VERIFY_RECORD, runRoomArchive } from './room-archive-command.mjs';
 import { runVerify } from './transcript-commands.mjs';
 import { makeFixture } from '../contracts/v1/transcript-fixture.mjs';
 
 const NOW = new Date('2026-12-24T12:00:00.000Z');
 const DB = 'postgres://sigil@127.0.0.1/sigil';
+
+test('the installed CLI dispatches room archive and both ops commands', (t) => {
+  const s = setup(t);
+  const cli = fileURLToPath(new URL('../../bin/sigil.mjs', import.meta.url));
+  const env = { ...process.env };
+  delete env.SIGIL_DATABASE_URL;
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], { cwd: s.dir, env, encoding: 'utf8', timeout: 10_000, windowsHide: true });
+  const archive = run('room', 'archive', '--room', 'room_smoke', '--record', s.record, '--json');
+  assert.equal(archive.status, 1, archive.stderr);
+  assert.equal(JSON.parse(archive.stdout).ok, false);
+  assert.deepEqual(s.records(), [JSON.parse(archive.stdout)]);
+
+  const metrics = run('ops', 'metrics', '--room', 'room_smoke');
+  assert.equal(metrics.status, 2, metrics.stderr);
+  assert.match(metrics.stderr, /SIGIL_DATABASE_URL/);
+
+  const workarounds = path.join(s.dir, 'workarounds.jsonl');
+  const workaround = run('ops', 'workaround', '--note', 'fixture only', '--workarounds', workarounds);
+  assert.equal(workaround.status, 0, workaround.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(workarounds, 'utf8')).note, 'fixture only');
+});
 
 // Every run gets its own env, folder and fake repository: nothing here may
 // reach the database or the .sigil folder of the machine running the tests.
