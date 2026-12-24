@@ -1,0 +1,21 @@
+sigil/cli/ops-metrics-command.mjs
+  s_096572f8b34caf::t_76e713e593c4db 32,90-91,94-95,110-111,115-117,282
+sigil/cli/ops-metrics-command.test.mjs
+  s_096572f8b34caf::t_7bf2993d138929 188-206,222,237,242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "20263decf6d7984c1d61f5d2b7df2113dcb58bd9",
+  "prompts": {},
+  "sessions": {
+    "s_096572f8b34caf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a2f718eb-bbe5-4968-9090-79027f5d72e1",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+sigil/cli/room-archive-command.mjs
+  s_096572f8b34caf::t_f28e640d653142 1-133
+sigil/cli/room-archive-command.test.mjs
+  s_096572f8b34caf::t_37c9d4603884a7 1-152
+sigil/cli/health-check-command.test.mjs
+  s_096572f8b34caf::t_306720eb8247ba 155-197
+sigil/cli/health-check-command.mjs
+  s_960d8568a22a91::t_314373007b2cfc 14-16,32,36-37,181-192,219,241,271-272,301,304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3533cbb60cc84ef4e2302a1d3d2db684e033fb1f",
+  "prompts": {},
+  "sessions": {
+    "s_096572f8b34caf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a2f718eb-bbe5-4968-9090-79027f5d72e1",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_960d8568a22a91": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "32c24b80-b855-4b4c-a54e-6024869f5cbd",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}

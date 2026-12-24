@@ -1,0 +1,34 @@
+sigil/cli/ops-metrics-command.pg.test.mjs
+  s_096572f8b34caf::t_44dc2d2946995c 1-139
+sigil/cli/ops-metrics-command.mjs
+  s_096572f8b34caf::t_988234b8579212 1-363,367-381,384-458
+  s_096572f8b34caf::t_44dc2d2946995c 382-383
+  s_960d8568a22a91::t_4231397460d2c1 364-366
+sigil/cli/ops-metrics-command.test.mjs
+  s_096572f8b34caf::t_c9ff02f872d16e 1-283,285-305
+  s_096572f8b34caf::t_1160a255e586e9 284
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "66d1e9134b620d6ce1b29948e808b83bb5a7a22d",
+  "prompts": {},
+  "sessions": {
+    "s_096572f8b34caf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a2f718eb-bbe5-4968-9090-79027f5d72e1",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_960d8568a22a91": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "32c24b80-b855-4b4c-a54e-6024869f5cbd",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
