@@ -50,11 +50,37 @@ async function waitForExit(child, ms = 500) {
   ]);
 }
 
+// The watchdog rewrites the PID file in place, so a read can find it missing, locked or still
+// empty. Those yield null, never 0: process.kill(0) on Windows terminates the calling process,
+// which ends this test file without an error message (#383).
+function readPid(pidFile) {
+  try {
+    const pid = Number(readFileSync(pidFile, 'utf8').trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
+test('a PID file that is missing or not yet written yields no PID', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sigil-chief-pid-'));
+  const pidFile = join(dir, 'chief.pid');
+  try {
+    assert.equal(readPid(pidFile), null);
+    for (const unfinished of ['', ' \n', '0']) {
+      writeFileSync(pidFile, unfinished);
+      assert.equal(readPid(pidFile), null, JSON.stringify(unfinished));
+    }
+    writeFileSync(pidFile, '4242');
+    assert.equal(readPid(pidFile), 4242);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 async function teardownWatchdog(child, pids, pidFile) {
   for (const pid of pids) killPid(pid, 'SIGKILL');
-  if (existsSync(pidFile)) {
-    try { killPid(Number(readFileSync(pidFile, 'utf8').trim()), 'SIGKILL'); } catch { /* gone */ }
-  }
+  killPid(readPid(pidFile), 'SIGKILL');
   destroyStdio(child);
   try { child.kill('SIGKILL'); } catch { /* gone */ }
   await waitForExit(child);
@@ -92,8 +118,8 @@ test('watchdog restarts a killed daemon, probes its room socket, and redacts cre
   let secondPid = null;
   try {
     for (let i = 0; i < 100 && firstPid === null; i++) {
-      if (existsSync(pidFile)) {
-        const candidate = Number(readFileSync(pidFile, 'utf8').trim());
+      const candidate = readPid(pidFile);
+      if (candidate !== null) {
         try { process.kill(candidate, 0); firstPid = candidate; } catch { /* wait for Start-Process to finish */ }
       }
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -103,7 +129,7 @@ test('watchdog restarts a killed daemon, probes its room socket, and redacts cre
     secondPid = firstPid;
     for (let i = 0; i < 50 && secondPid === firstPid; i++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
-      if (existsSync(pidFile)) secondPid = Number(readFileSync(pidFile, 'utf8').trim());
+      secondPid = readPid(pidFile) ?? firstPid;
     }
     assert.notEqual(secondPid, firstPid, 'watchdog should respawn the daemon within the probe window');
     for (let i = 0; i < 50; i++) {
