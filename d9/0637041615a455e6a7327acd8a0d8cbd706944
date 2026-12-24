@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-24-issue-titles-from-mobile-triage-can-chris.md
+  s_096572f8b34caf::t_f99a1b0c3c9936 1-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d90637041615a455e6a7327acd8a0d8cbd706944",
+  "prompts": {},
+  "sessions": {
+    "s_096572f8b34caf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a2f718eb-bbe5-4968-9090-79027f5d72e1",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
