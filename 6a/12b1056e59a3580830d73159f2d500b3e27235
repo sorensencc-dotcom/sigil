@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-24-pause-the-local-model-server-before-chris.md
+  s_43984119b5210b::t_a70d2e1532b63b 1-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6a12b1056e59a3580830d73159f2d500b3e27235",
+  "prompts": {},
+  "sessions": {
+    "s_43984119b5210b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_43984119b5210b",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
