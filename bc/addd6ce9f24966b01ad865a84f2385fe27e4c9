@@ -1,0 +1,30 @@
+packages/sigil-rooms-web/src/boards/BoardsPage.spec.tsx
+  s_9e2890bbe9d45c::t_560cd6037cfb29 1-278
+packages/sigil-rooms-web/src/boards/cards.spec.ts
+  s_9e2890bbe9d45c::t_560cd6037cfb29 1-69
+packages/sigil-rooms-web/src/App.spec.tsx
+  s_9e2890bbe9d45c::t_560cd6037cfb29 16,101-110
+  s_9e2890bbe9d45c::t_c6fa38018bb43c 111-112
+packages/sigil-rooms-web/src/testUtils.tsx
+  s_9e2890bbe9d45c::t_560cd6037cfb29 6-7,9,23
+packages/sigil-rooms-web/src/api/client.boards.spec.ts
+  s_9e2890bbe9d45c::t_560cd6037cfb29 1-62
+packages/sigil-rooms-web/src/boards/Markdown.spec.tsx
+  s_9e2890bbe9d45c::t_560cd6037cfb29 1-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bcaddd6ce9f24966b01ad865a84f2385fe27e4c9",
+  "prompts": {},
+  "sessions": {
+    "s_9e2890bbe9d45c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5944933f-eef1-496e-98bf-eea8ea665742",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
