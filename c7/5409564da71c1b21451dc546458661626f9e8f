@@ -1,0 +1,36 @@
+sigil/cli/room-archive-command.mjs
+  s_3d2ed56868cf06::t_d51fd04384fab3 68-73
+  s_3d2ed56868cf06::t_65fc47564acf3c 13,32-39,47-48,54,76,88,132,136-141
+  s_3d2ed56868cf06::t_ba684e08ee118d 142
+sigil/scripts/register-ops-room-tasks.test.mjs
+  s_3d2ed56868cf06::t_617a42fdadd37b 79
+docs/ops-room-runbook.md
+  s_3d2ed56868cf06::t_617a42fdadd37b 32-33,90,112-114,201-205
+sigil/cli/sigil.mjs
+  s_3d2ed56868cf06::t_6832b39f2b0410 70-71,122,153-154,2402-2410
+sigil/cli/room-archive-command.test.mjs
+  s_3d2ed56868cf06::t_65fc47564acf3c 51-52,57,59,93-94,139
+sigil/cli/ops-metrics-command.mjs
+  s_3d2ed56868cf06::t_d51fd04384fab3 89,105,123,133-138,141-143,276,288,299
+sigil/cli/ops-metrics-command.test.mjs
+  s_3d2ed56868cf06::t_617a42fdadd37b 149-151,210-216
+  s_3d2ed56868cf06::t_b725b442b1d3a5 217-218
+sigil/scripts/register-ops-room-tasks.ps1
+  s_3d2ed56868cf06::t_d2f50c98d2c624 37,104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c75409564da71c1b21451dc546458661626f9e8f",
+  "prompts": {},
+  "sessions": {
+    "s_3d2ed56868cf06": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a971-2a24-7672-a87e-1f1b767debcb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
