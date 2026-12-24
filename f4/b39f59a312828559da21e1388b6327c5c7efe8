@@ -1,0 +1,31 @@
+sigil/bridges/v1/ironbot-report.test.mjs
+  s_096572f8b34caf::t_38e8f153625faa 162-186,219-250
+  s_096572f8b34caf::t_da0cff84d053f0 251
+sigil/scripts/register-ops-room-tasks.ps1
+  s_096572f8b34caf::t_d540eada58fdc8 121-125
+  s_096572f8b34caf::t_c72e2df2ca3acc 1-120,126-155
+docs/ops-room-runbook.md
+  s_096572f8b34caf::t_a4d132ed231c7c 1-214
+  s_096572f8b34caf::t_df3329764a627d 215
+sigil/bridges/v1/ironbot-report.mjs
+  s_096572f8b34caf::t_c72e2df2ca3acc 10-12,68-71,226
+sigil/scripts/register-ops-room-tasks.test.mjs
+  s_096572f8b34caf::t_c72e2df2ca3acc 1-64,68-89
+  s_096572f8b34caf::t_d540eada58fdc8 65-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f4b39f59a312828559da21e1388b6327c5c7efe8",
+  "prompts": {},
+  "sessions": {
+    "s_096572f8b34caf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a2f718eb-bbe5-4968-9090-79027f5d72e1",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
