@@ -1,0 +1,65 @@
+packages/sigil-rooms-web/src/boards/BoardColumns.tsx
+  s_9e2890bbe9d45c::t_d4536aa7d8f18e 34-35
+  s_9e2890bbe9d45c::t_7d1f7b37affa01 1-33,36-47
+packages/sigil-rooms-web/src/design/design.css
+  s_9e2890bbe9d45c::t_a750c038a0eb9a 15
+packages/sigil-rooms-web/src/design/samples.ts
+  s_9e2890bbe9d45c::t_a750c038a0eb9a 2,115-141
+packages/sigil-rooms-web/README.md
+  s_9e2890bbe9d45c::t_a750c038a0eb9a 29
+packages/sigil-rooms-web/src/styles.css
+  s_9e2890bbe9d45c::t_d4536aa7d8f18e 130-132
+  s_9e2890bbe9d45c::t_d1ec778dcd8b4f 504-602
+packages/sigil-rooms-web/src/App.tsx
+  s_76d4864dbcf4f3::t_ce541497c81d62 9,186-187,200-201
+packages/sigil-rooms-web/src/api/client.ts
+  s_76d4864dbcf4f3::t_7539f11f920be9 2,61-77,164-166,168-200
+packages/sigil-rooms-web/src/api/types.ts
+  s_76d4864dbcf4f3::t_77206097631da4 227-343
+packages/sigil-rooms-web/src/boards/BoardsPage.tsx
+  s_76d4864dbcf4f3::t_45556733138cfc 1-114
+packages/sigil-rooms-web/src/boards/CardComments.tsx
+  s_76d4864dbcf4f3::t_24bf0020db5b07 1-80
+packages/sigil-rooms-web/src/boards/CardForm.tsx
+  s_76d4864dbcf4f3::t_fc6c90351652f5 1-118
+packages/sigil-rooms-web/src/boards/CardPanel.tsx
+  s_76d4864dbcf4f3::t_c7bf8226d1e904 1-183
+packages/sigil-rooms-web/src/boards/DecisionBlock.tsx
+  s_76d4864dbcf4f3::t_22f881269b5298 1-49
+packages/sigil-rooms-web/src/boards/Markdown.tsx
+  s_76d4864dbcf4f3::t_3fb98b8a925091 1-80
+packages/sigil-rooms-web/src/boards/Person.tsx
+  s_76d4864dbcf4f3::t_86eda315c40fb8 1-19
+packages/sigil-rooms-web/src/boards/cards.ts
+  s_76d4864dbcf4f3::t_6d077122d9575e 1-71
+CHANGELOG.md
+  s_9e2890bbe9d45c::t_989235be674c07 10
+docs/boards.md
+  s_9e2890bbe9d45c::t_f1420d48cf53a2 5,86-98
+packages/sigil-rooms-web/src/design/DesignPage.tsx
+  s_9e2890bbe9d45c::t_d2a9404127be1b 5-7,17,145-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "772eb47b1c8de3ac375df7a11fa9ced10e571d74",
+  "prompts": {},
+  "sessions": {
+    "s_76d4864dbcf4f3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "adca92ff-e6f7-4c44-b174-73f75efe637a",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_9e2890bbe9d45c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5944933f-eef1-496e-98bf-eea8ea665742",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
