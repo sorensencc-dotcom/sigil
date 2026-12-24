@@ -1,0 +1,45 @@
+sigil/relay/v1/floor-warden-reads.test.mjs
+  s_5e4169e7f77bd4::t_f9f6947a3759d0 73,121-137
+  s_5e4169e7f77bd4::t_51cc869789d6f7 138-139
+sigil/bridges/v1/room-router.mjs
+  s_5e4169e7f77bd4::t_f9f6947a3759d0 5
+  s_5e4169e7f77bd4::t_398bcddb415857 108,117
+sigil/bridges/v1/attachment-refs.mjs
+  s_5e4169e7f77bd4::t_e0a892b55c81b5 1-23
+sigil/bridges/v1/floor-warden-bridge.mjs
+  s_5e4169e7f77bd4::t_398bcddb415857 52,421,447
+sigil/relay/v1/floor-warden-reads.mjs
+  s_5e4169e7f77bd4::t_398bcddb415857 12,37
+sigil/bridges/v1/floor-warden-payload.mjs
+  s_5e4169e7f77bd4::t_398bcddb415857 24-25,47,61
+sigil/bridges/v1/room-bridge.mjs
+  s_5e4169e7f77bd4::t_398bcddb415857 8,93
+sigil/bridges/v1/attachment-refs.test.mjs
+  s_5e4169e7f77bd4::t_2489d3a2c31abb 1-80
+docs/room-bot-connector.md
+  s_1818a568767871::t_7e2497fd51d6b8 88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7f0bf49bf663965b3cde360cc28d6c74322ef204",
+  "prompts": {},
+  "sessions": {
+    "s_1818a568767871": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e312737d-6593-4112-9731-91aad7d6a274",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_5e4169e7f77bd4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "706d24fb-9fc4-4724-bd56-3cbde3bfaac8",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
