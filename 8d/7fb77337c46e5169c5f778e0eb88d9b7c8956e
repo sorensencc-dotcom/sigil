@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-24-pausing-ollama-does-not-by-itself-chris.md
+  s_1818a568767871::t_56f5c8b8286ee9 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8d7fb77337c46e5169c5f778e0eb88d9b7c8956e",
+  "prompts": {},
+  "sessions": {
+    "s_1818a568767871": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e312737d-6593-4112-9731-91aad7d6a274",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
