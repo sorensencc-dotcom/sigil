@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-24-room-attachments-are-checked-in-the-chris.md
+  s_5e4169e7f77bd4::t_7c61501bd3fba0 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "401f6cf7c6de3ebbb796471f82cece02566d19bd",
+  "prompts": {},
+  "sessions": {
+    "s_5e4169e7f77bd4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "706d24fb-9fc4-4724-bd56-3cbde3bfaac8",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
