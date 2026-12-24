@@ -1,7 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
-import { createMcpMemoryBridge } from './mcp-memory-bridge.mjs';
+import { createMcpMemoryBridge, HANDOFF_MEMORY_TOOL } from './mcp-memory-bridge.mjs';
+
+test('commit_handoff_memory matches the golden definition and cannot be mutated', () => {
+  const golden = JSON.parse(fs.readFileSync(new URL('./mcp-tool-definitions.golden.json', import.meta.url), 'utf8'));
+  assert.deepEqual([HANDOFF_MEMORY_TOOL], golden.memory_bridge, 'MCP tool definitions changed. Bump MCP_TOOL_DEFINITIONS_VERSION in mcp-handler.mjs and update mcp-tool-definitions.golden.json in the same commit.');
+  assert.throws(() => { HANDOFF_MEMORY_TOOL.description = 'injected'; }, TypeError);
+  assert.throws(() => { HANDOFF_MEMORY_TOOL.annotations.readOnlyHint = true; }, TypeError);
+  assert.throws(() => { HANDOFF_MEMORY_TOOL.inputSchema.properties.maxFiles.maximum = 999; }, TypeError);
+  assert.throws(() => HANDOFF_MEMORY_TOOL.inputSchema.required.push('injected'), TypeError);
+});
 
 test('mcp memory bridge: handles direct HTTP POST JSON-RPC initialize and tools/list', async () => {
   const bridge = createMcpMemoryBridge();

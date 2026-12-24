@@ -9,7 +9,7 @@ import {
   normalizeRelativePath,
   verifyHandoffMemory,
 } from '../../contracts/v1/handoff-memory-gate.mjs';
-import { capToolPayload, validateToolArgs } from './mcp-handler.mjs';
+import { capToolPayload, deepFreeze, validateToolArgs } from './mcp-handler.mjs';
 
 // kb-sync's vfs_upsert_document files each document as wiki/{category}/{topic}.md
 // and refuses anything outside wiki/. Verified handoff files go in wiki/handoff/.
@@ -43,7 +43,7 @@ export function handoffMemoryDocument(filePath) {
   return { topic, category: HANDOFF_MEMORY_CATEGORY, file_path: `${HANDOFF_WIKI_ROOT}/${inner}` };
 }
 
-const HANDOFF_MEMORY_TOOL = Object.freeze({
+export const HANDOFF_MEMORY_TOOL = deepFreeze({
   name: 'commit_handoff_memory',
   description: `Verify a handoff bundle (<= ${MAX_HANDOFF_FILES} files, <= ${MAX_HANDOFF_CHARS} chars) against a signed Sigil room transcript and save to wiki memory.`,
   annotations: Object.freeze({
