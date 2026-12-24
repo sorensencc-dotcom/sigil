@@ -1,0 +1,45 @@
+packages/sigil-rooms-web/src/api/client.ts
+  s_5e4169e7f77bd4::t_440ca30aba8152 86-88,170-189,191-193
+packages/sigil-rooms-web/serve/server.mjs
+  s_5e4169e7f77bd4::t_398bcddb415857 44-45
+packages/sigil-rooms-web/src/rooms/RowView.tsx
+  s_5e4169e7f77bd4::t_440ca30aba8152 11,23,155-156,167
+  s_5e4169e7f77bd4::t_cefa7c541c67f0 12
+packages/sigil-rooms-web/src/rooms/Attachments.spec.tsx
+  s_5e4169e7f77bd4::t_cefa7c541c67f0 1-101
+packages/sigil-rooms-web/src/api/types.ts
+  s_5e4169e7f77bd4::t_cefa7c541c67f0 13
+  s_5e4169e7f77bd4::t_440ca30aba8152 14,19
+packages/sigil-rooms-web/src/rooms/ThreadPanel.tsx
+  s_5e4169e7f77bd4::t_440ca30aba8152 9,112-113
+packages/sigil-rooms-web/src/styles.css
+  s_5e4169e7f77bd4::t_cefa7c541c67f0 604-616
+packages/sigil-rooms-web/src/rooms/attachmentRefs.ts
+  s_5e4169e7f77bd4::t_cefa7c541c67f0 1-37
+packages/sigil-rooms-web/src/rooms/RoomList.tsx
+  s_5e4169e7f77bd4::t_cefa7c541c67f0 5
+  s_5e4169e7f77bd4::t_440ca30aba8152 17
+packages/sigil-rooms-web/src/rooms/Attachments.tsx
+  s_5e4169e7f77bd4::t_440ca30aba8152 1-2,4-101
+  s_5e4169e7f77bd4::t_cefa7c541c67f0 3
+packages/sigil-rooms-web/src/pages/MentionsView.tsx
+  s_5e4169e7f77bd4::t_440ca30aba8152 47
+CHANGELOG.md
+  s_5e4169e7f77bd4::t_8d2b8d328171ff 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "973bf5745f27991c09d98866599debb06913f57e",
+  "prompts": {},
+  "sessions": {
+    "s_5e4169e7f77bd4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "706d24fb-9fc4-4724-bd56-3cbde3bfaac8",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
