@@ -2,6 +2,7 @@
 // asks a local model which joined agent should answer, and posts the pick to
 // the relay. The relay re-validates everything; this model output is advisory.
 import { clampReason } from '../../contracts/v1/room-event-schema.mjs';
+import { attachmentTags } from './attachment-refs.mjs';
 
 export const ROUTER_SCHEMA = {
   type: 'object',
@@ -104,7 +105,7 @@ export function createRoomRouter({ identity, relay, ollama, model, timeoutMs = 2
     const joined = members.filter((member) => member.response_mode === 'joins' && member.endpoint_id !== identity.endpoint_id);
     const joinedIds = new Set(joined.map((member) => member.endpoint_id));
     const history = historyResult.value;
-    const lines = history.filter((item) => item.message_id !== envelope.message_id).map((item) => `[seq ${item.room_seq}] ${escapeField(item.envelope?.sender?.endpoint_id)}: ${escapeField(item.envelope?.body?.text)}`);
+    const lines = history.filter((item) => item.message_id !== envelope.message_id).map((item) => `[seq ${item.room_seq}] ${escapeField(item.envelope?.sender?.endpoint_id)}: ${escapeField(item.envelope?.body?.text)}${attachmentTags(item.envelope?.body, escapeField)}`);
     const prompt = [
       '<agents>',
       ...joined.map((member) => member.endpoint_id),
@@ -113,7 +114,7 @@ export function createRoomRouter({ identity, relay, ollama, model, timeoutMs = 2
       ...lines,
       '</room_messages>',
       '<newest_message>',
-      `${escapeField(envelope.sender?.endpoint_id)}: ${escapeField(envelope.body?.text)}`,
+      `${escapeField(envelope.sender?.endpoint_id)}: ${escapeField(envelope.body?.text)}${attachmentTags(envelope.body, escapeField)}`,
       '</newest_message>',
     ].join('\n');
     const pick = await ask(prompt, joinedIds);

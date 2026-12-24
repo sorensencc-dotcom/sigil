@@ -9,6 +9,7 @@
 // invocation runs. There is no room list, no paging and no way to name another
 // thread. Every answered call writes one room.floor_warden_read audit row.
 // No error body, audit row or log line here carries the token or message text.
+import { attachmentField, attachmentRefs } from '../../bridges/v1/attachment-refs.mjs';
 import { THREAD_LIMIT, clipThreadText } from '../../bridges/v1/floor-warden-payload.mjs';
 
 export const READ_VIEWS = Object.freeze({ STATE: 'state', THREAD: 'thread' });
@@ -33,6 +34,7 @@ function messageView(row, memberOf, { clip = true } = {}) {
     text: shown,
     text_truncated: shown.length < text.length,
     created_at: row.envelope?.created_at ?? null,
+    ...attachmentField(attachmentRefs(body)),
   };
 }
 

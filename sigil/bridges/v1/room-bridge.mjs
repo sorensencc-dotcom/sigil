@@ -5,6 +5,7 @@
 // enforces the hop budget and the one-invocation limit; the bridge's job on
 // Stop is to kill the CLI, so it polls its invocation while the CLI runs.
 import crypto from 'node:crypto';
+import { attachmentTags } from './attachment-refs.mjs';
 
 const TEXT_MAX = 20000;
 const REPLY_TTL_MS = 24 * 3600_000;
@@ -89,7 +90,7 @@ export function createRoomBridge({ identity, relay, outbox, cli, sessions, pollI
 
   function buildPrompt({ roomId, members, messages, trigger }) {
     const agents = members.filter((member) => isAgentMember(member) && member.endpoint_id !== self).map((member) => member.endpoint_id);
-    const lines = messages.map((item) => `[seq ${item.room_seq}] ${escapeField(item.envelope?.sender?.endpoint_id)}: ${escapeField(messageText(item.envelope)).replace(/\r|\n/g, ' ')}`);
+    const lines = messages.map((item) => `[seq ${item.room_seq}] ${escapeField(item.envelope?.sender?.endpoint_id)}: ${escapeField(messageText(item.envelope)).replace(/\r|\n/g, ' ')}${attachmentTags(item.envelope?.body, escapeField)}`);
     const me = members.find((member) => member.endpoint_id === self);
     const ownerId = me?.owner_id ?? null;
     const ownerEndpointIds = ownerId
