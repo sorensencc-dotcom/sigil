@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { MCP_TOOL_DEFINITIONS_VERSION } from './mcp-handler.mjs';
 import { createRoomsMcpHttpServer, ROOMS_MCP_PATH } from './rooms-mcp-http.mjs';
 
 const PUBLIC = 'https://rooms-mcp.example.test';
@@ -141,7 +142,7 @@ test('tools/list offers only the four room tools, with read-only hints', async (
 test('initialize, then tools/call reaches the runtime', async (t) => {
   const s = await start(); t.after(s.close);
   const init = await (await rpc(s.base, { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })).json();
-  assert.equal(init.result.serverInfo.name, 'sigil-rooms');
+  assert.deepEqual(init.result.serverInfo, { name: 'sigil-rooms', version: MCP_TOOL_DEFINITIONS_VERSION });
   assert.deepEqual(init.result.capabilities, { tools: {} });
   const call = await (await rpc(s.base, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'post_message', arguments: { room_id: 'room_1', text: 'hi' } } })).json();
   assert.deepEqual(JSON.parse(call.result.content[0].text), { code: 'OK' });

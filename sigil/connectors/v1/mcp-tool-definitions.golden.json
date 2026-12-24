@@ -1,0 +1,619 @@
+{
+  "version": "2.0.0",
+  "servers": {
+    "sigil": [
+      {
+        "name": "send_task",
+        "description": "Send a signed direct task envelope to the connector relay. Use dispatch_task instead for room-scoped tasks.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "envelope": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "envelope"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Send task",
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "check_inbox",
+        "description": "Poll authenticated inbox for new deliveries since a cursor (default: beginning). Use get_result for a known task_id.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "since": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Check inbox",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "get_result",
+        "description": "Fetch the stored result for a specific task_id. Use check_inbox to poll for new deliveries.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "task_id"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Get result",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "ack_delivery",
+        "description": "Acknowledge or report an outcome for a delivered item (default outcome: acknowledged).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "delivery_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "outcome": {
+              "type": "string",
+              "enum": [
+                "acknowledged",
+                "processed",
+                "delivery_rejected",
+                "rejected",
+                "processing_failed",
+                "failed"
+              ]
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "delivery_id"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Ack delivery",
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "request_approval",
+        "description": "Request human step-up confirmation for a gated or mutating action.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string"
+            },
+            "scope": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Request approval",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "resolve_context",
+        "description": "Materialize and SHA-256 verify an authorized explicit_grant context reference.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "ref_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "conversation_thread",
+                "git_commit",
+                "artifact",
+                "file_bundle",
+                "structured_data"
+              ]
+            },
+            "access": {
+              "type": "string",
+              "enum": [
+                "explicit_grant"
+              ]
+            },
+            "scope": {
+              "type": "string",
+              "minLength": 1
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "integrity": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ref_id",
+            "kind",
+            "access",
+            "scope"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Resolve context",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "list_rooms",
+        "description": "List Sigil rooms visible to this endpoint.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "List rooms",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "read_room",
+        "description": "Read room history after after_seq (default '0', limit 50). Set compact=true for text/ids; omit for signature verification.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "room_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "after_seq": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "compact": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "room_id"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Read room",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "list_mentions",
+        "description": "List recent room messages mentioning this endpoint (default limit: 50).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "List mentions",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "post_message",
+        "description": "Post a signed message to a room. Use dispatch_task instead to assign a tracked task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "room_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16000
+            },
+            "thread_root_id": {
+              "type": "string"
+            },
+            "mentions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "idempotency_key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "room_id",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Post message",
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      },
+      {
+        "name": "dispatch_task",
+        "description": "Assign a tracked task to an assignee in a room. Use send_task for direct envelopes or post_message for chat.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "room_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "task_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "instruction": {
+              "type": "string",
+              "minLength": 1
+            },
+            "assignee": {
+              "type": "string",
+              "minLength": 1
+            },
+            "thread_root_id": {
+              "type": "string"
+            },
+            "idempotency_key": {
+              "type": "string"
+            },
+            "success_criteria": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "dependencies": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "deadline": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "room_id",
+            "task_id",
+            "instruction",
+            "assignee"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Dispatch task",
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      }
+    ],
+    "sigil-rooms": [
+      {
+        "name": "list_rooms",
+        "description": "List Sigil rooms visible to this endpoint.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "List rooms",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "read_room",
+        "description": "Read room history after after_seq (default '0', limit 50). Set compact=true for text/ids; omit for signature verification.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "room_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "after_seq": {
+              "type": "string"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "compact": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "room_id"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Read room",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "list_mentions",
+        "description": "List recent room messages mentioning this endpoint (default limit: 50).",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "List mentions",
+          "readOnlyHint": true,
+          "destructiveHint": false,
+          "idempotentHint": true,
+          "openWorldHint": false
+        }
+      },
+      {
+        "name": "post_message",
+        "description": "Post a signed message to a room. Use dispatch_task instead to assign a tracked task.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "room_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 16000
+            },
+            "thread_root_id": {
+              "type": "string"
+            },
+            "mentions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "idempotency_key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "room_id",
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "annotations": {
+          "title": "Post message",
+          "readOnlyHint": false,
+          "destructiveHint": false,
+          "idempotentHint": false,
+          "openWorldHint": true
+        }
+      }
+    ]
+  },
+  "memory_bridge": [
+    {
+      "name": "query_context_cache",
+      "description": "Search the knowledge base context cache by query string.",
+      "annotations": {
+        "title": "Query context cache",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 5
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "fetch_topic_note",
+      "description": "Fetch topic notes and citations by canonical topic name.",
+      "annotations": {
+        "title": "Fetch topic note",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "topic"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "vfs_upsert_document",
+      "description": "Upsert a markdown document to the local wiki cache.",
+      "annotations": {
+        "title": "Upsert wiki document",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "minLength": 1
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1
+          },
+          "content": {
+            "type": "string"
+          },
+          "file_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "category",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "commit_handoff_memory",
+      "description": "Verify a handoff bundle (<= 12 files, <= 50000 chars) against a signed Sigil room transcript and save to wiki memory.",
+      "annotations": {
+        "title": "Commit handoff memory",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "handoff": {
+            "type": "object",
+            "description": "Handoff memory bundle with files and transcript-backed assertions"
+          },
+          "transcript": {
+            "type": "object",
+            "description": "Exported sigil.room-transcript v1 document with trusted signatures."
+          },
+          "maxFiles": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "maxChars": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50000
+          }
+        },
+        "required": [
+          "handoff"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

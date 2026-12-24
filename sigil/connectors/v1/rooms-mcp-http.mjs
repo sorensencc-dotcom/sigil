@@ -15,14 +15,14 @@
 
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { TOOL_DEFS, createMcpDispatcher } from './mcp-handler.mjs';
+import { MCP_TOOL_DEFINITIONS_VERSION, TOOL_DEFS, createMcpDispatcher, deepFreeze } from './mcp-handler.mjs';
 import { isExactLoopbackHost } from '../../contracts/v1/loopback-host.mjs';
 
 export const ROOMS_MCP_PATH = '/mcp/rooms';
 export const ROOMS_SCOPE = 'rooms';
 export const ROOMS_TOOL_NAMES = Object.freeze(['list_rooms', 'read_room', 'post_message', 'list_mentions']);
-export const ROOMS_TOOLS = TOOL_DEFS.filter((tool) => ROOMS_TOOL_NAMES.includes(tool.name));
-export const ROOMS_ANNOTATIONS = Object.freeze({
+export const ROOMS_TOOLS = deepFreeze(TOOL_DEFS.filter((tool) => ROOMS_TOOL_NAMES.includes(tool.name)));
+export const ROOMS_ANNOTATIONS = deepFreeze({
   list_rooms: { title: 'List rooms', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   read_room: { title: 'Read room', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   list_mentions: { title: 'List mentions', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -101,7 +101,7 @@ export function createRoomsMcpHttpServer({
       d = createMcpDispatcher(runtime, {
         tools: ROOMS_TOOLS,
         annotations: ROOMS_ANNOTATIONS,
-        serverInfo: { name: 'sigil-rooms', version: '1.0.0' },
+        serverInfo: { name: 'sigil-rooms', version: MCP_TOOL_DEFINITIONS_VERSION },
         readOnly,
         ...(toolsetsParam !== '' ? { toolsets: toolsets.length ? toolsets : ['__none__'] } : {}),
       });
