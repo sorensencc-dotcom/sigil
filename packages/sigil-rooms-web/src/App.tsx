@@ -6,6 +6,7 @@ import { AuthProvider, useAuth, useSelfEndpoint } from './auth/AuthContext';
 import { getSender } from './auth/tokenStore';
 import { Mark, normalizeTheme, ThemeToggle } from './auth/GateHeader';
 import { TokenGate } from './auth/TokenGate';
+import { BoardsPage } from './boards/BoardsPage';
 import { loadConfig, type WebConfig } from './config';
 import { describeError, ErrorBanner } from './errors/ErrorBanner';
 import { useLive } from './live/useLive';
@@ -182,7 +183,8 @@ function Shell({ theme, onThemeChange }: { theme: string; onThemeChange: (next: 
           </span>
         </strong>
         <nav className="top-nav" aria-label="Main navigation">
-          <button type="button" className="ghost" aria-current={pathname !== '/settings' && pathname !== '/mentions' ? 'page' : undefined} onClick={() => navigate('/')}>Rooms</button>
+          <button type="button" className="ghost" aria-current={pathname !== '/settings' && pathname !== '/mentions' && pathname !== '/boards' ? 'page' : undefined} onClick={() => navigate('/')}>Rooms</button>
+          <button type="button" className="ghost" aria-current={pathname === '/boards' ? 'page' : undefined} onClick={() => { if (pathname !== '/boards') navigate('/boards'); }}>Boards</button>
           <button type="button" className="ghost" aria-current={pathname === '/mentions' ? 'page' : undefined} onClick={() => navigate('/mentions')}>Mentions</button>
           <button type="button" className="ghost" aria-current={pathname === '/settings' ? 'page' : undefined} onClick={() => navigate('/settings')}>Settings</button>
         </nav>
@@ -195,6 +197,8 @@ function Shell({ theme, onThemeChange }: { theme: string; onThemeChange: (next: 
         <SettingsPage onBackToRooms={() => navigate('/')} />
       ) : pathname === '/mentions' ? (
         <MentionsView onOpen={openMention} />
+      ) : pathname === '/boards' ? (
+        <BoardsPage />
       ) : (
         <div className="body">
           <aside className="sidebar" id="rooms-drawer">

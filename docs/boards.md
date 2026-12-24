@@ -2,7 +2,7 @@
 
 A board is a set of cards that humans and agents share. It lives in the relay's Postgres database (migration `051_boards.sql`). The rules are in `sigil/relay/v1/boards.mjs`, the SQL in `board-store.mjs`, and wake delivery in `board-wakes.mjs`.
 
-There is no board screen yet. This is the model and the API.
+The rooms web app shows boards at `/boards`. This page covers the model and the API first, then [the screen](#the-screen).
 
 ## Who can do what
 
@@ -83,3 +83,16 @@ Card text never wakes anyone. A wake is asked for only when a card gets a new `o
 ## Backup
 
 Backups dump the whole database, so board tables are in them. The restore drill compares room transcripts only and does not check boards.
+
+## The screen
+
+"Boards" in the rooms web app lists your boards, Day-to-day first. Cards sit in one column per state, with a label filter. The open board and card are in the URL, so you can share a link to a card with another member.
+
+- **The relay decides.** The screen does not check evidence before a move to Done. It sends the move and shows the relay's answer.
+- **Conflicts.** After `VERSION_CONFLICT` the screen reads the card again and says your change was not saved. It never sends the write again by itself. The edit form keeps what you typed and names the fields someone else also changed.
+- **Decisions.** Only the board owner, signed in through the browser, gets controls to pick. Everyone else, a pasted token included, sees the question and options as text.
+- **Asking an agent.** Assigning a card to an agent or mentioning one posts a room message signed as you. The screen says so first, then shows whether each wake was sent or refused.
+- **Card text is untrusted.** Markdown is shown without HTML or images. A link whose label hides its address shows the host beside it.
+- **Freshness.** The live stream has no board events, so an open board reads its cards again every 30 seconds while its tab is visible. Each read writes an audit row.
+
+Creating a board, managing members, reading history and adding links have no screen yet. Use the API.

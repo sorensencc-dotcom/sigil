@@ -1,5 +1,5 @@
 import type { RoomApproval } from '../api/client';
-import type { EnvelopeSignature, HistoryItem, Member } from '../api/types';
+import type { BoardMember, CardSummary, EnvelopeSignature, HistoryItem, Member } from '../api/types';
 import type { HoldState } from '../rooms/holds';
 import type { Row } from '../rooms/mergeRows';
 import type { RowTrustException } from '../rooms/rowTrust';
@@ -112,3 +112,30 @@ export const grantedHold: HoldState = { ...pendingHold, eventId: 'evt_hold_done'
 
 // The countdown reads 15 minutes against this clock.
 export const SAMPLE_NOW = start + 11 * 60_000;
+
+export const boardMembers: BoardMember[] = members.map((member) => ({
+  endpoint_id: member.endpoint_id,
+  display_name: member.display_name ?? member.endpoint_id,
+  kind: member.response_mode === null ? 'human' : 'agent',
+  may_wake: false,
+}));
+
+function card(id: string, fields: Partial<CardSummary>): CardSummary {
+  const at = new Date(start).toISOString();
+  return {
+    card_id: id, board_id: 'board_sample', card_type: 'task', title: id, state: 'inbox', owner_endpoint_id: null, labels: [], due_at: null,
+    source: null, evidence_url: null, evidence_note: null, decision_question: null, decision_options: null, decision_pick: null,
+    decided_by_human_id: null, decided_at: null, last_checked_at: null, max_age_seconds: null, material_change: null,
+    version: 1, change_seq: 1, created_by_endpoint_id: VIEWER, updated_by_endpoint_id: VIEWER, created_at: at, updated_at: at, ...fields,
+  };
+}
+
+export const boardCards: CardSummary[] = [
+  card('card_1', { title: 'Draft the release notes', owner_endpoint_id: 'ep_claude', labels: ['release', 'docs'], due_at: '2026-12-04T17:00:00Z' }),
+  card('card_2', {
+    title: 'Choose the release day', state: 'needs_human', card_type: 'decision', owner_endpoint_id: VIEWER, due_at: '2026-11-28T17:00:00Z',
+    decision_question: 'Which day should the release go out?', decision_options: [{ id: 'tue', label: 'Tuesday' }, { id: 'thu', label: 'Thursday, after the backup drill' }],
+  }),
+  card('card_3', { title: 'Watch the backup job', state: 'in_progress', owner_endpoint_id: 'ep_codex', max_age_seconds: 3600, check_overdue: true }),
+  card('card_4', { title: 'Fix the sign-in link', state: 'done', card_type: 'code', labels: ['web'], evidence_url: 'https://github.com/example/repo/pull/1' }),
+];

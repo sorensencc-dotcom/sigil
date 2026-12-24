@@ -1,4 +1,5 @@
 import type { RelayKey } from '../verify/verifyRow';
+import type { Board, BoardMember, BoardWake, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
 import type { AckResult, ReadCursor,AgentRoomInvite, Contact, CreatedAgentRoomInvite, CreatedRoomInvite, GrantableRole, JoinRequest, JoinRequestQueue, OwnJoinRequest, RoomInvite, Session, HistoryPage, Invocation, InvokableBy, Member, MentionPage, ResponseMode, Room, RoomSearchPage, SendResult, StopResult, TicketResult } from './types';
 
 export class ApiError extends Error {
@@ -57,7 +58,23 @@ export interface ApprovalAssertion {
   signature: string;
 }
 
-export interface ApiClient {
+// Boards (docs/boards.md). The relay decides every rule; the client only carries the request.
+export interface BoardApi {
+  listBoards(): Promise<Board[]>;
+  readBoard(boardId: string): Promise<{ board: Board; members: BoardMember[] }>;
+  listCards(boardId: string, changedSince?: number): Promise<CardPage>;
+  readCard(boardId: string, cardId: string): Promise<CardDetail>;
+  listComments(boardId: string, cardId: string, before?: number): Promise<CommentPage>;
+  createCard(boardId: string, card: NewCard): Promise<CardWrite>;
+  moveCard(boardId: string, cardId: string, move: CardMove): Promise<CardWrite>;
+  updateCard(boardId: string, cardId: string, update: CardUpdate): Promise<CardWrite>;
+  commentCard(boardId: string, cardId: string, body: string, mentions: string[]): Promise<{ wakes: BoardWake[] }>;
+  proposeDecision(boardId: string, cardId: string, proposal: { question: string; options: DecisionOption[]; version: number }): Promise<CardWrite>;
+  // Human only. The relay takes this from the board owner's own browser session and nothing else.
+  pickDecision(boardId: string, cardId: string, optionId: string, version: number): Promise<CardWrite>;
+}
+
+export interface ApiClient extends BoardApi {
   listRooms(): Promise<Room[]>;
   createRoom(name: string, description?: string): Promise<Room>;
   history(roomId: string, afterSeq: string, limit?: number): Promise<HistoryPage>;
@@ -144,7 +161,43 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
     return parsed as T;
   }
 
+  const boardPath = (boardId: string) => `/v1/boards/${encodeURIComponent(boardId)}`;
+  const cardPath = (boardId: string, cardId: string) => `${boardPath(boardId)}/cards/${encodeURIComponent(cardId)}`;
+
   return {
+    async listBoards() {
+      return (await request<{ items: Board[] }>('GET', '/v1/boards')).items;
+    },
+    readBoard(boardId) {
+      return request('GET', boardPath(boardId));
+    },
+    listCards(boardId, changedSince = 0) {
+      return request('GET', `${boardPath(boardId)}/cards?limit=100&changed_since=${changedSince}`);
+    },
+    readCard(boardId, cardId) {
+      return request('GET', cardPath(boardId, cardId));
+    },
+    listComments(boardId, cardId, before) {
+      return request('GET', `${cardPath(boardId, cardId)}/comments${before === undefined ? '' : `?before=${before}`}`);
+    },
+    createCard(boardId, card) {
+      return request('POST', `${boardPath(boardId)}/cards`, card);
+    },
+    moveCard(boardId, cardId, move) {
+      return request('POST', `${cardPath(boardId, cardId)}/move`, move);
+    },
+    updateCard(boardId, cardId, update) {
+      return request('POST', `${cardPath(boardId, cardId)}/update`, update);
+    },
+    commentCard(boardId, cardId, body, mentions) {
+      return request('POST', `${cardPath(boardId, cardId)}/comments`, { body, mentions });
+    },
+    proposeDecision(boardId, cardId, proposal) {
+      return request('POST', `${cardPath(boardId, cardId)}/decision`, proposal);
+    },
+    pickDecision(boardId, cardId, optionId, version) {
+      return request('POST', `${cardPath(boardId, cardId)}/decision/pick`, { option_id: optionId, version });
+    },
     async listRooms() {
       return (await request<{ items: Room[] }>('GET', '/v1/rooms')).items;
     },

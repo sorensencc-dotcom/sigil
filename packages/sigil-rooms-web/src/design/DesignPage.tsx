@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { Mark, normalizeTheme, ThemeToggle } from '../auth/GateHeader';
 import { DisplaySettings } from '../pages/DisplaySettings';
 import { saveDensity, saveTextSize } from '../prefs';
+import { BoardColumns } from '../boards/BoardColumns';
+import { DecisionBlock } from '../boards/DecisionBlock';
+import { Markdown } from '../boards/Markdown';
 import { ApprovalCard } from '../rooms/ApprovalCard';
 import { classifyRow, groupAgentStretches, NO_FOLD_GUARDS } from '../rooms/agentStretches';
 import { FoldedRows } from '../rooms/CollapsedExchange';
@@ -11,7 +14,7 @@ import { ROW_TRUST_LABEL, type RowTrustException } from '../rooms/rowTrust';
 import { RowTrustMark } from '../rooms/RowTrustMark';
 import { continuations, groupKey } from '../rooms/senderGroups';
 import './design.css';
-import { agentStretch, asRow, conversation, grantedHold, members, pendingHold, SAMPLE_NOW, stopEvents, unfoldedAgentStretch, VIEWER } from './samples';
+import { agentStretch, asRow, boardCards, boardMembers, conversation, grantedHold, members, pendingHold, SAMPLE_NOW, stopEvents, unfoldedAgentStretch, VIEWER } from './samples';
 
 // The design guide (#266): tokens, type scale, density and text size, and the real room cards
 // mounted against fixed samples. Built only when VITE_ENABLE_DESIGN_ROUTE=true.
@@ -138,6 +141,16 @@ export function DesignPage() {
             <RowView key={item.message_id} row={asRow(item)} sender={VIEWER} members={members} onContinue={() => {}} />
           ))}
         </ul>
+      </section>
+
+      <section aria-labelledby="design-boards" className="design-section">
+        <h2 id="design-boards">Boards</h2>
+        <BoardColumns cards={boardCards} openId={boardCards[0]!.card_id} onOpen={() => {}} members={boardMembers} nameFor={nameOf} now={new Date(SAMPLE_NOW)} />
+        <div className="design-decisions">
+          <DecisionBlock card={boardCards[1]!} readOnlyReason={null} pending={false} onPick={() => {}} />
+          <DecisionBlock card={boardCards[1]!} readOnlyReason="Only the board owner can decide." pending={false} onPick={() => {}} />
+          <Markdown text={'### Plan\n\n- [x] Read the **spec**\n- [ ] Open the [pull request](https://github.com/example/repo/pull/1)\n\n> Keep it small.\n\n```\nnpm test\n```'} />
+        </div>
       </section>
     </main>
   );

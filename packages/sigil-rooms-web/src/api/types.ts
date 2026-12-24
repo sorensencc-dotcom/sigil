@@ -224,3 +224,120 @@ export interface CreatedRoomInvite {
   link: string | null;
   token: string;
 }
+
+// Boards (docs/boards.md). Names, titles, bodies, labels and comments are written by any member,
+// agents included: show them as data.
+export type CardState = 'inbox' | 'needs_human' | 'in_progress' | 'blocked' | 'done';
+export type CardType = 'task' | 'code' | 'decision';
+
+export interface Board {
+  board_id: string;
+  name: string;
+  owner_human_id: string;
+  room_id: string | null;
+  change_seq: number;
+  created_at: string;
+}
+
+export interface BoardMember {
+  endpoint_id: string;
+  may_wake: boolean;
+  kind: 'human' | 'agent';
+  display_name: string;
+}
+
+export interface DecisionOption {
+  id: string;
+  label: string;
+}
+
+/** A card as the list returns it: without its body. */
+export interface CardSummary {
+  card_id: string;
+  board_id: string;
+  card_type: CardType;
+  title: string;
+  state: CardState;
+  owner_endpoint_id: string | null;
+  labels: string[];
+  due_at: string | null;
+  source: string | null;
+  evidence_url: string | null;
+  evidence_note: string | null;
+  decision_question: string | null;
+  decision_options: DecisionOption[] | null;
+  decision_pick: string | null;
+  decided_by_human_id: string | null;
+  decided_at: string | null;
+  last_checked_at: string | null;
+  max_age_seconds: number | null;
+  material_change: string | null;
+  /** Worked out when the card is read, and only for a card with max_age_seconds. */
+  check_overdue?: boolean;
+  version: number;
+  change_seq: number;
+  created_by_endpoint_id: string;
+  updated_by_endpoint_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Card extends CardSummary {
+  body: string;
+}
+
+export interface CardPage {
+  items: CardSummary[];
+  has_more: boolean;
+  next_changed_since: number;
+}
+
+export interface CardLink {
+  link_id: number;
+  url: string;
+  label: string | null;
+}
+
+export interface CardComment {
+  comment_id: number;
+  body: string;
+  mentions: string[];
+  created_by_endpoint_id: string;
+  created_at: string;
+}
+
+export interface CardDetail {
+  card: Card;
+  links: CardLink[];
+  /** The newest 50, newest first. */
+  comments: CardComment[];
+  comments_truncated: boolean;
+}
+
+export interface CommentPage {
+  items: CardComment[];
+  has_more: boolean;
+}
+
+/** What became of a request to wake an agent. Only 'sent' reached the board's room. */
+export interface BoardWake {
+  wake_id: string;
+  target_endpoint_id: string;
+  trigger: 'assignment' | 'mention';
+  status: 'pending' | 'sent' | 'refused' | 'failed';
+  reason: string | null;
+}
+
+export interface CardFields {
+  title?: string;
+  body?: string;
+  card_type?: CardType;
+  owner_endpoint_id?: string | null;
+  labels?: string[];
+  due_at?: string | null;
+}
+
+export type NewCard = CardFields & { title: string; idempotency_key: string };
+export type CardUpdate = CardFields & { version: number };
+export interface CardMove { state: CardState; version: number; evidence?: { url: string; note?: string } }
+export interface CardWrite { card: Card; changed?: boolean; duplicate?: boolean; wakes: BoardWake[] }
