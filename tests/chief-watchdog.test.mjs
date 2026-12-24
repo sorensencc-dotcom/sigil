@@ -50,6 +50,26 @@ async function waitForExit(child, ms = 500) {
   ]);
 }
 
+function readPid(pidFile) {
+  return Number(readFileSync(pidFile, 'utf8').trim());
+}
+
+test('a PID file that is missing or not yet written yields no PID', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sigil-chief-pid-'));
+  const pidFile = join(dir, 'chief.pid');
+  try {
+    assert.equal(readPid(pidFile), null);
+    for (const unfinished of ['', ' \n', '0']) {
+      writeFileSync(pidFile, unfinished);
+      assert.equal(readPid(pidFile), null, JSON.stringify(unfinished));
+    }
+    writeFileSync(pidFile, '4242');
+    assert.equal(readPid(pidFile), 4242);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 async function teardownWatchdog(child, pids, pidFile) {
   for (const pid of pids) killPid(pid, 'SIGKILL');
   if (existsSync(pidFile)) {
