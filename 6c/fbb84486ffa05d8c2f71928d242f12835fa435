@@ -1,0 +1,27 @@
+sigil/connectors/v1/mcp-memory-bridge.test.mjs
+  s_3d2ed56868cf06::t_a28d7cb5d406d9 5,7,9,14-45
+sigil/connectors/v1/mcp-memory-bridge.mjs
+  s_3d2ed56868cf06::t_6acd7adf004964 69,113,455-462
+sigil/connectors/v1/mcp-tool-definitions.golden.json
+  s_3d2ed56868cf06::t_6acd7adf004964 491-579
+sigil/connectors/v1/mcp-tool-definitions.test.mjs
+  s_3d2ed56868cf06::t_a28d7cb5d406d9 4,13-16,40-41
+CHANGELOG.md
+  s_3d2ed56868cf06::t_6acd7adf004964 10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6cfbb84486ffa05d8c2f71928d242f12835fa435",
+  "prompts": {},
+  "sessions": {
+    "s_3d2ed56868cf06": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2a971-2a24-7672-a87e-1f1b767debcb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
