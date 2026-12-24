@@ -824,3 +824,12 @@ test('recover() looks up saved invocations by id even when listRoomInvocations o
   assert.equal(s.posts.length, 2);
   assert.equal(s.posts[1].body.delivery_key, `halt:${transient.invocation_id}`);
 });
+
+test('attachment references reach the forwarded frame from the stored envelopes (#276)', async (t) => {
+  const ref = { attachment_id: 'att_1', media_type: 'image/png', bytes: 12, sha256: 'a'.repeat(64) };
+  const file = (id, seq, thread) => msg('room_1', seq, id, 'ep_web', '', { body: { text: '', attachments: [ref], mentions: [], ...(thread ? { thread_root_id: thread } : {}) } });
+  const s = setup(t, { messages: [file('msg_root', 1), file('msg_t', 4, 'msg_root')] });
+  await s.make().handle({ envelope: envelopeFor(s.relay, 'msg_t') });
+  assert.deepEqual(s.posts[0].body.trigger.attachments, [ref]);
+  assert.deepEqual(s.posts[0].body.thread[0].attachments, [ref]);
+});

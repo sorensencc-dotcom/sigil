@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createClient } from '../api/client';
 import { AuthContext } from '../auth/AuthContext';
 import { Attachments } from './Attachments';
+import type { HistoryItem } from '../api/types';
+import { renderWithClient } from '../testUtils';
+import { RoomList } from './RoomList';
+import { RowView } from './RowView';
+import { ThreadPanel } from './ThreadPanel';
 import { attachmentSummary, type AttachmentRef } from './attachmentRefs';
 
 const content = new TextEncoder().encode('file bytes');
@@ -97,5 +102,44 @@ describe('getAttachment', () => {
     const client = createClient({ baseUrl: 'http://relay', getToken: () => 't', onUnauthorized, fetchImpl: async () => new Response('', { status: 401 }) });
     await expect(client.getAttachment!('r', 'att_1')).rejects.toMatchObject({ status: 401 });
     expect(onUnauthorized).toHaveBeenCalled();
+  });
+});
+
+const file = ref('application/pdf');
+function fileOnly(seq: number, id: string, root?: string): HistoryItem {
+  return {
+    room_seq: String(seq), message_id: id, canonical_bytes: 'b',
+    envelope: { message_id: id, message_type: 'room.message', sender: { endpoint_id: 'ep_a', owner_id: 'u' }, body: { text: '', attachments: [file], ...(root ? { thread_root_id: root } : {}) }, created_at: 't' },
+  };
+}
+
+describe('attachment-only messages', () => {
+  it('shows the file in a row with no empty text, and names it in the reply preview', () => {
+    const item = fileOnly(1, 'm1');
+    const value = { client: {} } as never;
+    const view = render(
+      <AuthContext.Provider value={value}><ul>
+        <RowView row={{ key: 'm1', seq: 1n, item }} roomId="room_1" sender={null} onReply={() => {}} latestReplies={[fileOnly(2, 'm2', 'm1')]} />
+      </ul></AuthContext.Provider>,
+    );
+    expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+    expect(view.container.querySelector('li > .text')).toBeNull();
+    expect(view.container.querySelector('.reply-preview-text')).toHaveTextContent('PDF');
+    expect(screen.queryByRole('button', { name: 'Copy text' })).toBeNull();
+  });
+
+  it('shows the file on a thread root', async () => {
+    renderWithClient(<ThreadPanel roomId="room_1" rootId="m1" pending={[]} onSend={() => {}} onClose={() => {}} disabledReason={null} />, {
+      history: async () => ({ code: 'OK', items: [fileOnly(1, 'm1')], next_after_seq: '1' }),
+    });
+    expect(await screen.findByRole('list', { name: 'Attachments' })).toBeInTheDocument();
+  });
+
+  it('previews the file kind in the room list', async () => {
+    renderWithClient(<RoomList selectedId={null} onSelect={() => {}} />, {
+      listRooms: async () => [{ conversation_id: 'room_1', workspace_id: 'ws', name: 'build', description: null, created_at: 't', max_agent_turns: 6 }],
+      history: async () => ({ code: 'OK', items: [fileOnly(1, 'm1')], next_after_seq: '1' }),
+    });
+    expect(await screen.findByText(/: PDF$/)).toBeInTheDocument();
   });
 });

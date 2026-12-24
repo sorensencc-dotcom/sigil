@@ -44,7 +44,7 @@ export function MentionsView({ onOpen }: { onOpen: (mention: Mention) => void })
                 <span className="sender">{nameFor(mention.sender_endpoint_id)}</span>
                 <span className="mention-room">in {roomName(mention.conversation_id)}</span>
               </div>
-              <span className="text">{formatMentionText(mention.text || 'Attachment', nameFor)}</span>
+              <span className="text">{formatMentionText(mention.text === '' ? 'Attachment' : mention.text ?? '', nameFor)}</span>
               <div className="row-actions">
                 <button type="button" className="ghost" onClick={() => onOpen(mention)}>
                   Open in {roomName(mention.conversation_id)}

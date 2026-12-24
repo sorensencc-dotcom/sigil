@@ -1,3 +1,4 @@
+import type { AttachmentRef } from '../rooms/attachmentRefs';
 export interface Room {
   conversation_id: string;
   workspace_id: string;
@@ -9,8 +10,6 @@ export interface Room {
 
 export type RoomEventKind = 'router_decision' | 'invocation_refused' | 'invocation_stopped' | 'router_failed' | 'agent_cap_reached' | 'room_halted' | 'invocation_failed' | 'member_joined'
   | 'approval_requested' | 'approval_granted' | 'approval_cancelled' | 'approval_expired';
-
-import type { AttachmentRef } from '../rooms/attachmentRefs';
 
 export interface RoomEnvelope {
   message_id: string;
