@@ -11,6 +11,9 @@
 // the alarm when this machine, its network or the scheduler stops altogether:
 // the one failure a check running on the host cannot report itself.
 //
+// Each run also appends { at, ok, failing } to a history file (issue #433), the
+// record that outage minutes are counted from.
+//
 // Webhook and heartbeat URLs are secrets; they are read from environment
 // variables named by flags, and never printed.
 import { parseArgs } from 'node:util';
@@ -26,10 +29,12 @@ export const HEALTH_USAGE = `usage: sigil health check [--service-config path] [
   [--backup-status path] [--max-backup-age-hours 36] [--max-job-backlog 50] [--max-job-age-minutes 15]
   [--max-stream-disconnects 10]
   [--alert-webhook-env SIGIL_ALERT_WEBHOOK_URL] [--alert-format text|slack|discord] [--heartbeat-url-env SIGIL_HEARTBEAT_URL]
-  [--state path] [--realert-minutes 60] [--json]
+  [--state path] [--history path] [--realert-minutes 60] [--json]
 Exit 0: every check passed. Exit 1: at least one check failed. Exit 2: usage.`;
 
 export const DEFAULT_HEALTH_STATE = path.join('.sigil', 'health-state.json');
+// Written beside the state file unless --history names another path.
+export const HEALTH_HISTORY_NAME = 'health-history.jsonl';
 const DEFAULT_RELAY_PORT = 8791;
 const REQUEST_TIMEOUT_MS = 8000;
 
@@ -173,6 +178,18 @@ export function alertRequest(lines, format) {
   return { headers: { 'content-type': 'text/plain; charset=utf-8', title: 'Sigil health check' }, body: lines.join('\n') };
 }
 
+/** Appends one history line. Never throws: the history must not cost an alert or change the exit code. */
+export function appendHealthHistory(historyPath, results, { now }) {
+  const failing = results.filter((r) => !r.ok).map((r) => r.name);
+  try {
+    fs.mkdirSync(path.dirname(historyPath), { recursive: true });
+    fs.appendFileSync(historyPath, `${JSON.stringify({ at: now.toISOString(), ok: failing.length === 0, failing })}\n`);
+    return 'recorded';
+  } catch (error) {
+    return `failed (${error.code ?? 'error'})`;
+  }
+}
+
 async function defaultQueryFactory(databaseUrl) {
   const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 5000 });
@@ -199,6 +216,7 @@ export async function runHealthCheck(argv, { env = process.env, now = () => new 
         'alert-format': { type: 'string' },
         'heartbeat-url-env': { type: 'string' },
         state: { type: 'string' },
+        history: { type: 'string' },
         'realert-minutes': { type: 'string' },
         json: { type: 'boolean', default: false },
       },
@@ -220,6 +238,7 @@ export async function runHealthCheck(argv, { env = process.env, now = () => new 
   const databaseUrl = values['database-url'] ?? env.SIGIL_DATABASE_URL;
   const publicUrls = values['public-url'] ?? (env.SIGIL_HEALTH_PUBLIC_URLS ? env.SIGIL_HEALTH_PUBLIC_URLS.split(',').map((s) => s.trim()).filter(Boolean) : []);
   const statePath = values.state ?? DEFAULT_HEALTH_STATE;
+  const historyPath = values.history ?? path.join(path.dirname(statePath), HEALTH_HISTORY_NAME);
   const realertMinutes = positiveNumber(values['realert-minutes'], 60, '--realert-minutes');
   const maxJobBacklog = positiveNumber(values['max-job-backlog'], 50, '--max-job-backlog');
   const maxJobAgeMinutes = positiveNumber(values['max-job-age-minutes'], 15, '--max-job-age-minutes');
@@ -249,6 +268,8 @@ export async function runHealthCheck(argv, { env = process.env, now = () => new 
   }
   const backup = checkBackupStatus(values['backup-status'] ?? DEFAULT_STATUS_FILE, { now: at, maxAgeHours: maxBackupAgeHours, required: Boolean(values['backup-status']) });
   if (backup) results.push(backup);
+  // Before any alert is sent, so a lost alert or an interrupted run still leaves its line.
+  const history = appendHealthHistory(historyPath, results, { now: at });
 
   const plan = planAlerts(results, previous, { now: at, realertMinutes });
   const delivery = { alert: plan.lines.length ? (webhookUrl ? 'pending' : 'no webhook set') : 'none', heartbeat: 'skipped' };
@@ -277,9 +298,10 @@ export async function runHealthCheck(argv, { env = process.env, now = () => new 
     writeFileAtomicSync(statePath, `${JSON.stringify({ ...plan.state, streams: streams ?? previous.streams }, null, 2)}\n`);
   }
 
-  if (values.json) out(JSON.stringify({ ok: allOk, checks: results, alert: delivery.alert, heartbeat: delivery.heartbeat }));
+  if (values.json) out(JSON.stringify({ ok: allOk, checks: results, alert: delivery.alert, heartbeat: delivery.heartbeat, history }));
   else {
     for (const r of results) out(`${r.ok ? 'ok  ' : 'FAIL'} ${labelFor(r.name)}: ${r.detail}`);
+    if (history !== 'recorded') out(`history: ${history}`);
     out(`alert: ${delivery.alert}; heartbeat: ${delivery.heartbeat}`);
   }
   return allOk ? 0 : 1;
