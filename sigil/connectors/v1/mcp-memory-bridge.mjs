@@ -66,7 +66,7 @@ export const HANDOFF_MEMORY_TOOL = deepFreeze({
   },
 });
 
-const FALLBACK_TOOLS = [
+export const FALLBACK_TOOLS = deepFreeze([
   {
     name: 'query_context_cache',
     description: 'Search the knowledge base context cache by query string.',
@@ -110,7 +110,7 @@ const FALLBACK_TOOLS = [
       additionalProperties: false
     }
   }
-];
+]);
 
 function createFallbackKb() {
   return {
@@ -452,16 +452,14 @@ export function createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKe
       } else {
         rpcResponse = kb.processRpcMessage(db, rpcMessage);
         if (rpcMessage?.method === 'tools/list' && Array.isArray(rpcResponse?.result?.tools)) {
-          const hasTool = rpcResponse.result.tools.some((tool) => tool?.name === HANDOFF_MEMORY_TOOL.name);
-          if (!hasTool) {
-            rpcResponse = {
-              ...rpcResponse,
-              result: {
-                ...rpcResponse.result,
-                tools: [...rpcResponse.result.tools, HANDOFF_MEMORY_TOOL],
-              },
-            };
-          }
+          const upstream = rpcResponse.result.tools.filter((tool) => tool?.name !== HANDOFF_MEMORY_TOOL.name);
+          rpcResponse = {
+            ...rpcResponse,
+            result: {
+              ...rpcResponse.result,
+              tools: [...upstream, HANDOFF_MEMORY_TOOL],
+            },
+          };
         }
       }
 

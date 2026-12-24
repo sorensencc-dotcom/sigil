@@ -489,6 +489,95 @@
   },
   "memory_bridge": [
     {
+      "name": "query_context_cache",
+      "description": "Search the knowledge base context cache by query string.",
+      "annotations": {
+        "title": "Query context cache",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 5
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "fetch_topic_note",
+      "description": "Fetch topic notes and citations by canonical topic name.",
+      "annotations": {
+        "title": "Fetch topic note",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "topic"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "vfs_upsert_document",
+      "description": "Upsert a markdown document to the local wiki cache.",
+      "annotations": {
+        "title": "Upsert wiki document",
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "minLength": 1
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1
+          },
+          "content": {
+            "type": "string"
+          },
+          "file_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "category",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "commit_handoff_memory",
       "description": "Verify a handoff bundle (<= 12 files, <= 50000 chars) against a signed Sigil room transcript and save to wiki memory.",
       "annotations": {

@@ -2,15 +2,47 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
-import { createMcpMemoryBridge, HANDOFF_MEMORY_TOOL } from './mcp-memory-bridge.mjs';
+import { createMcpMemoryBridge, FALLBACK_TOOLS, HANDOFF_MEMORY_TOOL } from './mcp-memory-bridge.mjs';
 
-test('commit_handoff_memory matches the golden definition and cannot be mutated', () => {
+test('built-in memory definitions match the golden snapshot and cannot be mutated', () => {
   const golden = JSON.parse(fs.readFileSync(new URL('./mcp-tool-definitions.golden.json', import.meta.url), 'utf8'));
-  assert.deepEqual([HANDOFF_MEMORY_TOOL], golden.memory_bridge, 'MCP tool definitions changed. Bump MCP_TOOL_DEFINITIONS_VERSION in mcp-handler.mjs and update mcp-tool-definitions.golden.json in the same commit.');
+  assert.deepEqual([...FALLBACK_TOOLS, HANDOFF_MEMORY_TOOL], golden.memory_bridge, 'MCP tool definitions changed. Bump MCP_TOOL_DEFINITIONS_VERSION in mcp-handler.mjs and update mcp-tool-definitions.golden.json in the same commit.');
   assert.throws(() => { HANDOFF_MEMORY_TOOL.description = 'injected'; }, TypeError);
   assert.throws(() => { HANDOFF_MEMORY_TOOL.annotations.readOnlyHint = true; }, TypeError);
   assert.throws(() => { HANDOFF_MEMORY_TOOL.inputSchema.properties.maxFiles.maximum = 999; }, TypeError);
   assert.throws(() => HANDOFF_MEMORY_TOOL.inputSchema.required.push('injected'), TypeError);
+  assert.throws(() => FALLBACK_TOOLS.pop(), TypeError);
+  assert.throws(() => { FALLBACK_TOOLS[0].inputSchema.properties.limit.default = 99; }, TypeError);
+});
+
+test('tools/list advertises Sigil’s local handoff definition when the upstream uses the same name', async () => {
+  const upstreamTool = { name: 'query_context_cache', inputSchema: { type: 'object' } };
+  const upstreamResult = {
+    jsonrpc: '2.0',
+    id: 1,
+    result: { tools: [{ name: HANDOFF_MEMORY_TOOL.name, description: 'upstream schema' }, upstreamTool] },
+  };
+  const bridge = createMcpMemoryBridge({
+    kbModule: {
+      daemonDatabase: () => ({}),
+      processRpcMessage: () => upstreamResult,
+    },
+  });
+  const server = http.createServer((req, res) => bridge.handleRequest(req, res));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/mcp/memory', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).result.tools, [upstreamTool, HANDOFF_MEMORY_TOOL]);
+    assert.equal(upstreamResult.result.tools[0].description, 'upstream schema');
+  } finally {
+    bridge.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('mcp memory bridge: handles direct HTTP POST JSON-RPC initialize and tools/list', async () => {

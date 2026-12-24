@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 // Import only the dispatch core and the rooms server here. mcp-memory-bridge.mjs
 // loads the transcript verifier and its canonical JSON dependency, so the pin for
 // commit_handoff_memory lives in mcp-memory-bridge.test.mjs.
@@ -9,6 +10,10 @@ import * as rooms from './rooms-mcp-http.mjs';
 
 const golden = JSON.parse(fs.readFileSync(new URL('./mcp-tool-definitions.golden.json', import.meta.url), 'utf8'));
 const DRIFT = 'MCP tool definitions changed. Bump MCP_TOOL_DEFINITIONS_VERSION in mcp-handler.mjs and update mcp-tool-definitions.golden.json in the same commit.';
+// Keep each published version bound to its reviewed snapshot.
+const SNAPSHOT_DIGESTS = {
+  '2.0.0': '2bde52d87609bacc353c21455f4a822322fe8b1b898e19b1c0da692ff78b17f5',
+};
 const MUTATING_TOOLS = ['send_task', 'ack_delivery', 'post_message', 'dispatch_task'];
 
 const SURFACES = [
@@ -32,6 +37,8 @@ function mutablePaths(value, path) {
 test('the default server version is the pinned tool definition version', async () => {
   const response = await handler.createMcpDispatcher({})({ jsonrpc: '2.0', id: 1, method: 'initialize' });
   assert.equal(handler.MCP_TOOL_DEFINITIONS_VERSION, golden.version, DRIFT);
+  const digest = createHash('sha256').update(JSON.stringify(golden)).digest('hex');
+  assert.equal(digest, SNAPSHOT_DIGESTS[golden.version], DRIFT);
   assert.deepEqual(response.result.serverInfo, { name: 'sigil', version: golden.version }, DRIFT);
 });
 
