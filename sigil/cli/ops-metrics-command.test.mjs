@@ -185,6 +185,25 @@ test('metrics: a fully covered window reports a met streak and states its timezo
   assert.equal(json.mention_to_reply.median_seconds, UNKNOWN, 'no replies is not a zero-second median');
 });
 
+test('metrics: samples a few seconds off the 5-minute mark still cover the day', async (t) => {
+  const health = [];
+  for (let i = 0, ms = at('2026-11-20T00:00:00Z').getTime(); ms <= NOW.getTime(); i += 1, ms += 5 * MIN) {
+    health.push({ at: new Date(ms + (i * 137) % 4000).toISOString(), ok: true, failing: [] });
+  }
+  const days = summarizeHealth(health, { start: at('2026-12-01T00:00:00Z'), end: NOW });
+  assert.equal(days.get('2026-12-10').unknownMinutes, 0);
+  assert.equal(days.get('2026-12-10').upMinutes, 1440);
+  const { json } = await report(t, { health, workarounds: [], verify: [] });
+  assert.equal(json.streak.met, true);
+});
+
+test('metrics: a missing or unreadable verify log makes days unknown; a week without a run does not', async (t) => {
+  const base = { health: cleanHealth(), workarounds: [] };
+  assert.equal((await report(t, base)).json.streak.days, UNKNOWN);
+  assert.equal((await report(t, { ...base, verify: [{ at: 'not a time' }] })).json.streak.days, UNKNOWN);
+  assert.equal((await report(t, { ...base, verify: [] })).json.streak.met, true);
+});
+
 test('metrics: missing logs give unknown, never zero or clean', async (t) => {
   const { json, text } = await report(t);
   assert.equal(json.outage.outage_minutes, UNKNOWN);
@@ -200,7 +219,7 @@ test('metrics: missing logs give unknown, never zero or clean', async (t) => {
 });
 
 test('metrics: a workaround, failed delivery, failed verify or failed invocation breaks the streak; a refusal does not', async (t) => {
-  const base = { health: cleanHealth(), workarounds: [] };
+  const base = { health: cleanHealth(), workarounds: [], verify: [] };
   const streakDays = async (options) => (await report(t, { ...base, ...options })).json.streak;
   assert.deepEqual((await streakDays({ workarounds: [{ at: '2026-12-20T10:00:00Z', note: 'used Slack' }] })).days, 3);
   assert.equal((await streakDays({ db: fakeDb({ rows: { deliveries: [{ day: '2026-12-21', state: 'dead_letter', n: 1 }] } }) })).days, 2);
@@ -215,12 +234,12 @@ test('metrics: --days below the streak target still looks back far enough, and t
   const { json } = await report(t, { db, health: cleanHealth(), workarounds: [], args: ['--days', '3'] });
   assert.equal(json.days.length, 3);
   assert.deepEqual(json.failures.deliveries, { dead_letter: 0, processing_failed: 1, delivery_rejected: 0 });
-  const ok = await report(t, { health: cleanHealth(), workarounds: [], args: ['--days', '3'] });
+  const ok = await report(t, { health: cleanHealth(), workarounds: [], verify: [], args: ['--days', '3'] });
   assert.equal(ok.json.streak.met, true);
 });
 
 test('metrics: days before the room existed are left out instead of shown as zero', async (t) => {
-  const { json } = await report(t, { db: fakeDb({ createdAt: '2026-12-20T15:00:00Z' }), health: cleanHealth(), workarounds: [] });
+  const { json } = await report(t, { db: fakeDb({ createdAt: '2026-12-20T15:00:00Z' }), health: cleanHealth(), workarounds: [], verify: [] });
   assert.equal(json.days[0].day, '2026-12-20');
   assert.equal(json.streak.days, 4);
   assert.equal(json.streak.stopped_by, 'room_created');

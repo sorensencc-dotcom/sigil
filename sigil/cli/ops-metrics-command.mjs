@@ -29,7 +29,7 @@ const MAX_DAYS = 366;
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
-const INCIDENT_DEFINITION = 'An incident day has a failing health check, a failed or dead-letter delivery in the room, a dead-letter or rejected relay job (relay-wide), a failed invocation, or a failed verify. Refused invocations are not incidents. A day with any health gap or an unreadable source is unknown. A week without a verify run does not affect the streak.';
+const INCIDENT_DEFINITION = 'An incident day has a failing health check, a failed or dead-letter delivery in the room, a dead-letter or rejected relay job (relay-wide), a failed invocation, or a failed verify. Refused invocations are not incidents. A day with any health gap or an unreadable source is unknown. A week without a verify run does not affect the streak, as long as the verify log exists.';
 
 const usageError = (message, usage) => Object.assign(new Error(`${message}\n${usage}`), { exitCode: 2 });
 const parse = (argv, options, usage) => {
@@ -87,10 +87,12 @@ function healthKind({ ok, failing }) {
  * Returns a Map of day to minutes.
  */
 export function summarizeHealth(records, { start, end, maxGapMinutes = MAX_HEALTH_GAP_MINUTES }) {
+  // Whole milliseconds until the end: summing fractional minutes would leave a
+  // residue, and a fully covered day would then count as having a gap.
   const days = new Map(dayKeys(start, end).map((day) => {
     const from = Date.parse(`${day}T00:00:00.000Z`);
-    const minutes = (Math.min(from + DAY_MS, end.getTime()) - from) / MINUTE_MS;
-    return [day, { upMinutes: 0, outageMinutes: 0, otherFailingMinutes: 0, unknownMinutes: minutes, failingSamples: 0 }];
+    const ms = Math.min(from + DAY_MS, end.getTime()) - from;
+    return [day, { upMinutes: 0, outageMinutes: 0, otherFailingMinutes: 0, unknownMinutes: ms, failingSamples: 0 }];
   }));
   const samples = records
     .map((r) => ({ ms: Date.parse(r.at), kind: healthKind(r) }))
@@ -105,10 +107,13 @@ export function summarizeHealth(records, { start, end, maxGapMinutes = MAX_HEALT
     while (from < until) {
       const to = Math.min(until, dayStart(from).getTime() + DAY_MS);
       const day = days.get(dayKey(from));
-      day[sample.kind] += (to - from) / MINUTE_MS;
-      day.unknownMinutes -= (to - from) / MINUTE_MS;
+      day[sample.kind] += to - from;
+      day.unknownMinutes -= to - from;
       from = to;
     }
+  }
+  for (const day of days.values()) {
+    for (const key of ['upMinutes', 'outageMinutes', 'otherFailingMinutes', 'unknownMinutes']) day[key] /= MINUTE_MS;
   }
   return days;
 }
@@ -274,7 +279,7 @@ export function buildReport({ roomId, days, start, lookback, end, db, databaseEr
     const noted = workaroundsAll.notes.filter((n) => dayKey(n.at) === day).length;
     const dirty = outage.failing_samples > 0 || healthDay.outageMinutes > 0 || healthDay.otherFailingMinutes > 0
       || (db && incidentCount(failures) > 0) || verifyFailures > 0 || noted > 0;
-    const incomplete = !db || workaroundsAll.count === UNKNOWN || healthDay.unknownMinutes > 0;
+    const incomplete = !db || workaroundsAll.count === UNKNOWN || !verify.found || verify.invalidLines > 0 || healthDay.unknownMinutes > 0;
     const message = db?.messages.find((m) => m.day === day);
     return {
       day,
