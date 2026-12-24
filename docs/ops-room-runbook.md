@@ -29,6 +29,8 @@ node bin/sigil.mjs init ops-reporter --kind agent --owner <operator owner_id> --
   your service config.
 
 This writes `.sigil/ops-reporter.identity.json` and prints the endpoint id.
+Reuse an existing dedicated identity on repeat setup. Running `sigil init`
+with the same name replaces its identity file and registry entry.
 Restart the relay (`sigil service stop`, then `sigil service start`).
 
 Then create the room and add the reporter, both with the identity file behind
@@ -85,7 +87,7 @@ relay URL are right:
 
 ```powershell
 $report = @('room', 'report', '--identity', '.sigil\ops-reporter.identity.json', '--relay-url', 'http://127.0.0.1:8791',
-  '--room', '<room id>', '--from-report', 'C:\dev\_status-feed\ironbots_daily_report.json', '--state', '.sigil\ops-report-state.json')
+  '--room', '<room id>', '--from-report', 'C:\dev\_status-feed\ironbots_daily_report.json', '--state', '.sigil\ops-report-state-<room id>.json')
 node bin\sigil.mjs @report
 ```
 
@@ -107,9 +109,9 @@ script turns every path into an absolute one. Change the defaults with
 `-ReportTime`, `-ArchiveDay`, `-ArchiveTime`, `-ReportPath`, `-StatePath` and
 `-RelayUrl`. `-Unregister` removes both tasks.
 
-- `-StatePath` defaults to `.sigil\ops-report-state.json` in this checkout. It
-  records the last post and any unfinished one, so use the same file for manual
-  runs. Keep it on a local disk.
+- `-StatePath` defaults to `.sigil\ops-report-state-<room id>.json` in this checkout.
+  Use that same file for manual runs. Keep it on a local disk and dedicate it to
+  this one room and reporter.
 - Archives hold the full text of the room. Choose a folder only you can read.
 - The archive reads the database through the service config. An S4U task cannot
   read Windows Credential Manager, so `SIGIL_DATABASE_URL` must come from the
@@ -196,7 +198,11 @@ failed deliveries, approval time, outage minutes, workarounds and the weekly
 verify pass rate. The suggested bar is 14 days in a row with no incident and no
 workaround. It reads the relay database (`SIGIL_DATABASE_URL`) and the local logs
 under `.sigil`, so run it from the repo root on the relay host. Outage minutes
-come from the health check task in `docs/backup-runbook.md`.
+come from the health check task in `docs/backup-runbook.md`. If that task uses
+a custom `--history` or `--state` path, pass the matching history path to
+`sigil ops metrics --health-history`. To retain daily snapshots, save the
+output of `sigil ops metrics --room <room id> --service-config .sigil/service.json --json`
+to a dated file in a private folder. Use UTF-8 when redirecting from PowerShell.
 
 Whenever you go around Sigil to get something done, record it at once:
 

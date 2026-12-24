@@ -146,6 +146,9 @@ test('summarizeVerify filters the room, rates runs, and marks a week without a r
   ]);
   const none = summarizeVerify({ found: true, records: [], invalidLines: 0 }, { roomId: 'room_ops', start: at('2026-12-04T00:00:00Z'), end: NOW });
   assert.equal(none.pass_rate, UNKNOWN);
+  const corrupt = summarizeVerify({ found: true, records: rows, invalidLines: 1 }, { roomId: 'room_ops', start: at('2026-12-04T00:00:00Z'), end: NOW });
+  assert.equal(corrupt.pass_rate, UNKNOWN);
+  assert.deepEqual(corrupt.weeks.map((week) => week.status), [UNKNOWN, 'fail', UNKNOWN]);
 });
 
 test('summarizeWorkarounds: a missing log or an unreadable line is unknown, an empty log is zero', () => {
@@ -202,6 +205,15 @@ test('metrics: a missing or unreadable verify log makes days unknown; a week wit
   assert.equal((await report(t, base)).json.streak.days, UNKNOWN);
   assert.equal((await report(t, { ...base, verify: [{ at: 'not a time' }] })).json.streak.days, UNKNOWN);
   assert.equal((await report(t, { ...base, verify: [] })).json.streak.met, true);
+});
+
+test('metrics: a malformed health record makes outage duration unknown while retaining known failing samples', async (t) => {
+  const health = [...cleanHealth(), { at: 'invalid' }, { at: '2026-12-24T10:01:00Z', ok: false, failing: ['relay_health'] }];
+  const { json } = await report(t, { health, workarounds: [], verify: [] });
+  assert.equal(json.outage.outage_minutes, UNKNOWN);
+  assert.equal(json.outage.failing_samples, 1);
+  assert.equal(json.days.at(-1).status, 'dirty');
+  assert.equal(json.days.at(-2).status, UNKNOWN);
 });
 
 test('metrics: missing logs give unknown, never zero or clean', async (t) => {

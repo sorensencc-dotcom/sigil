@@ -10,6 +10,7 @@
 // .sigil folder and files are written owner-only; the record holds entry
 // numbers and message ids, never message text.
 import { parseArgs } from 'node:util';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadServiceConfigFile } from './service-config.mjs';
@@ -28,8 +29,14 @@ function usageError(message) {
   return Object.assign(new Error(`${message}\n${ROOM_ARCHIVE_USAGE}`), { exitCode: 2 });
 }
 
-// A refused connection can be an AggregateError with an empty message.
-const describeError = (error) => String(error.message || error.code || 'unknown error').slice(0, 300);
+function describeError(error) {
+  if (error.archiveProblem) return error.archiveProblem;
+  return /^[A-Z0-9_]+$/.test(error.code ?? '') ? error.code : 'unexpected error';
+}
+
+function archiveError(archiveProblem) {
+  return Object.assign(new Error(archiveProblem), { archiveProblem });
+}
 
 function readPinnedKeys(file) {
   try {
@@ -37,14 +44,14 @@ function readPinnedKeys(file) {
     const keys = Array.isArray(doc) ? doc : doc.keys;
     if (!Array.isArray(keys)) throw new Error('expected an array of keys or a transcript with a keys array');
     return keys;
-  } catch (error) {
-    throw new Error(`cannot read --pin ${file}: ${error.message}`);
+  } catch {
+    throw archiveError('cannot read --pin as a key list');
   }
 }
 
 function archiveNameFor(roomId, at) {
   const room = roomId.replace(/[^A-Za-z0-9._@-]/g, '_');
-  return `${room}-${at.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')}.json`;
+  return `${room}-${at.toISOString().replace(/[-:]/g, '')}-${randomUUID()}.json`;
 }
 
 async function defaultOpenRepository(databaseUrl) {
@@ -58,11 +65,15 @@ async function defaultOpenRepository(databaseUrl) {
 /** Fills in `record` as it goes, so a failure part way keeps what was already known. */
 async function archiveRoom(values, record, { env, at, openRepository }) {
   if (values['service-config']) {
-    const config = loadServiceConfigFile(values['service-config']);
-    if (config.secrets) loadServiceSecrets({ ...config.secrets, required: [] }, { env });
+    try {
+      const config = loadServiceConfigFile(values['service-config']);
+      if (config.secrets) loadServiceSecrets({ ...config.secrets, required: [] }, { env });
+    } catch (error) {
+      throw archiveError(`cannot load --service-config (${describeError(error)})`);
+    }
   }
   const databaseUrl = values['database-url'] ?? env.SIGIL_DATABASE_URL;
-  if (!databaseUrl) throw new Error('needs --database-url or SIGIL_DATABASE_URL');
+  if (!databaseUrl) throw archiveError('needs --database-url or SIGIL_DATABASE_URL');
   const pinnedKeys = values.pin ? readPinnedKeys(values.pin) : [];
 
   const db = await openRepository(databaseUrl);
@@ -74,7 +85,7 @@ async function archiveRoom(values, record, { env, at, openRepository }) {
   }
   record.entries = transcript.count;
   // An unknown room id exports as an empty transcript, and an empty transcript verifies.
-  if (transcript.count === 0) throw new Error(`room ${values.room} has no entries, or does not exist`);
+  if (transcript.count === 0) throw archiveError('room has no entries, or does not exist');
 
   const file = path.join(values['out-dir'] ?? DEFAULT_ARCHIVE_DIR, archiveNameFor(values.room, at));
   writeFileAtomicSync(file, `${JSON.stringify(transcript, null, 2)}\n`, { mode: 0o600 });
@@ -115,19 +126,19 @@ export async function runRoomArchive(argv, { env = process.env, now = () => new 
     record.problems = [`archive failed: ${describeError(error)}`];
   }
 
+  const recordPath = values.record ?? DEFAULT_ROOM_VERIFY_RECORD;
+  try {
+    fs.mkdirSync(path.dirname(recordPath), { recursive: true });
+    fs.appendFileSync(recordPath, `${JSON.stringify(record)}\n`, { mode: 0o600 });
+  } catch (error) {
+    throw new Error(`cannot record the result in ${recordPath}: ${error.message}`);
+  }
+
   if (values.json) out(JSON.stringify(record));
   else if (record.ok) out(`archived and verified ${record.entries} entries from room ${record.room_id} to ${record.file}`);
   else {
     out(`FAILED: ${record.problems.length} problem(s) archiving room ${record.room_id}${record.file ? ` to ${record.file}` : ''}`);
     for (const problem of record.problems) out(problem);
-  }
-
-  const recordPath = values.record ?? DEFAULT_ROOM_VERIFY_RECORD;
-  try {
-    fs.mkdirSync(path.dirname(recordPath), { recursive: true });
-    fs.appendFileSync(recordPath, `${JSON.stringify(record)}\n`);
-  } catch (error) {
-    throw new Error(`cannot record the result in ${recordPath}: ${error.message}`);
   }
   return record.ok ? 0 : 1;
 }

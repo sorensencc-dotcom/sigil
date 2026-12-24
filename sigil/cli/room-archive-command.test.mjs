@@ -48,13 +48,15 @@ test('defaults stay under the gitignored .sigil folder, because exports hold pla
 test('a good room is exported to a dated file that verifies, and one passing line is recorded', async (t) => {
   const s = setup(t);
   assert.equal(await s.run(), 0);
-  const file = path.join(s.outDir, 'room_test-20261224T120000Z.json');
+  const [{ file }] = s.records();
+  assert.match(path.basename(file), /^room_test-20261224T120000\.000Z-[a-f0-9-]+\.json$/);
   assert.deepEqual(s.records(), [{ at: NOW.toISOString(), room_id: 'room_test', ok: true, entries: 4, problems: [], file }]);
   assert.equal(await runVerify([file], { out: () => {} }), 0);
   assert.deepEqual([s.opened, s.closed()], [[DB], 1]);
 
-  assert.equal(await s.run([], { now: () => new Date(NOW.getTime() + 60000) }), 0);
+  assert.equal(await s.run(), 0);
   assert.equal(s.records().length, 2);
+  assert.notEqual(s.records()[1].file, file);
   assert.equal(fs.readdirSync(s.outDir).length, 2);
 });
 
@@ -88,7 +90,8 @@ test('export failures are recorded and exit 1', async (t) => {
   let closed = false;
   const lost = setup(t, { openRepository: async () => ({ repository: { listRoomMessages: async () => { throw new Error('connection terminated'); } }, close: async () => { closed = true; } }) });
   assert.equal(await lost.run(), 1);
-  assert.deepEqual(lost.records()[0].problems, ['archive failed: connection terminated']);
+  assert.deepEqual(lost.records()[0].problems, ['archive failed: unexpected error']);
+  assert.ok(lost.lines.every((line) => !line.includes('connection terminated')));
   assert.equal(closed, true);
 
   const noDatabase = setup(t);
@@ -133,7 +136,7 @@ test('a room id cannot steer the export out of --out-dir', async (t) => {
   await runRoomArchive(['--room', '../../room:x', '--out-dir', s.outDir, '--record', s.record], s.deps);
   const [name, ...others] = fs.readdirSync(s.outDir);
   assert.deepEqual(others, []);
-  assert.match(name, /^[A-Za-z0-9._@-]+-20261224T120000Z\.json$/);
+  assert.match(name, /^[A-Za-z0-9._@-]+-20261224T120000\.000Z-[a-f0-9-]+\.json$/);
 });
 
 test('--json prints the recorded line; bad usage exits 2 and records nothing', async (t) => {

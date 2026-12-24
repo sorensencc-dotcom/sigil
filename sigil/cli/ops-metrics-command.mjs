@@ -86,7 +86,7 @@ function healthKind({ ok, failing }) {
  * then all of it is unknown, as is the time before the first sample.
  * Returns a Map of day to minutes.
  */
-export function summarizeHealth(records, { start, end, maxGapMinutes = MAX_HEALTH_GAP_MINUTES }) {
+export function summarizeHealth(records, { start, end, maxGapMinutes = MAX_HEALTH_GAP_MINUTES, canEstimate = true }) {
   // Whole milliseconds until the end: summing fractional minutes would leave a
   // residue, and a fully covered day would then count as having a gap.
   const days = new Map(dayKeys(start, end).map((day) => {
@@ -102,7 +102,7 @@ export function summarizeHealth(records, { start, end, maxGapMinutes = MAX_HEALT
     const sampleDay = days.get(dayKey(sample.ms));
     if (sampleDay && sample.kind !== 'upMinutes') sampleDay.failingSamples += 1;
     const until = samples[i + 1]?.ms ?? end.getTime();
-    if (until - sample.ms > maxGapMinutes * MINUTE_MS) continue;
+    if (!canEstimate || until - sample.ms > maxGapMinutes * MINUTE_MS) continue;
     let from = Math.max(sample.ms, start.getTime());
     while (from < until) {
       const to = Math.min(until, dayStart(from).getTime() + DAY_MS);
@@ -120,6 +120,7 @@ export function summarizeHealth(records, { start, end, maxGapMinutes = MAX_HEALT
 
 /** Pass rate over runs, plus whole 7-day blocks ending today so a missed week shows. */
 export function summarizeVerify(log, { roomId, start, end, notBefore = start }) {
+  const complete = log.found && log.invalidLines === 0;
   const runs = log.records.filter((r) => r.room_id === roomId && inWindow(r, { start, end }));
   const passed = runs.filter((r) => r.ok).length;
   const weeks = [];
@@ -129,12 +130,17 @@ export function summarizeVerify(log, { roomId, start, end, notBefore = start }) 
     if (week.to < dayKey(notBefore)) break;
     const inWeek = runs.filter((r) => dayKey(r.at) >= week.from && dayKey(r.at) <= week.to);
     const weekPassed = inWeek.filter((r) => r.ok).length;
-    weeks.unshift({ ...week, runs: inWeek.length, passed: weekPassed, status: inWeek.length === 0 ? UNKNOWN : weekPassed === inWeek.length ? 'pass' : 'fail' });
+    weeks.unshift({
+      ...week,
+      runs: complete ? inWeek.length : UNKNOWN,
+      passed: complete ? weekPassed : UNKNOWN,
+      status: weekPassed < inWeek.length ? 'fail' : complete && inWeek.length ? 'pass' : UNKNOWN,
+    });
   }
   return {
-    runs: log.found ? runs.length : UNKNOWN,
-    passed: log.found ? passed : UNKNOWN,
-    pass_rate: runs.length ? passed / runs.length : UNKNOWN,
+    runs: complete ? runs.length : UNKNOWN,
+    passed: complete ? passed : UNKNOWN,
+    pass_rate: complete && runs.length ? passed / runs.length : UNKNOWN,
     weeks,
     failed_days: runs.filter((r) => !r.ok).map((r) => dayKey(r.at)),
   };
@@ -267,7 +273,7 @@ function outageFigures(days) {
 /** Joins the database result (null when it could not be read) and the logs. Pure. */
 export function buildReport({ roomId, days, start, lookback, end, db, databaseError = null, health, verify, workarounds }) {
   const firstDay = db ? dayKey(db.room.created_at) : '';
-  const healthDays = summarizeHealth(health.records, { start: lookback, end });
+  const healthDays = summarizeHealth(health.records, { start: lookback, end, canEstimate: health.invalidLines === 0 });
   const verifyAll = summarizeVerify(verify, { roomId, start: lookback, end });
   const workaroundsAll = summarizeWorkarounds(workarounds, { start: lookback, end });
 
@@ -279,7 +285,7 @@ export function buildReport({ roomId, days, start, lookback, end, db, databaseEr
     const noted = workaroundsAll.notes.filter((n) => dayKey(n.at) === day).length;
     const dirty = outage.failing_samples > 0 || healthDay.outageMinutes > 0 || healthDay.otherFailingMinutes > 0
       || (db && incidentCount(failures) > 0) || verifyFailures > 0 || noted > 0;
-    const incomplete = !db || workaroundsAll.count === UNKNOWN || !verify.found || verify.invalidLines > 0 || healthDay.unknownMinutes > 0;
+    const incomplete = !db || workaroundsAll.count === UNKNOWN || verifyAll.runs === UNKNOWN || healthDay.unknownMinutes > 0;
     const message = db?.messages.find((m) => m.day === day);
     return {
       day,
@@ -290,7 +296,7 @@ export function buildReport({ roomId, days, start, lookback, end, db, databaseEr
       outage_minutes: outage.outage_minutes,
       other_failing_minutes: outage.other_failing_minutes,
       unknown_minutes: outage.unknown_minutes,
-      verify_failures: verify.found ? verifyFailures : UNKNOWN,
+      verify_failures: verifyAll.runs === UNKNOWN && verifyFailures === 0 ? UNKNOWN : verifyFailures,
       workarounds: workaroundsAll.count === UNKNOWN && noted === 0 ? UNKNOWN : noted,
     };
   });

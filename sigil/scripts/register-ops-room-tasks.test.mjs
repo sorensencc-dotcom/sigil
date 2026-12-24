@@ -76,7 +76,7 @@ test('register-ops-room-tasks.ps1 defaults to the daily fleet report and a state
   const res = runScript(['-Room', 'room_test_1', '-Identity', 'reporter.identity.json', '-ServiceConfig', 'service.json', '-ArchiveDir', 'archive', '-NodePath', process.execPath, '-TaskPath', '\\SigilTest\\', '-WhatIf'], dir);
   assert.equal(res.status, 0, res.stderr);
   const [report] = JSON.parse(res.stdout.slice(res.stdout.indexOf('[')));
-  assert.ok(report.Arguments.endsWith(`--from-report "C:\\dev\\_status-feed\\ironbots_daily_report.json" --state "${path.join(repoRoot, '.sigil', 'ops-report-state.json')}"`), report.Arguments);
+  assert.ok(report.Arguments.endsWith(`--from-report "C:\\dev\\_status-feed\\ironbots_daily_report.json" --state "${path.join(repoRoot, '.sigil', 'ops-report-state-room_test_1.json')}"`), report.Arguments);
 });
 
 test('register-ops-room-tasks.ps1 rejects a room name, and -Unregister needs no room', windowsOnly, (t) => {

@@ -34,7 +34,7 @@ param(
   [Parameter(ParameterSetName = 'Register')]
   [string]$ReportPath = 'C:\dev\_status-feed\ironbots_daily_report.json',
 
-  # Default: .sigil\ops-report-state.json in this checkout.
+  # Default: .sigil\ops-report-state-<room>.json in this checkout.
   [Parameter(ParameterSetName = 'Register')]
   [string]$StatePath,
 
@@ -101,7 +101,7 @@ function Get-FullPath([string]$value) {
 # as escaped and the next argument swallowed (-ArchiveDir 'D:\archive\').
 function Quote([string]$value) { '"' + ($value.Replace('"', '\"') -replace '(\\+)$', '$1$1') + '"' }
 
-if (-not $StatePath) { $StatePath = Join-Path $repoRoot '.sigil\ops-report-state.json' }
+if (-not $StatePath) { $StatePath = Join-Path $repoRoot ".sigil\ops-report-state-$Room.json" }
 $identityFull = (Resolve-Path -LiteralPath $Identity).ProviderPath
 $configFull = (Resolve-Path -LiteralPath $ServiceConfig).ProviderPath
 $reportFull = Get-FullPath $ReportPath
