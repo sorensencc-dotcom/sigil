@@ -1,0 +1,33 @@
+sigil/connectors/v1/mcp-tool-definitions.golden.json
+  s_096572f8b34caf::t_684a73eaf29066 1-530
+sigil/connectors/v1/rooms-mcp-http.mjs
+  s_096572f8b34caf::t_f6300dfb7e308a 18,24-25,104
+sigil/connectors/v1/mcp-memory-bridge.test.mjs
+  s_096572f8b34caf::t_f6300dfb7e308a 3,5-14
+package.json
+  s_096572f8b34caf::t_f6300dfb7e308a 18
+sigil/connectors/v1/mcp-handler.mjs
+  s_096572f8b34caf::t_f6300dfb7e308a 10-23,224,412
+sigil/connectors/v1/rooms-mcp-http.test.mjs
+  s_096572f8b34caf::t_f6300dfb7e308a 3,145
+sigil/connectors/v1/mcp-tool-definitions.test.mjs
+  s_096572f8b34caf::t_684a73eaf29066 1-82
+sigil/connectors/v1/mcp-memory-bridge.mjs
+  s_096572f8b34caf::t_f6300dfb7e308a 12,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7fd2cd98ec4f4d9a3535bc07664a885a6b5ac142",
+  "prompts": {},
+  "sessions": {
+    "s_096572f8b34caf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a2f718eb-bbe5-4968-9090-79027f5d72e1",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
