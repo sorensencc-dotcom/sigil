@@ -13,6 +13,7 @@ function stubFetch(config: unknown, me: { status: number; body?: unknown }, room
       if (url.includes('/v1/rooms/') && url.includes('/invocations?status=')) return new Response(JSON.stringify({ items: [] }), { status: 200 });
       if (url.includes('/v1/rooms/room_1/members')) return new Response(JSON.stringify({ items: [] }), { status: 200 });
       if (url.includes('/v1/rooms/room_1/messages')) return new Response(JSON.stringify({ items: [], next_after_seq: 0 }), { status: 200 });
+      if (url === '/v1/boards') return new Response(JSON.stringify({ items: [] }), { status: 200 });
       if (url === '/v1/me/contacts') return new Response(JSON.stringify({ items: [] }), { status: 200 });
       return new Response('{}', { status: 200 });
     }),
@@ -95,6 +96,18 @@ describe('App', () => {
     render(<App />);
     expect(await screen.findByRole('button', { name: 'Continue with GitHub' })).toBeInTheDocument();
     expect(document.querySelector('input[name="invite"]')).not.toBeNull();
+  });
+
+  it('opens Boards from the main navigation and marks only that page as current', async () => {
+    stubFetch({ authMode: 'cookie' }, { status: 200, body: { human_id: 'h', endpoint_id: 'ep', display_name: 'Ada', is_operator: false } });
+    render(<App />);
+    await screen.findByText('No rooms yet.');
+    await userEvent.click(screen.getByRole('button', { name: 'Boards' }));
+    expect(await screen.findByRole('heading', { name: 'Boards' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/boards');
+    const nav = within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    expect(nav.getByRole('button', { name: 'Boards' })).toHaveAttribute('aria-current', 'page');
+    expect(nav.getByRole('button', { name: 'Rooms' })).not.toHaveAttribute('aria-current');
   });
 
   it('navigates to Settings and back to Rooms', async () => {

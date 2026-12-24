@@ -3,9 +3,10 @@ import { render } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { vi } from 'vitest';
 import type { ApiClient } from './api/client';
-import { TestAuthProvider } from './auth/AuthContext';
+import type { Session } from './api/types';
+import { TestAuthProvider, type AuthMode } from './auth/AuthContext';
 
-export function renderWithClient(ui: ReactElement, client: Partial<ApiClient>) {
+export function renderWithClient(ui: ReactElement, client: Partial<ApiClient>, auth: { mode?: AuthMode; session?: Session | null } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const api: Partial<ApiClient> = {
     ...client,
@@ -19,7 +20,7 @@ export function renderWithClient(ui: ReactElement, client: Partial<ApiClient>) {
   };
   const wrapped = (
     <QueryClientProvider client={queryClient}>
-      <TestAuthProvider client={api as ApiClient}>{ui}</TestAuthProvider>
+      <TestAuthProvider client={api as ApiClient} {...auth}>{ui}</TestAuthProvider>
     </QueryClientProvider>
   );
   return { queryClient, ...render(wrapped) };

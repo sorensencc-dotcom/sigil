@@ -1,0 +1,62 @@
+// @vitest-environment node
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { COLUMNS } from '../boards/cards';
+import { createClient } from './client';
+
+// The board routes are not in relay-api.json yet, so this checks the client against the relay's own
+// route table instead. A renamed route or state fails here.
+const relayBoards = pathToFileURL(path.resolve(import.meta.dirname, '../../../../sigil/relay/v1/boards.mjs')).href;
+const { matchBoardRoute, CARD_STATES, CARD_TYPES } = (await import(/* @vite-ignore */ relayBoards)) as {
+  matchBoardRoute(method: string, pathname: string): { name: string } | null;
+  CARD_STATES: string[];
+  CARD_TYPES: string[];
+};
+
+interface Call { method: string; url: URL; body: unknown; csrf: string | null }
+
+function recorder() {
+  const calls: Call[] = [];
+  const client = createClient({
+    mode: 'cookie',
+    baseUrl: '',
+    fetchImpl: (async (url: string, init: RequestInit) => {
+      calls.push({ method: init.method!, url: new URL(url, 'http://x'), body: init.body ? JSON.parse(String(init.body)) : undefined, csrf: new Headers(init.headers).get('x-sigil-csrf') });
+      return new Response(JSON.stringify({ code: 'OK', items: [], has_more: false, next_changed_since: 0 }), { status: 200 });
+    }) as typeof fetch,
+  });
+  return { calls, client };
+}
+
+describe('board client', () => {
+  it('calls only routes the relay serves', async () => {
+    const { calls, client } = recorder();
+    await client.listBoards();
+    await client.readBoard('board_1');
+    await client.listCards('board_1', 7);
+    await client.readCard('board_1', 'card_1');
+    await client.listComments('board_1', 'card_1', 9);
+    await client.createCard('board_1', { title: 't', idempotency_key: 'k' });
+    await client.moveCard('board_1', 'card_1', { state: 'done', version: 1 });
+    await client.updateCard('board_1', 'card_1', { title: 'n', version: 1 });
+    await client.commentCard('board_1', 'card_1', 'hi', ['ep_a']);
+    await client.proposeDecision('board_1', 'card_1', { question: 'q', options: [], version: 1 });
+    await client.pickDecision('board_1', 'card_1', 'yes', 1);
+    expect(calls.map(({ method, url }) => matchBoardRoute(method, url.pathname)?.name)).toEqual([
+      'board.list', 'board.read', 'board.cards_list', 'board.card_read', 'board.comments_list', 'board.card_create',
+      'board.card_move', 'board.card_update', 'board.card_comment', 'board.decision_propose', 'board.decision_pick',
+    ]);
+    expect(calls[2]!.url.search).toBe('?limit=100&changed_since=7');
+    expect(calls[4]!.url.search).toBe('?before=9');
+    expect(calls[8]!.body).toEqual({ body: 'hi', mentions: ['ep_a'] });
+    expect(calls[10]!.body).toEqual({ option_id: 'yes', version: 1 });
+    // The cookie listener refuses a write without this header.
+    expect(calls.filter((call) => call.method === 'POST').every((call) => call.csrf === '1')).toBe(true);
+  });
+
+  it('has one column for each state the relay knows, in the same order', () => {
+    expect(COLUMNS.map((column) => column.state)).toEqual(CARD_STATES);
+    expect(CARD_TYPES).toEqual(['task', 'code', 'decision']);
+  });
+});
