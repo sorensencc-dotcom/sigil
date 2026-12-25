@@ -152,6 +152,49 @@ test('runHealthCheck accepts http://[::1] secret URLs and refuses plain http non
   await assert.rejects(runHealthCheck([], { env: { SIGIL_HEARTBEAT_URL: 'http://example.test/ping' } }), (e) => e.exitCode === 2 && !/example\.test/.test(e.message));
 });
 
+test('runHealthCheck appends one history line per run, even when the alert cannot be sent', async (t) => {
+  const dir = tmp(t);
+  const state = path.join(dir, 'state.json');
+  const run = (health, webhook, minutes, args = []) => runHealthCheck(['--state', state, ...args], {
+    env: { SIGIL_ALERT_WEBHOOK_URL: 'https://alerts.example.test/x' },
+    now: () => new Date(NOW.getTime() + minutes * 60000),
+    fetchImpl: fakeFetch({ 'http://127.0.0.1:8791/v1/health': health, 'https://alerts.example.test/x': webhook }).impl,
+    out: () => {},
+  });
+  const up = { json: { status: 'ok' } };
+  const down = new Error('ECONNREFUSED');
+  assert.deepEqual([await run(up, {}, 0), await run(down, { status: 500 }, 5), await run(down, new Error('ENOTFOUND'), 10), await run(up, {}, 15)], [0, 1, 1, 0]);
+  // With no --history it sits beside the state file: .sigil/ by default.
+  const history = fs.readFileSync(path.join(dir, 'health-history.jsonl'), 'utf8');
+  assert.deepEqual(history.trim().split('\n').map((l) => JSON.parse(l)), [
+    { at: '2026-12-20T12:00:00.000Z', ok: true, failing: [] },
+    { at: '2026-12-20T12:05:00.000Z', ok: false, failing: ['relay_health'] },
+    { at: '2026-12-20T12:10:00.000Z', ok: false, failing: ['relay_health'] },
+    { at: '2026-12-20T12:15:00.000Z', ok: true, failing: [] },
+  ]);
+  const named = path.join(dir, 'elsewhere', 'outages.jsonl');
+  await run(up, {}, 20, ['--history', named]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(named, 'utf8')), { at: '2026-12-20T12:20:00.000Z', ok: true, failing: [] });
+});
+
+test('a history line that cannot be written is reported but changes neither the exit code nor the alert', async (t) => {
+  const dir = tmp(t);
+  const run = async (health, args = []) => {
+    const net = fakeFetch({ 'http://127.0.0.1:8791/v1/health': health, 'https://alerts.example.test/x': {} });
+    const lines = [];
+    // The history path is a folder, so the append fails.
+    const code = await runHealthCheck(['--state', path.join(dir, 'state.json'), '--history', dir, ...args], { env: { SIGIL_ALERT_WEBHOOK_URL: 'https://alerts.example.test/x' }, now: () => NOW, fetchImpl: net.impl, out: (l) => lines.push(l) });
+    return { code, lines, alerts: net.calls.filter((c) => c.url.includes('alerts.')).length };
+  };
+  const ok = await run({ json: { status: 'ok' } });
+  assert.equal(ok.code, 0);
+  assert.ok(ok.lines.some((l) => l.startsWith('history: failed (')));
+  assert.equal(ok.lines.at(-1), 'alert: none; heartbeat: skipped');
+  const down = await run(new Error('ECONNREFUSED'), ['--json']);
+  assert.deepEqual([down.code, down.alerts], [1, 1]);
+  assert.match(JSON.parse(down.lines[0]).history, /^failed \(/);
+});
+
 // Runs the command every five minutes against the given /v1/health answers.
 async function streamRuns(t, answers, { args = [], webhookStatus = () => 200 } = {}) {
   const state = path.join(tmp(t), 'state.json');

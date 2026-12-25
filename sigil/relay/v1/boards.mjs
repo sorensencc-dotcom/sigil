@@ -199,12 +199,17 @@ function cardView(card, now) {
   return view;
 }
 
+// A human acting through a browser sign-in. The owner's endpoint token also
+// resolves to a human, but it sits in a file a local agent could read, so it
+// cannot do what only the person should: reset the loop limit, change a type.
+const signedInHuman = (actor) => actor.kind === 'human' && Boolean(actor.sessionId);
+
 // Decides each wake under the board lock, so two agents cannot both take the
-// last one. Every target gets a row, refused ones included. Any human write to
-// the card gives agents a fresh budget.
+// last one. Every target gets a row, refused ones included. A signed-in human's
+// write to the card gives agents a fresh budget.
 async function requestWakes({ client, actor, board, mayWake, now }, card, targets, trigger) {
   let used = card.agent_wakes;
-  if (actor.kind === 'human' && used > 0) { used = 0; await store.setAgentWakes(client, card.card_id, 0); }
+  if (signedInHuman(actor) && used > 0) { used = 0; await store.setAgentWakes(client, card.card_id, 0); }
   const wakes = [];
   for (const target of targets) {
     if (target.kind !== 'agent' || target.endpoint_id === actor.endpointId) continue;
@@ -355,7 +360,7 @@ const HANDLERS = {
     assertVersion(card, body.version);
     const fields = cardFields(body);
     // The type decides what proof Done needs, so an agent cannot relabel a card to get past it.
-    if (ctx.actor.kind !== 'human' && fields.card_type !== undefined && fields.card_type !== card.card_type) refuse(403, 'HUMAN_CONTEXT_REQUIRED', 'Only a human can change a card\'s type');
+    if (!signedInHuman(ctx.actor) && fields.card_type !== undefined && fields.card_type !== card.card_type) refuse(403, 'HUMAN_CONTEXT_REQUIRED', 'Only a human signed in through the browser can change a card\'s type');
     return writeCard(ctx, card, fields, 'update');
   },
 

@@ -2,6 +2,14 @@
 
 Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent entries here; move the oldest to the archive when adding a new one.
 
+## Session update: 2026-12-24 Room attachments in rooms web and agent context (#276)
+
+- **Goal:** Show and download room attachments in the web client and give agents references to them.
+- **Completed:** Code, tests and desktop and mobile QA, committed on `feat/276-attachment-rendering`. No composer upload.
+- **Tests:** The pre-push gate passed with Ollama paused: web 531/531, `npm test` 3107 pass and 0 fail (the rest skipped). Live Postgres gate on Windows: 435/440 pass, 3 fail, 2 skipped, mostly CLI timeouts. The two `relay-up-bind-fail-closed` tests also fail on main when the machine is loaded.
+- **Blockers:** None.
+- **Next action:** Chris reviews and merges the PR. No deploy yet.
+
 ## Session update: 2026-12-23 Alert on dropped agent streams (#435)
 
 - **Goal:** Finish the last code item of #435, so the relay is safe to lose its host and problems raise an alert.

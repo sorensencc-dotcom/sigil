@@ -9,7 +9,7 @@ import {
   normalizeRelativePath,
   verifyHandoffMemory,
 } from '../../contracts/v1/handoff-memory-gate.mjs';
-import { capToolPayload, validateToolArgs } from './mcp-handler.mjs';
+import { capToolPayload, deepFreeze, validateToolArgs } from './mcp-handler.mjs';
 
 // kb-sync's vfs_upsert_document files each document as wiki/{category}/{topic}.md
 // and refuses anything outside wiki/. Verified handoff files go in wiki/handoff/.
@@ -43,7 +43,7 @@ export function handoffMemoryDocument(filePath) {
   return { topic, category: HANDOFF_MEMORY_CATEGORY, file_path: `${HANDOFF_WIKI_ROOT}/${inner}` };
 }
 
-const HANDOFF_MEMORY_TOOL = Object.freeze({
+export const HANDOFF_MEMORY_TOOL = deepFreeze({
   name: 'commit_handoff_memory',
   description: `Verify a handoff bundle (<= ${MAX_HANDOFF_FILES} files, <= ${MAX_HANDOFF_CHARS} chars) against a signed Sigil room transcript and save to wiki memory.`,
   annotations: Object.freeze({
@@ -66,7 +66,7 @@ const HANDOFF_MEMORY_TOOL = Object.freeze({
   },
 });
 
-const FALLBACK_TOOLS = [
+export const FALLBACK_TOOLS = deepFreeze([
   {
     name: 'query_context_cache',
     description: 'Search the knowledge base context cache by query string.',
@@ -110,7 +110,7 @@ const FALLBACK_TOOLS = [
       additionalProperties: false
     }
   }
-];
+]);
 
 function createFallbackKb() {
   return {
@@ -452,16 +452,14 @@ export function createMcpMemoryBridge({ kbServerPath, kbModule, handoffTrustedKe
       } else {
         rpcResponse = kb.processRpcMessage(db, rpcMessage);
         if (rpcMessage?.method === 'tools/list' && Array.isArray(rpcResponse?.result?.tools)) {
-          const hasTool = rpcResponse.result.tools.some((tool) => tool?.name === HANDOFF_MEMORY_TOOL.name);
-          if (!hasTool) {
-            rpcResponse = {
-              ...rpcResponse,
-              result: {
-                ...rpcResponse.result,
-                tools: [...rpcResponse.result.tools, HANDOFF_MEMORY_TOOL],
-              },
-            };
-          }
+          const upstream = rpcResponse.result.tools.filter((tool) => tool?.name !== HANDOFF_MEMORY_TOOL.name);
+          rpcResponse = {
+            ...rpcResponse,
+            result: {
+              ...rpcResponse.result,
+              tools: [...upstream, HANDOFF_MEMORY_TOOL],
+            },
+          };
         }
       }
 

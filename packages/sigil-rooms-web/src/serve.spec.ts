@@ -36,6 +36,7 @@ describe('web server', () => {
     const res = await fetch(`${base}/`);
     const csp = res.headers.get('content-security-policy')!;
     expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("img-src 'self' data: blob:;");
     expect(csp).toContain("connect-src 'self' http://127.0.0.1:7777 ws://127.0.0.1:7778");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');

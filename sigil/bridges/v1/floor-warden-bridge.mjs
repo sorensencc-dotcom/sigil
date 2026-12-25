@@ -49,6 +49,7 @@
 //       trigger_message_id, trigger_room_seq, forwarded_at, bot } }, halts: { [inv]: iso } },
 //     outbox: { [delivery_key]: { at: iso, message } } }   (renderOnce transports only)
 import { createWebhookTransport } from './floor-warden-webhook-transport.mjs';
+import { attachmentRefs } from './attachment-refs.mjs';
 import { applyWatchEvent, canWatchEvent, deriveWatchState } from './floor-warden-watch-state.mjs';
 import { logHop } from '../../relay/v1/hop-log.mjs';
 
@@ -417,7 +418,7 @@ export function createFloorWardenBridge({
     };
     const thread = messages
       .filter((item) => item.envelope?.message_type === 'room.message' && (item.message_id === threadRootId || item.envelope?.body?.thread_root_id === threadRootId))
-      .map((item) => ({ room_seq: toSeq(item.room_seq), message_id: item.message_id, sender_endpoint_id: item.envelope?.sender?.endpoint_id ?? null, text: typeof item.envelope?.body?.text === 'string' ? item.envelope.body.text : '' }))
+      .map((item) => ({ room_seq: toSeq(item.room_seq), message_id: item.message_id, sender_endpoint_id: item.envelope?.sender?.endpoint_id ?? null, text: typeof item.envelope?.body?.text === 'string' ? item.envelope.body.text : '', attachments: attachmentRefs(item.envelope?.body) }))
       .filter((item) => item.room_seq !== null);
 
     // Agent turns used: agent messages in the thread since its latest human message.
@@ -443,6 +444,7 @@ export function createFloorWardenBridge({
         thread_root_id: threadRootId,
         sender: { endpoint_id: senderId, kind: senderKind, display_name: senderMember?.display_name ?? triggerRow.display_name ?? senderId },
         text: typeof envelope.body?.text === 'string' ? envelope.body.text : '',
+        attachments: attachmentRefs(envelope.body),
         created_at: envelope.created_at ?? triggerRow.envelope?.created_at ?? null,
       },
       thread,

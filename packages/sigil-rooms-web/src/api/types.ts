@@ -1,3 +1,4 @@
+import type { AttachmentRef } from '../rooms/attachmentRefs';
 export interface Room {
   conversation_id: string;
   workspace_id: string;
@@ -14,7 +15,7 @@ export interface RoomEnvelope {
   message_id: string;
   message_type: string;
   sender: { endpoint_id: string; owner_id: string };
-  body: { text?: string; kind?: RoomEventKind | (string & {}); reason?: string; endpoint_ids?: string[]; invocation_id?: string; thread_root_id?: string; held_message_id?: string; challenge_id?: string | null; hold_id?: string | null };
+  body: { text?: string; kind?: RoomEventKind | (string & {}); reason?: string; endpoint_ids?: string[]; invocation_id?: string; thread_root_id?: string; held_message_id?: string; challenge_id?: string | null; hold_id?: string | null; attachments?: AttachmentRef[] };
   created_at: string;
   signature?: EnvelopeSignature;
 }

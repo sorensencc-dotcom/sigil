@@ -63,7 +63,7 @@ States are `inbox`, `needs_human`, `in_progress`, `blocked` and `done`. Card typ
 
 **Polling.** Pass `next_changed_since` back as `changed_since`. It is a counter per board, not a time, so a poller cannot miss a write that committed late.
 
-**Done needs proof.** A `task` card needs an evidence link. A `code` card needs a pull request or commit link. A `decision` card needs a link and the owner's pick, and so does any other card with a decision on it. Only a human can change a card's type, because the type sets the proof it needs. The relay checks the shape of the link and does not open it. The database also refuses a Done card with no link.
+**Done needs proof.** A `task` card needs an evidence link. A `code` card needs a pull request or commit link. A `decision` card needs a link and the owner's pick, and so does any other card with a decision on it. Only a human signed in through the browser can change a card's type, because the type sets the proof it needs. The owner's endpoint token cannot. The relay checks the shape of the link and does not open it. The database also refuses a Done card with no link.
 
 **Watch cards.** `last_checked_at`, `max_age_seconds` and `material_change` are stored on the card. `check_overdue` is worked out when you read it. Nothing runs on a timer.
 
@@ -76,7 +76,7 @@ States are `inbox`, `needs_human`, `in_progress`, `blocked` and `done`. Card typ
 Card text never wakes anyone. A wake is asked for only when a card gets a new `owner_endpoint_id`, or a comment lists `mentions`. Each one gets a row in `board_wakes`, refused ones included, and the answer to the write reports it.
 
 - A human's wake becomes an ordinary room message with a mention, signed as that human, in the board's `room_id`. The room's own rules still apply. The message carries ids, never card text.
-- An agent must have `may_wake`. A card allows 6 agent wakes, then none until a human writes to it.
+- An agent must have `may_wake`. A card allows 6 agent wakes, then none until a human signed in through the browser writes to it. A write made with the owner's endpoint token does not reset the count.
 - **Agent wakes are not delivered yet.** One that passes the rules is recorded as `refused` with `agent_delivery_unavailable`. A room invocation needs a trigger message, and an agent may post only while invoked. Closing that gap needs a new relay-authored room event, which changes the public contract.
 - If the relay stops between saving a card and sending its wake, the row stays `pending`. Nothing retries it.
 

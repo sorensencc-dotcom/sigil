@@ -6,6 +6,7 @@ import { Composer } from './Composer';
 import { mergeRows, type PendingMessage } from './mergeRows';
 import { formatMentionText } from './resolveMentions';
 import { RowView } from './RowView';
+import { Attachments } from './Attachments';
 import { classifyRow, groupAgentStretches } from './agentStretches';
 import { FoldedRows } from './CollapsedExchange';
 import { SenderChip, senderName } from './SenderChip';
@@ -108,7 +109,8 @@ export function ThreadPanel({
                   loginFor={loginFor}
                 />
               </div>
-              <span className="text">{formatMentionText(root.envelope.body.text, nameFor, members)}</span>
+              {root.envelope.body.text ? <span className="text">{formatMentionText(root.envelope.body.text, nameFor, members)}</span> : null}
+              <Attachments roomId={roomId} attachments={root.envelope.body.attachments} />
               {onInspect ? (
                 <div className="row-actions">
                   <button type="button" className="ghost" aria-expanded={inspectingId === root.message_id} aria-controls={inspectingId === root.message_id ? 'envelope-drawer' : undefined} onClick={() => onInspect(root)}>Envelope</button>

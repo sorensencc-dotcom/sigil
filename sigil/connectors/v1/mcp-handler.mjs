@@ -7,7 +7,20 @@ export const DEFAULT_MAX_RESPONSE_BYTES = 64 * 1024;
 
 const SECRET_KEY_PATTERN = /^(?:api_?key|secret|token|password|passwd|private_?key|bearer|authorization|auth_token|relay_token|sigil_delegation_token|sigil_step_up)$/i;
 
-export const TOOL_DEFS = Object.freeze([
+// Version of the advertised tool definitions, sent as serverInfo.version. Bump it
+// with any change to a tool name, description, schema or annotation, and update
+// mcp-tool-definitions.golden.json with it: a test pins the two together.
+export const MCP_TOOL_DEFINITIONS_VERSION = '2.0.0';
+
+// Always recurses, even into an already frozen object, because Object.freeze is
+// shallow and a frozen schema can still hold mutable properties.
+export function deepFreeze(value) {
+  if (value === null || typeof value !== 'object') return value;
+  Object.values(value).forEach(deepFreeze);
+  return Object.freeze(value);
+}
+
+export const TOOL_DEFS = deepFreeze([
   {
     name: 'send_task',
     operation: 'sendTask',
@@ -208,7 +221,7 @@ export const TOOL_DEFS = Object.freeze([
 const TOOL_BY_NAME = new Map(TOOL_DEFS.map((tool) => [tool.name, tool]));
 
 // Backwards-compatible tuple view for callers/tests that inspect TOOLS.
-export const TOOLS = Object.freeze(TOOL_DEFS.map((tool) => [tool.name, tool.description, tool.operation]));
+export const TOOLS = deepFreeze(TOOL_DEFS.map((tool) => [tool.name, tool.description, tool.operation]));
 
 const DELEGATION_DENIED = -32003;
 const STEP_UP_REQUIRED = -32004;
@@ -396,7 +409,7 @@ export function createMcpDispatcher(runtime, {
   delegation = null,
   tools = TOOL_DEFS,
   annotations = {},
-  serverInfo = { name: 'sigil', version: '1.0.0' },
+  serverInfo = { name: 'sigil', version: MCP_TOOL_DEFINITIONS_VERSION },
   readOnly = false,
   toolsets = null,
   packagePermissions = null,

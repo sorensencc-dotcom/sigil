@@ -159,6 +159,31 @@ test('buildFleetReport maps fleet fields and ignores room_id/formatted_message',
   assert.equal(JSON.stringify(report).includes('IGNORE ME'), false);
 });
 
+// The daily report file keeps its alerts under roomEvent, not at the top level.
+test('buildFleetReport falls back to roomEvent.alerts and still ignores the rest of roomEvent', () => {
+  const daily = {
+    fleetStatus: 'DEGRADED',
+    fleetHealthScore: 70,
+    botCount: 9,
+    activeBots: [{ id: 'notebook-ingester' }],
+    timestamp: '2026-10-16T12:00:00.000Z',
+    roomEvent: {
+      room_id: 'room_ignored',
+      alerts: ['IronLedger: RECOVERED'],
+      formatted_message: 'IGNORE ME',
+    },
+  };
+  const report = buildFleetReport(daily);
+  assert.deepEqual(report.alerts, ['IronLedger: RECOVERED']);
+  assert.match(buildReportText(report), /^alert: IronLedger: RECOVERED$/m);
+  assert.doesNotMatch(JSON.stringify(report), /IGNORE ME|room_ignored/);
+
+  assert.deepEqual(buildFleetReport({ ...daily, alerts: ['lag'] }).alerts, ['lag']);
+  assert.deepEqual(buildFleetReport({ ...daily, alerts: [] }).alerts, []);
+  assert.deepEqual(buildFleetReport({ ...daily, roomEvent: { alerts: 'nope' } }).alerts, []);
+  assert.deepEqual(buildFleetReport({ ...daily, roomEvent: null }).alerts, []);
+});
+
 test('reportIdempotencyKey and baseKey', () => {
   const key = reportIdempotencyKey('ironbot', '2026-10-16T12:00:00.000Z');
   assert.equal(key, 'ironbots_ironbot_2026-10-16T12:00:00.000Z');
@@ -189,6 +214,39 @@ test('createReportPolicy: first, healthy skip, status change, non-healthy, heart
   await state.recordPosted('ironbot', { status: 'healthy', at: BASE.toISOString(), key: 'k3' });
   clock = BASE.getTime() + 24 * 3600_000;
   assert.equal(await policy.shouldPost({ bot: 'ironbot', status: 'healthy' }), true);
+});
+
+test('createReportPolicy: a daily fleet run that starts early still posts', async () => {
+  const minutes = (n) => n * 60_000;
+  const state = createReportState({ statePath: tmpState() });
+  await state.recordPosted('fleet', { status: 'ok', at: BASE.toISOString(), key: 'fk' });
+  await state.recordPosted('ironbot', { status: 'healthy', at: BASE.toISOString(), key: 'k' });
+  const policyAt = (ms) => createReportPolicy({ state, now: () => new Date(BASE.getTime() + ms) });
+  assert.equal(await policyAt(minutes(20 * 60) - 1).shouldPost({ bot: 'fleet', status: 'ok' }), false);
+  assert.equal(await policyAt(minutes(20 * 60)).shouldPost({ bot: 'fleet', status: 'ok' }), true);
+  assert.equal(await policyAt(minutes(24 * 60 - 10)).shouldPost({ bot: 'fleet', status: 'ok' }), true);
+  // The healthy heartbeat of other bots keeps its 24 hours.
+  assert.equal(await policyAt(minutes(24 * 60 - 10)).shouldPost({ bot: 'ironbot', status: 'healthy' }), false);
+});
+
+test('fleet: next day a few minutes early posts; an unchanged report file does not post twice', async () => {
+  let clock = BASE;
+  const world = await startWorld({ now: () => clock });
+  const statePath = tmpState();
+  const post = (timestamp) => runPost(world, {
+    statePath, now: () => clock, report: reportOf({ bot: 'fleet', timestamp: timestamp.toISOString() }),
+  });
+  try {
+    assert.equal((await post(BASE)).reason, 'accepted');
+    clock = new Date(BASE.getTime() + 21 * 3600_000);
+    assert.equal((await post(BASE)).reason, 'already_posted');
+    clock = new Date(BASE.getTime() + 24 * 3600_000 - 10 * 60_000);
+    assert.equal((await post(clock)).reason, 'accepted');
+    const rows = await world.repository.listRoomMessages('room_fleet', 0n, 10);
+    assert.equal(rows.length, 2);
+  } finally {
+    await world.stop();
+  }
 });
 
 test('state atomic rename spy; bad bot id rejected before lock path', async () => {

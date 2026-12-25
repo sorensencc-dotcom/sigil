@@ -83,6 +83,9 @@ export interface ApiClient extends BoardApi {
   sendMessage(roomId: string, text: string, idempotencyKey: string, threadRootId?: string, mentions?: string[]): Promise<SendResult>;
   continueThread(roomId: string, threadRootId: string): Promise<SendResult>;
   listMembers(roomId: string): Promise<Member[]>;
+  // Attachment bytes (#276). The caller checks them against the signed reference. Optional so
+  // older test doubles still type-check.
+  getAttachment?(roomId: string, attachmentId: string): Promise<ArrayBuffer>;
   listApprovals(roomId: string): Promise<RoomApproval[]>;
   // In-room approve (#255). Optional so older test doubles still type-check.
   // challengeId names the hold the card shows: one message can be held more than once.
@@ -164,7 +167,30 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
   const boardPath = (boardId: string) => `/v1/boards/${encodeURIComponent(boardId)}`;
   const cardPath = (boardId: string, cardId: string) => `${boardPath(boardId)}/cards/${encodeURIComponent(cardId)}`;
 
+  // Attachment bytes. Same credentials as request(), but the body is binary.
+  async function requestBytes(path: string): Promise<ArrayBuffer> {
+    let response: Response;
+    try {
+      if (mode === 'cookie') {
+        response = await fetchImpl(path, { method: 'GET', credentials: 'same-origin' });
+      } else {
+        const token = getToken?.() ?? null;
+        if (!token) throw new ApiError('UNAUTHENTICATED', 401, 'No token');
+        response = await fetchImpl(`${baseUrl}${path}`, { method: 'GET', headers: { authorization: `Bearer ${token}` } });
+      }
+      if (response.ok) return await response.arrayBuffer();
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError('NETWORK', 0, "Can't reach the relay.");
+    }
+    if (response.status === 401) onUnauthorized?.();
+    throw new ApiError(`HTTP_${response.status}`, response.status, response.statusText);
+  }
+
   return {
+    async getAttachment(roomId, attachmentId) {
+      return requestBytes(`/v1/rooms/${encodeURIComponent(roomId)}/attachments/${encodeURIComponent(attachmentId)}`);
+    },
     async listBoards() {
       return (await request<{ items: Board[] }>('GET', '/v1/boards')).items;
     },

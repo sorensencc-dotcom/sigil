@@ -7,6 +7,9 @@ import { writeFileAtomicSync } from '../../relay/v1/atomic-write.mjs';
 export const FRESH_MS = 4 * 60 * 1000;
 export const BOT_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// The fleet report comes from a daily task whose start time drifts. A full 24
+// hours would skip a day whenever a run starts earlier than the last accept.
+const FLEET_MIN_AGE_MS = 20 * 60 * 60 * 1000;
 const STATE_LOCK_WAIT_MS = 5_000;
 const BOT_LOCK_WAIT_MS = 60_000;
 const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
@@ -62,7 +65,10 @@ export function buildFleetReport(reportJson) {
   const score = src.fleetHealthScore;
   const botCount = src.botCount;
   const active = Array.isArray(src.activeBots) ? src.activeBots : [];
-  const alerts = Array.isArray(src.alerts) ? src.alerts.map((a) => sanitizeField(a, 200)) : [];
+  // The daily report file keeps its alerts under roomEvent. Nothing else in
+  // roomEvent (room_id, formatted_message) is trusted.
+  const rawAlerts = [src.alerts, src.roomEvent?.alerts].find(Array.isArray) ?? [];
+  const alerts = rawAlerts.map((a) => sanitizeField(a, 200));
   const summary = sanitizeField(
     `fleet score=${score ?? '?'} bots=${botCount ?? active.length} active=${active.length}`,
     500,
@@ -217,7 +223,7 @@ export function createReportPolicy({ state, now = () => new Date() }) {
       if (!last || last.status == null) return true;
       const at = last.at ? Date.parse(last.at) : 0;
       const age = now().getTime() - at;
-      if (report.bot === 'fleet') return age >= DAY_MS;
+      if (report.bot === 'fleet') return age >= FLEET_MIN_AGE_MS;
       if (report.status !== last.status) return true;
       if (report.status !== 'healthy') return true;
       return age >= DAY_MS;

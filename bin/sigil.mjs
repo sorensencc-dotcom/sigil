@@ -34,7 +34,7 @@ if (command === '--help' || command === '-h' || !command) {
 }
 
 // Dispatch allowlist — keep in sync with command branches in sigil/cli/sigil.mjs.
-if (['relay', 'send', 'inbox', 'agent', 'service', 'secret', 'doctor', 'peer', 'oidc-issuer', 'human', 'bot', 'ingress', 'room', 'agentmail', 'resend', 'federation', 'route', 'endpoint', 'sign-contract', 'verify-contract', 'verify', 'verify-handoff', 'schema', 'template', 'session-status', 'backup', 'health'].includes(command) || (command === 'init' && process.argv[3] !== 'codex')) {
+if (['relay', 'send', 'inbox', 'agent', 'service', 'secret', 'doctor', 'peer', 'oidc-issuer', 'human', 'bot', 'ingress', 'room', 'agentmail', 'resend', 'federation', 'route', 'endpoint', 'sign-contract', 'verify-contract', 'verify', 'verify-handoff', 'schema', 'template', 'session-status', 'backup', 'health', 'ops'].includes(command) || (command === 'init' && process.argv[3] !== 'codex')) {
   const cli = await import('../sigil/cli/sigil.mjs');
   await cli.main?.();
 } else if (command === 'configure') {

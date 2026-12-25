@@ -67,6 +67,8 @@ import { cmdSchema, cmdTemplate } from './schema-commands.mjs';
 import { cmdSessionStatus } from './session-status-command.mjs';
 import { cmdBackup } from './backup-command.mjs';
 import { runHealthCheck } from './health-check-command.mjs';
+import { runRoomArchive } from './room-archive-command.mjs';
+import { runOpsMetrics, runOpsWorkaround } from './ops-metrics-command.mjs';
 
 const DEFAULT_CLI_CONFIG = path.join('.sigil', 'config.json');
 
@@ -117,6 +119,8 @@ Commands:
   room report --identity path --relay-url url --room id (--bot id --status s --summary text [--alert t]... | --from-report json) [--state path] [--report-at iso] [--drop-pending] [--resend-as-new]
                                                             Post an Ironbots report as a signed room.message. Exit 0: posted, reconciled, policy skip, already_posted, or operator --drop-pending/--break-lock/--break-state-lock. Exit 1: usage. Exit 2: permanent refusal (report_refused). Exit 3: transient, pending unresolved, or lock_timeout. Also: --state path --break-lock <bot> | --break-state-lock
   room export --room id --out path [--database-url url]    Export a room transcript (envelopes plus sender public keys) as JSON
+  room archive --room id [--out-dir path] [--pin path] [--service-config path] [--database-url url] [--record path] [--json]
+                                                            Export a room, verify the export offline, and append the result to the weekly verify log. Exit 0: exported and verified. Exit 1: export or verification failed. Exit 2: usage
   verify <file> [--pin keys.json] [--json]                 Verify an exported room transcript offline (no relay): Ed25519 over JCS for every envelope; reports bad, missing, or reordered entries by entry number. Exit 0: verified. Exit 1: verification failed. Exit 2: usage or unreadable file
   verify-handoff <handoff.json> [--transcript file] [--pin keys.json] [--json]  Verify a concise handoff memory bundle (<= 12 files / <= 50K chars) against a signed room transcript offline. Exit 0: verified. Exit 1: rejected. Exit 2: usage or unreadable file
   endpoint revoke <endpoint_id> [--database-url url]       Revoke an endpoint and retire all of its signing keys
@@ -148,6 +152,10 @@ Commands:
   backup list | restore | drill [options]                  List backups; restore one into an empty database; or run the restore drill (restore into a *_drill database, export and verify every room, record the result)
   health check [--service-config path] [--relay-url url] [--public-url url]... [--json]
                                                             Relay health, dead letters, relay_jobs backlog and backup age; alerts a webhook and pings a heartbeat URL. Exit 0: all passed. Exit 1: a check failed
+  ops metrics --room id [--days 30] [--service-config path] [--database-url url] [--json]
+                                                            Report the 30-day daily-use figures for one room. Exit 0: report printed. Exit 1: the database could not be read, or there is no such room. Exit 2: usage
+  ops workaround --note text [--workarounds path]
+                                                            Record a time we went around Sigil to get something done
   service <install|start|stop|status|uninstall> [--service-config path] [--dry-run] [--json]
                                                             Manage supervisor service lifecycle (dry-run plan)
   secret <set|get|delete> <target> [options]               Manage secrets in OS credential store (Windows Credential Manager)
@@ -2393,6 +2401,15 @@ export async function main() {
     else if (command === 'room' && sub === 'report') {
       const code = await runRoomReport(rest);
       if (code) process.exitCode = code;
+    }
+    else if (command === 'room' && sub === 'archive') {
+      process.exitCode = await runRoomArchive(rest);
+    }
+    else if (command === 'ops' && sub === 'metrics') {
+      process.exitCode = await runOpsMetrics(rest);
+    }
+    else if (command === 'ops' && sub === 'workaround') {
+      process.exitCode = runOpsWorkaround(rest);
     }
     else usage();
   } catch (error) {
