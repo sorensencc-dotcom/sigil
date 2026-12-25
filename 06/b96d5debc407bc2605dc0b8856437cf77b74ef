@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-25-deleting-unit-tests-will-not-make-chris.md
+  s_74761c2db00227::t_e3e2565c094d7b 1-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "06b96d5debc407bc2605dc0b8856437cf77b74ef",
+  "prompts": {},
+  "sessions": {
+    "s_74761c2db00227": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "44a6b0d3-ee1f-42d9-b10c-d66bf09737d7",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
