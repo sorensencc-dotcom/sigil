@@ -1,0 +1,21 @@
+packages/sigil-rooms-web/src/serve.spec.ts
+  s_d2b29501e73323::t_3b03d3e4753c32 52-70
+packages/sigil-rooms-web/serve/server.mjs
+  s_d2b29501e73323::t_3b03d3e4753c32 5,18,84-93,99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e10893a4b8ef8f91d84b6bd852f2e1a17e807fa6",
+  "prompts": {},
+  "sessions": {
+    "s_d2b29501e73323": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c4b1359f-5965-42bd-b0b1-918bab6ceb2e",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
