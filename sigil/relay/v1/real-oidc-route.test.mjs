@@ -159,6 +159,20 @@ test('token with no jti: first login succeeds, replaying the same token fails, a
   });
 });
 
+test('token with no jti cannot be replayed by respelling its signature', async () => {
+  const repository = await repositoryWithIssuer();
+  await withServer({ repository, authenticate: async () => ({ endpoint_id: 'ep_1', human_id: 'usr_1' }), now: () => FIXED_NOW, oidcFetchImpl: fetchImplFor() }, async (port) => {
+    const payload = basePayload(); delete payload.jti;
+    const token = signToken({ privateKey: rsaKeyPair.privateKey, header: { kid: rsaJwk.kid }, payload });
+    const first = await request(port, { method: 'POST', path: '/v1/auth/login', body: { id_token: token } });
+    assert.equal(first.status, 201);
+    // base64url decoding ignores padding, so this is the same signature in other text.
+    const replay = await request(port, { method: 'POST', path: '/v1/auth/login', body: { id_token: `${token}=` } });
+    assert.equal(replay.status, 401);
+    assert.equal(replay.body.code, 'TOKEN_REPLAYED');
+  });
+});
+
 test('IdP discovery endpoint unreachable -- 401, not a 5xx', async () => {
   const repository = await repositoryWithIssuer();
   const fetchImpl = async () => { throw new Error('ECONNREFUSED'); };

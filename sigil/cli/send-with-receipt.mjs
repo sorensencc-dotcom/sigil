@@ -6,6 +6,16 @@ const FAILED_RECEIPT_STATES = ['processing_failed', 'dead_letter'];
 // retry wrappers treat 2 as "send failed" and would send a duplicate.
 export const RECEIPT_WAIT_EXIT_CODES = Object.freeze({ FAILED: 7, TIMEOUT: 8 });
 
+// `relay up` puts the stream on the relay port + 1; an omitted port is the scheme's default.
+export function deriveStreamUrl(relayUrl) {
+  const url = new URL(relayUrl);
+  const secure = url.protocol === 'https:';
+  url.protocol = secure ? 'wss:' : 'ws:';
+  url.port = String(Number(url.port || (secure ? 443 : 80)) + 1);
+  url.pathname = '/v1/stream';
+  return url.toString();
+}
+
 export class ReceiptWaitError extends Error {
   constructor(reason, exitCode, { messageId, pending = [] } = {}) {
     const behind = pending.length ? ` Still behind: ${pending.join(', ')}.` : '';

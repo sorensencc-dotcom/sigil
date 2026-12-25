@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { guardRequest } from './http-guard.mjs';
 import crypto from 'node:crypto';
 import { acceptEnvelopeAsync } from './accept-envelope.mjs';
 import { createAcceptOptionsBuilder } from './accept-options.mjs';
@@ -22,7 +23,6 @@ import { createFloorWardenGate } from './floor-warden-gate.mjs';
 import { applyBrowserCors, isBrowserRoute } from './browser-cors.mjs';
 import { createApprovalChallenge, coseKeyToPublicKey, parseAttestationObject, validateApprovalCallbackUrl, verifyPackedAttestation, verifyWebAuthnApproval, verifyWebAuthnAssertion } from './approval-ceremony.mjs';
 import { renderApprovalPage } from './approval-ui.mjs';
-import { computeActionHash } from './action-hash.mjs';
 import { normalizeIssuer } from './issuer-normalization.mjs';
 import { assertAccountLinkCeremony, assertAllowedIssuer, boundedCapabilityGrantExpiry, boundedDirectoryExpiry, boundedTokenExpiry } from './auth-policy.mjs';
 import { verifyRealIdToken, createJwksCache, createDiscoveryCache, CLOCK_SKEW_SECONDS } from './oidc-client.mjs';
@@ -119,6 +119,12 @@ export function createOnPersisted(stream, { repository = null, logger = null } =
   };
 }
 
+// The relay's JSON error shape.
+function fail(response, requestId, status, code, message, details = {}) {
+  response.writeHead(status, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
+  return response.end(JSON.stringify({ request_id: requestId, code, message, details }));
+}
+
 export function createRelayServer({ registry, idempotency = new Map(), lookupIdempotency, persist, repository, authenticate, tokenHashes, now: configuredNow = () => new Date(), stream, relayOrigin, rpId, approvalChallenges = new Map(), maxPendingApprovals = 100, oidcIssuerAllowList = new Set(), lookupHumanCredential, verifyAssertion, enableMockOidc = false, oidcFetchImpl = fetch, relayDomain, federationMode, federationIdentity, fetchImpl, relayRequestFreshnessMs, stream_seq, resendMetrics, logger, agentmailIngress, agentmailControl, roomSystemIdentity, buildAcceptOptions: injectedBuildAcceptOptions, allowedOrigins = [], approvalOrigins, ticketStore = null, humanSigner = null, floorWardenReplies = null, registryRefreshAvailable } = {}) {
   const agUiRunIds = new Map();
   const agUiInterruptedRuns = new Map();
@@ -190,7 +196,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
     return repository.reserveRateLimit(scopeKind, scopeId, windowStart, limits[scopeKind]);
   }
 
-  return http.createServer(async (request, response) => {
+  return http.createServer(guardRequest(async (request, response) => {
     const now = typeof configuredNow === 'function' ? configuredNow() : configuredNow;
     const nowMs = now instanceof Date ? now.getTime() : typeof now === 'string' || typeof now === 'number' ? new Date(now).getTime() : Date.now();
     const requestId = request.headers['x-sigil-request-id'] ?? crypto.randomUUID();
@@ -229,12 +235,10 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       const challengeId = assertionMatch[1];
       const challenge = repository?.getApprovalChallenge ? await repository.getApprovalChallenge(challengeId) : approvalChallenges.get(challengeId);
       if (!challenge) {
-        response.writeHead(404, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'APPROVAL_EXPIRED', message: 'Approval challenge not found', details: {} }));
+        return fail(response, requestId, 404, 'APPROVAL_EXPIRED', 'Approval challenge not found');
       }
       if (challenge.used || challenge.consuming || Date.parse(challenge.expiresAt) <= nowMs) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'APPROVAL_EXPIRED', message: 'Approval challenge expired or already used', details: {} }));
+        return fail(response, requestId, 409, 'APPROVAL_EXPIRED', 'Approval challenge expired or already used');
       }
 
       if (!recordAttemptAndCheckLimit(challengeId, nowMs)) {
@@ -244,8 +248,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
 
       const effectiveRelayOrigin = resolveRelayOrigin();
       if (!effectiveRelayOrigin) {
-        response.writeHead(500, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'RELAY_ORIGIN_UNCONFIGURED', message: 'relayOrigin must be configured on the server to process WebAuthn approvals', details: {} }));
+        return fail(response, requestId, 500, 'RELAY_ORIGIN_UNCONFIGURED', 'relayOrigin must be configured on the server to process WebAuthn approvals');
       }
 
       let raw; try { raw = await readBody(request); } catch (error) { response.writeHead(413, { 'content-type': 'application/json', 'x-sigil-request-id': requestId }); return response.end(JSON.stringify({ request_id: requestId, code: error.code, message: error.message, details: {} })); }
@@ -301,8 +304,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', ...result }));
       } catch (error) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'APPROVAL_REQUIRED', message: error.message, details: {} }));
+        return fail(response, requestId, 409, error.code ?? 'APPROVAL_REQUIRED', error.message);
       }
     }
 
@@ -345,8 +347,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       for (const [k, v] of Object.entries(request.headers)) headers[k.toLowerCase()] = Array.isArray(v) ? v[0] : v;
       const handler = agentmailIngress.handleWebhook ?? agentmailIngress.handle;
       if (typeof handler !== 'function') {
-        response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'AGENTMAIL_INGRESS_UNAVAILABLE', message: 'AgentMail ingress is not configured', details: {} }));
+        return fail(response, requestId, 503, 'AGENTMAIL_INGRESS_UNAVAILABLE', 'AgentMail ingress is not configured');
       }
       const result = await handler({ rawBody: Buffer.from(raw), headers, inboxId: decodeURIComponent(agentmailMatch[1]), requestId, now });
       response.writeHead(result.status ?? 500, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
@@ -401,8 +402,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
     };
     if (request.method === 'POST' && DIRECTORY_ROUTES[parsedUrl.pathname]) {
       if (!federationMode || typeof repository?.enqueueFederationForward !== 'function') {
-        response.writeHead(501, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'FEDERATION_DIRECTORY_UNAVAILABLE', message: 'This relay is not Postgres-backed; cross-federation directory is unavailable', details: {} }));
+        return fail(response, requestId, 501, 'FEDERATION_DIRECTORY_UNAVAILABLE', 'This relay is not Postgres-backed; cross-federation directory is unavailable');
       }
       let raw;
       try { raw = await readBody(request); }
@@ -446,8 +446,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         });
       } catch (error) {
         if (error?.code === 'RELAY_REPLAYED') {
-          response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-          return response.end(JSON.stringify({ request_id: requestId, code: 'RELAY_REPLAYED', message: 'This relay request was already processed', details: {} }));
+          return fail(response, requestId, 409, 'RELAY_REPLAYED', 'This relay request was already processed');
         }
         throw error;
       }
@@ -462,12 +461,10 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         principal = await authenticateRequest(request);
       } catch (error) {
         logger?.error?.('authentication check failed', error);
-        response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'SERVICE_UNAVAILABLE', message: 'Authentication service unavailable', details: {} }));
+        return fail(response, requestId, 503, 'SERVICE_UNAVAILABLE', 'Authentication service unavailable');
       }
       if (!principal) {
-        response.writeHead(401, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'UNAUTHENTICATED', message: 'Authentication required', details: {} }));
+        return fail(response, requestId, 401, 'UNAUTHENTICATED', 'Authentication required');
       }
     }
 
@@ -849,8 +846,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', control: result }));
       } catch (error) {
         const status = ['CONTROL_AUTHORIZATION_REQUIRED', 'CONTROL_APPROVAL_REQUIRED'].includes(error.code) ? 403 : 409;
-        response.writeHead(status, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'AGENTMAIL_CONTROL_REJECTED', message: error.code === 'CONTROL_AUTHORIZATION_REQUIRED' ? 'AgentMail control authorization was denied' : 'AgentMail control request was rejected', details: {} }));
+        return fail(response, requestId, status, error.code ?? 'AGENTMAIL_CONTROL_REJECTED', error.code === 'CONTROL_AUTHORIZATION_REQUIRED' ? 'AgentMail control authorization was denied' : 'AgentMail control request was rejected');
       }
     }
     const cancelMatch = (request.method === 'DELETE' || request.method === 'POST')
@@ -858,8 +854,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       : null;
     if (cancelMatch && !(request.method === 'POST' && request.url === '/v1/approval-challenges')) {
       if (!repository?.cancelApprovalChallenge) {
-        response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'APPROVAL_CANCEL_UNAVAILABLE', message: 'Approval challenge cancellation is unavailable', details: {} }));
+        return fail(response, requestId, 503, 'APPROVAL_CANCEL_UNAVAILABLE', 'Approval challenge cancellation is unavailable');
       }
       try {
         const result = await repository.cancelApprovalChallenge({
@@ -871,7 +866,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', challenge_id: result.challengeId, status: result.status, duplicate: result.duplicate, revoked_decision_count: result.revokedDecisionCount }));
       } catch (error) {
-        const status = error.code === 'APPROVAL_CHALLENGE_NOT_FOUND' ? 404 : error.code === 'APPROVAL_ALREADY_CONSUMED' ? 409 : 409;
+        const status = error.code === 'APPROVAL_CHALLENGE_NOT_FOUND' ? 404 : 409;
         response.writeHead(status, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({
           request_id: requestId,
@@ -929,16 +924,18 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       }
       const effectiveRelayOrigin = resolveRelayOrigin();
       if (!actionHash || !body?.callback_url || !effectiveRelayOrigin || !principal?.endpoint_id) {
-        response.writeHead(400, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'APPROVAL_REQUIRED', message: 'Approval challenge fields are required', details: {} }));
+        return fail(response, requestId, 400, 'APPROVAL_REQUIRED', 'Approval challenge fields are required');
       }
       try {
         validateApprovalCallbackUrl(body.callback_url);
       } catch (error) {
-        response.writeHead(400, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'APPROVAL_REQUIRED', message: error.message, details: {} }));
+        return fail(response, requestId, 400, error.code ?? 'APPROVAL_REQUIRED', error.message);
       }
-      if (approvalChallenges.size >= maxPendingApprovals) {
+      // Spent and expired challenges stay stored, so count only live ones.
+      const pendingApprovals = repository?.countPendingApprovalChallenges
+        ? await repository.countPendingApprovalChallenges({ now })
+        : [...approvalChallenges.values()].filter((item) => !item.used && !(new Date(item.expiresAt) <= new Date(now))).length;
+      if (pendingApprovals >= maxPendingApprovals) {
         response.writeHead(429, { 'content-type': 'application/json', 'x-sigil-request-id': requestId, 'retry-after': '60' });
         return response.end(JSON.stringify({ request_id: requestId, code: 'RATE_LIMITED', message: 'Approval queue capacity reached', details: {} }));
       }
@@ -950,8 +947,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(201, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', challenge_id: challenge.id, webauthn_challenge: challenge.webauthnChallenge, approval_url: challenge.approvalUrl, expires_at: challenge.expiresAt }));
       } catch (error) {
-        response.writeHead(400, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'APPROVAL_REQUIRED', message: error.message, details: {} }));
+        return fail(response, requestId, 400, error.code ?? 'APPROVAL_REQUIRED', error.message);
       }
     }
     if (request.method === 'POST' && request.url === '/v1/webauthn/credentials') {
@@ -959,8 +955,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       let body; try { body = JSON.parse(raw); } catch { body = null; }
       const parsed = body?.attestation_object ? parseAttestationObject(body.attestation_object) : null;
       if (!parsed || !principal?.human_id || typeof repository?.registerHumanCredential !== 'function') {
-        response.writeHead(400, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'INVALID_ATTESTATION', message: 'Valid attestation and credential repository are required', details: {} }));
+        return fail(response, requestId, 400, 'INVALID_ATTESTATION', 'Valid attestation and credential repository are required');
       }
       try {
         const credentialId = parsed.credentialId.toString('base64url');
@@ -970,8 +965,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(201, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', credential_id: credentialId }));
       } catch (error) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'APPROVAL_REQUIRED', message: error.message, details: {} }));
+        return fail(response, requestId, 409, error.code ?? 'APPROVAL_REQUIRED', error.message);
       }
     }
     if (request.method === 'POST' && request.url === '/v1/envelopes') {
@@ -989,8 +983,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
     } catch (error) {
       logger?.error?.('room route failed', error);
       if (response.headersSent) return response.end();
-      response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-      return response.end(JSON.stringify({ request_id: requestId, code: 'DATABASE_UNAVAILABLE', message: 'Rooms temporarily unavailable', details: {} }));
+      return fail(response, requestId, 503, 'DATABASE_UNAVAILABLE', 'Rooms temporarily unavailable');
     }
     const receiptsMatch = request.method === 'GET' ? request.url.match(/^\/v1\/messages\/([^/?]+)\/receipts$/) : null;
     if (receiptsMatch) {
@@ -1010,13 +1003,11 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         if (error instanceof URIError) rows = null;
         else {
           logger?.error?.('receipts read failed', error);
-          response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-          return response.end(JSON.stringify({ request_id: requestId, code: 'DATABASE_UNAVAILABLE', message: 'Receipts temporarily unavailable', details: {} }));
+          return fail(response, requestId, 503, 'DATABASE_UNAVAILABLE', 'Receipts temporarily unavailable');
         }
       }
       if (!rows) {
-        response.writeHead(404, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'MESSAGE_NOT_FOUND', message: 'Message not found', details: {} }));
+        return fail(response, requestId, 404, 'MESSAGE_NOT_FOUND', 'Message not found');
       }
       response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
       return response.end(JSON.stringify({ request_id: requestId, code: 'OK', message_id: messageId, receipts: rows.map(toReceiptRow) }));
@@ -1029,8 +1020,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         items = await repository.listInbox(principal.endpoint_id, since, principal.owner_id ?? null);
       } catch (error) {
         logger?.error?.('inbox read failed', error);
-        response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'DATABASE_UNAVAILABLE', message: 'Inbox temporarily unavailable', details: {} }));
+        return fail(response, requestId, 503, 'DATABASE_UNAVAILABLE', 'Inbox temporarily unavailable');
       }
       const nextSince = items.at(-1)?.queued_at ?? since;
       // `flipped` is repository bookkeeping (this call moved the row from
@@ -1067,16 +1057,14 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       if (raw) { try { body = JSON.parse(raw); } catch { body = {}; } }
       const target = action === 'ack' ? 'acknowledged' : body.state;
       if (action === 'processing' && !['processing', 'processed', 'processing_failed', 'delivery_rejected'].includes(target)) {
-        response.writeHead(400, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'INVALID_ENVELOPE', message: 'Invalid processing state', details: {} }));
+        return fail(response, requestId, 400, 'INVALID_ENVELOPE', 'Invalid processing state');
       }
       if (action === 'ack' && repository?.acknowledgeDelivery) {
         let acked;
         try {
           acked = await repository.acknowledgeDelivery({ deliveryId, endpointId: principal.endpoint_id, now });
         } catch (error) {
-          response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-          return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'DELIVERY_UNAVAILABLE', message: error.message, details: {} }));
+          return fail(response, requestId, 409, error.code ?? 'DELIVERY_UNAVAILABLE', error.message);
         }
         // The ack has committed. A failed frame must not turn it into a 409,
         // so the frame goes out after the try above and sendReceiptFrame never throws.
@@ -1097,8 +1085,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         next = transitionDelivery(current, target, { now, reason: body.reason ?? null });
         await repository.transitionDelivery(deliveryId, principal.endpoint_id, target, { next });
       } catch (error) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'DELIVERY_UNAVAILABLE', message: error.message, details: {} }));
+        return fail(response, requestId, 409, error.code ?? 'DELIVERY_UNAVAILABLE', error.message);
       }
       await sendReceiptFrame({ stream, repository, logger }, {
         message_id: current.message_id,
@@ -1147,8 +1134,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       // Owner mismatch is reported the same as "not found" so a caller can't
       // use this route to enumerate other humans' linked identities.
       if (!identity || identity.human_id !== principal.human_id) {
-        response.writeHead(404, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'IDENTITY_UNAVAILABLE', message: 'OIDC identity not found', details: {} }));
+        return fail(response, requestId, 404, 'IDENTITY_UNAVAILABLE', 'OIDC identity not found');
       }
       response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
       return response.end(JSON.stringify({ request_id: requestId, code: 'OK', identity }));
@@ -1164,8 +1150,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       if (!repository?.lookupOidcIdentity || (!repository?.revokeOidcIdentity && !repository?.revokeOidcIdentityWithAudit)) return response.writeHead(503).end();
       const owned = await repository.lookupOidcIdentity(normalizedRevoke.issuer, body.subject);
       if (!owned || owned.human_id !== principal.human_id) {
-        response.writeHead(404, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'IDENTITY_UNAVAILABLE', message: 'OIDC identity not found', details: {} }));
+        return fail(response, requestId, 404, 'IDENTITY_UNAVAILABLE', 'OIDC identity not found');
       }
       try {
         // Prefer the audit-atomic method when the repository supports it, so
@@ -1180,8 +1165,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', identity: revoked }));
       } catch (error) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'IDENTITY_UNAVAILABLE', message: error.message, details: {} }));
+        return fail(response, requestId, 409, error.code ?? 'IDENTITY_UNAVAILABLE', error.message);
       }
     }
     if (request.method === 'POST' && request.url === '/v1/account-links') {
@@ -1217,8 +1201,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       if ((!repository?.unlinkAccount && !repository?.unlinkAccountWithAudit) || !repository?.query) return response.writeHead(503).end();
       const owner = await repository.query('SELECT human_id FROM account_links WHERE link_id = $1', [linkId]);
       if (!owner.rows[0] || owner.rows[0].human_id !== principal.human_id) {
-        response.writeHead(404, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'LINK_UNAVAILABLE', message: 'Account link not found', details: {} }));
+        return fail(response, requestId, 404, 'LINK_UNAVAILABLE', 'Account link not found');
       }
       try {
         const unlinked = repository.unlinkAccountWithAudit
@@ -1231,8 +1214,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', link: unlinked }));
       } catch (error) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'LINK_UNAVAILABLE', message: error.message, details: {} }));
+        return fail(response, requestId, 409, error.code ?? 'LINK_UNAVAILABLE', error.message);
       }
     }
     const sessionRevokeMatch = request.url.match(/^\/v1\/sessions\/([^/]+)\/revoke$/);
@@ -1242,8 +1224,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       if ((!repository?.revokeHumanSession && !repository?.revokeHumanSessionWithAudit) || !repository?.query) return response.writeHead(503).end();
       const owner = await repository.query('SELECT human_id FROM human_sessions WHERE session_id = $1', [sessionId]);
       if (!owner.rows[0] || owner.rows[0].human_id !== principal.human_id) {
-        response.writeHead(404, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'SESSION_UNAVAILABLE', message: 'Session not found', details: {} }));
+        return fail(response, requestId, 404, 'SESSION_UNAVAILABLE', 'Session not found');
       }
       try {
         const revoked = repository.revokeHumanSessionWithAudit
@@ -1256,8 +1237,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', session: revoked }));
       } catch (error) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'SESSION_UNAVAILABLE', message: error.message, details: {} }));
+        return fail(response, requestId, 409, error.code ?? 'SESSION_UNAVAILABLE', error.message);
       }
     }
     if (request.method === 'POST' && request.url === '/v1/endpoint-tokens') {
@@ -1278,8 +1258,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(201, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', token_id: issued.token_id, token: issued.token, expires_at: issued.expires_at }));
       } catch (error) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'TOKEN_UNAVAILABLE', message: error.message, details: {} }));
+        return fail(response, requestId, 409, error.code ?? 'TOKEN_UNAVAILABLE', error.message);
       }
     }
     const tokenRotateMatch = request.url.match(/^\/v1\/endpoint-tokens\/([^/]+)\/rotate$/);
@@ -1296,8 +1275,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', token_id: rotated.token_id, token: rotated.token, expires_at: rotated.expires_at }));
       } catch (error) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'TOKEN_UNAVAILABLE', message: error.message, details: {} }));
+        return fail(response, requestId, 409, error.code ?? 'TOKEN_UNAVAILABLE', error.message);
       }
     }
     const tokenRevokeMatch = request.url.match(/^\/v1\/endpoint-tokens\/([^/]+)\/revoke$/);
@@ -1313,8 +1291,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', token_id: revoked.token_id, status: revoked.status }));
       } catch (error) {
-        response.writeHead(404, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'TOKEN_UNAVAILABLE', message: error.message, details: {} }));
+        return fail(response, requestId, 404, error.code ?? 'TOKEN_UNAVAILABLE', error.message);
       }
     }
     if (request.method === 'POST' && request.url === '/v1/capability-grants') {
@@ -1336,8 +1313,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(201, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', grant }));
       } catch (error) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'GRANT_UNAVAILABLE', message: error.message, details: {} }));
+        return fail(response, requestId, 409, error.code ?? 'GRANT_UNAVAILABLE', error.message);
       }
     }
     const grantRevokeMatch = request.url.match(/^\/v1\/capability-grants\/([^/]+)\/revoke$/);
@@ -1349,8 +1325,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       const owner = await repository.query('SELECT granted_to, granted_by FROM capability_grants WHERE grant_id = $1', [grantId]);
       const grantRow = owner.rows[0];
       if (!grantRow || (grantRow.granted_to !== principal.endpoint_id && (!principal.human_id || grantRow.granted_by !== principal.human_id))) {
-        response.writeHead(404, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'GRANT_UNAVAILABLE', message: 'Capability grant not found', details: {} }));
+        return fail(response, requestId, 404, 'GRANT_UNAVAILABLE', 'Capability grant not found');
       }
       try {
         const revoked = repository.revokeCapabilityGrantWithAudit
@@ -1363,8 +1338,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(200, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', grant: revoked }));
       } catch (error) {
-        response.writeHead(409, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'GRANT_UNAVAILABLE', message: error.message, details: {} }));
+        return fail(response, requestId, 409, error.code ?? 'GRANT_UNAVAILABLE', error.message);
       }
     }
     if (request.method === 'GET' && request.url.startsWith('/v1/audit')) {
@@ -1396,8 +1370,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(201, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', invite }));
       } catch (error) {
-        response.writeHead(400, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'DIRECTORY_EXPIRY_INVALID', message: error.message, details: {} }));
+        return fail(response, requestId, 400, error.code ?? 'DIRECTORY_EXPIRY_INVALID', error.message);
       }
     }
     if (request.method === 'POST' && request.url === '/v1/directory/invites/redeem') {
@@ -1452,8 +1425,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         response.writeHead(201, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', match }));
       } catch (error) {
-        response.writeHead(400, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'DIRECTORY_EXPIRY_INVALID', message: error.message, details: {} }));
+        return fail(response, requestId, 400, error.code ?? 'DIRECTORY_EXPIRY_INVALID', error.message);
       }
     }
     const nominateMatch = request.url.match(/^\/v1\/directory\/matches\/([^/]+)\/nominate$/);
@@ -1532,19 +1504,16 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       let verifyMockIdToken;
       try { ({ verifyMockIdToken } = await import('./mock-oidc.mjs')); }
       catch {
-        response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'MOCK_OIDC_UNAVAILABLE', message: 'Mock OIDC is only available from a source checkout', details: {} }));
+        return fail(response, requestId, 503, 'MOCK_OIDC_UNAVAILABLE', 'Mock OIDC is only available from a source checkout');
       }
       let claims;
       try { claims = verifyMockIdToken(body.id_token, { now: () => now }); }
       catch (error) {
-        response.writeHead(401, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'INVALID_ID_TOKEN', message: error.message, details: {} }));
+        return fail(response, requestId, 401, error.code ?? 'INVALID_ID_TOKEN', error.message);
       }
 
       if (!repository?.consumeLoginJti || !repository?.createHumanSession || !repository?.recordAuditEvent) {
-        response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'MOCK_LOGIN_UNAVAILABLE', message: 'Repository does not support mock-OIDC login', details: {} }));
+        return fail(response, requestId, 503, 'MOCK_LOGIN_UNAVAILABLE', 'Repository does not support mock-OIDC login');
       }
 
       try {
@@ -1572,8 +1541,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       if (!body?.id_token) { response.writeHead(400, { 'content-type': 'application/json', 'x-sigil-request-id': requestId }); return response.end(JSON.stringify({ request_id: requestId, code: 'INVALID_ENVELOPE', message: 'id_token is required', details: {} })); }
 
       if (!repository?.getOidcIssuerAllowlistEntry || !repository?.consumeLoginJti || !repository?.createHumanSession || !repository?.recordAuditEvent) {
-        response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'REAL_LOGIN_UNAVAILABLE', message: 'Repository does not support real OIDC login', details: {} }));
+        return fail(response, requestId, 503, 'REAL_LOGIN_UNAVAILABLE', 'Repository does not support real OIDC login');
       }
 
       // Read the issuer from the token's unverified payload purely to do the
@@ -1596,20 +1564,17 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         const rawIssuer = JSON.parse(Buffer.from(segments[1], 'base64url').toString()).iss;
         unverifiedIssuer = normalizeIssuer(rawIssuer);
       } catch {
-        response.writeHead(401, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'INVALID_ID_TOKEN', message: 'Malformed ID token', details: {} }));
+        return fail(response, requestId, 401, 'INVALID_ID_TOKEN', 'Malformed ID token');
       }
 
       let allowlistEntry;
       try {
         allowlistEntry = await repository.getOidcIssuerAllowlistEntry(unverifiedIssuer);
       } catch {
-        response.writeHead(503, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'REAL_LOGIN_UNAVAILABLE', message: 'OIDC issuer allowlist lookup failed', details: {} }));
+        return fail(response, requestId, 503, 'REAL_LOGIN_UNAVAILABLE', 'OIDC issuer allowlist lookup failed');
       }
       if (!allowlistEntry || !allowlistEntry.enabled || !allowlistEntry.clientId) {
-        response.writeHead(401, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'INVALID_ID_TOKEN', message: 'Issuer is not allow-listed for real OIDC login', details: {} }));
+        return fail(response, requestId, 401, 'INVALID_ID_TOKEN', 'Issuer is not allow-listed for real OIDC login');
       }
 
       let claims;
@@ -1617,16 +1582,15 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         const jwksUri = await discoveryCache.getJwksUri(unverifiedIssuer, now);
         claims = await verifyRealIdToken(body.id_token, { issuer: unverifiedIssuer, clientId: allowlistEntry.clientId, jwksCache, jwksUri, now: () => now });
       } catch (error) {
-        response.writeHead(401, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: error.code ?? 'INVALID_ID_TOKEN', message: error.message, details: {} }));
+        return fail(response, requestId, 401, error.code ?? 'INVALID_ID_TOKEN', error.message);
       }
 
       // Real IdPs are inconsistent about including jti (Google's standard ID
       // tokens omit it). When absent, derive a stable replay key from the
-      // signature segment: same token replayed -> same key -> collides; a
-      // fresh token for the same subject has a different signature -> no
-      // false-positive block on legitimate re-logins.
-      const replayKey = claims.jti ?? crypto.createHash('sha256').update(`${claims.issuer}:${claims.subject}:${body.id_token.split('.')[2]}`).digest('hex');
+      // signed header and payload, never the signature: one signature has
+      // several base64url spellings (and ECDSA several values) that all verify.
+      // A fresh token for the same subject differs in iat, so it is not blocked.
+      const replayKey = claims.jti ?? crypto.createHash('sha256').update(body.id_token.slice(0, body.id_token.lastIndexOf('.'))).digest('hex');
 
       try {
         const sessionId = `sess_${crypto.randomUUID()}`;
@@ -1650,19 +1614,17 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
         return response.end(JSON.stringify({ request_id: requestId, code: 'OK', session: result.session, match: result.match ?? null }));
       } catch (error) {
         if (error.code === 'TOKEN_REPLAYED') {
-          response.writeHead(401, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-          return response.end(JSON.stringify({ request_id: requestId, code: error.code, message: error.message, details: {} }));
+          return fail(response, requestId, 401, error.code, error.message);
         }
         // Anything else here can be a raw Postgres error string / bare
         // SQLSTATE code -- never pass those through. Every other route in
         // this file uses a Sigil symbol for `code`; this 500 branch is no
         // exception.
         console.error('POST /v1/auth/login failed:', error);
-        response.writeHead(500, { 'content-type': 'application/json', 'x-sigil-request-id': requestId });
-        return response.end(JSON.stringify({ request_id: requestId, code: 'REAL_LOGIN_FAILED', message: 'Login failed', details: {} }));
+        return fail(response, requestId, 500, 'REAL_LOGIN_FAILED', 'Login failed');
       }
     }
     response.writeHead(404, { 'content-type': 'application/json' });
     response.end(JSON.stringify({ request_id: requestId, code: 'CONTEXT_NOT_FOUND', message: 'Route not found', details: {} }));
-  });
+  }, { logger: logger ?? console }));
 }

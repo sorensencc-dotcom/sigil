@@ -540,6 +540,14 @@ export class PostgresRepository {
     return onChange ? this.withTransaction(insert) : insert(this.pool);
   }
 
+  async countPendingApprovalChallenges({ now = new Date() } = {}) {
+    const result = await this.pool.query(
+      "SELECT count(*)::int AS pending FROM approval_challenges WHERE status IN ('pending', 'consuming') AND expires_at > $1",
+      [new Date(now).toISOString()]
+    );
+    return result.rows[0].pending;
+  }
+
   async getApprovalChallenge(challengeId) {
     const result = await this.pool.query('SELECT * FROM approval_challenges WHERE challenge_id = $1', [challengeId]);
     const row = result.rows[0];

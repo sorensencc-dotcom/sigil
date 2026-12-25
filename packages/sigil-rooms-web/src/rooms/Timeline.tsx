@@ -379,7 +379,12 @@ export function Timeline({
     setFocusedSeq(seq);
     pendingScrollSeq.current = seq;
     stickToBottom.current = false;
-    await goToSequence(seq);
+    setSearchError(null);
+    try {
+      await goToSequence(seq);
+    } catch (caught) {
+      setSearchError(caught);
+    }
   }
 
   async function fetchOlder() {

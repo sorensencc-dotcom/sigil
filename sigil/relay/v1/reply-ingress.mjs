@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { guardRequest } from './http-guard.mjs';
 import { READ_VIEWS } from './floor-warden-reads.mjs';
 import { isBoardPath, matchBoardRoute } from './boards.mjs';
 import { DEFAULT_REPLY_INGRESS_LIMITS } from './relay-config.mjs';
@@ -48,7 +49,7 @@ export function createReplyIngress({ gate, readGate = null, boardGate = null, ma
     const currentDate = new Date(current);
     return repository.reserveRateLimit('floor_warden_reply', botId, new Date(Math.floor(currentDate.getTime() / 60_000) * 60_000).toISOString(), perBotRatePerMinute);
   });
-  const server = http.createServer(async (request, response) => {
+  const server = http.createServer(guardRequest(async (request, response) => {
     const parsed = new URL(request.url, 'http://127.0.0.1');
     const route = matchRoute(request.method, parsed.pathname);
     const routeGate = route?.board ? boardGate : route?.read ? readGate : gate;
@@ -141,7 +142,7 @@ export function createReplyIngress({ gate, readGate = null, boardGate = null, ma
       logger?.error?.({ event: 'reply_ingress_failed', code: error?.code ?? null });
       if (!response.headersSent) { response.writeHead(503, { 'content-type': 'application/json' }); response.end(JSON.stringify({ code: 'DATABASE_UNAVAILABLE', message: 'Rooms temporarily unavailable', details: {} })); }
     }
-  });
+  }, { logger }));
   server.keepAliveTimeout = requestTimeoutMs;
   server.requestTimeout = requestTimeoutMs;
   return {

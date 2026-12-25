@@ -206,6 +206,10 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       });
     },
     async isConversationMember(endpointId, conversationId) {
+      // As in Postgres: a room needs a live member row, so removal revokes access.
+      // Other conversations have no rows here and go by message history.
+      const members = roomMembers.get(conversationId);
+      if (members) return members.get(endpointId)?.removed_at === null;
       return [...envelopes.values()].some((row) => row.envelope.conversation_id === conversationId
         && (row.envelope.sender.endpoint_id === endpointId || row.envelope.recipient?.endpoint_id === endpointId));
     },
@@ -1169,6 +1173,9 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         if (onChange) await onChange(null, hookChallenge(row));
         return row;
       });
+    },
+    async countPendingApprovalChallenges({ now = new Date() } = {}) {
+      return [...approvalChallenges.values()].filter((row) => (row.status === 'pending' || row.status === 'consuming') && new Date(row.expires_at) > new Date(now)).length;
     },
     async getApprovalChallenge(challengeId) {
       const row = approvalChallenges.get(challengeId);

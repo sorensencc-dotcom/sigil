@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { guardRequest } from '../../relay/v1/http-guard.mjs';
 import crypto from 'node:crypto';
 import { validateConnectorRequest } from './connector-contract.mjs';
 import { verifyPluginManifest } from './plugin-manifest.mjs';
@@ -39,7 +40,7 @@ export function createConnectorServer({ connector, token, manifest, publisherKey
     const suppliedTokenDigest = crypto.createHash('sha256').update(suppliedToken).digest();
     return expectedTokenDigest.length === suppliedTokenDigest.length && crypto.timingSafeEqual(expectedTokenDigest, suppliedTokenDigest);
   }
-  const server = http.createServer(async (request, response) => {
+  const server = http.createServer(guardRequest(async (request, response) => {
     if (isMcpMemoryPath(request.url)) {
       if (request.method === 'OPTIONS') {
         memoryPreflight(request, response, allowedOrigins);
@@ -60,9 +61,10 @@ export function createConnectorServer({ connector, token, manifest, publisherKey
     if (now - window.started >= rateWindowMs) { window.started = now; window.requests = 0; }
     if (inFlight >= maxInFlight) return reply(response, 503, { code: 'BACKPRESSURE', message: 'Connector capacity is temporarily exhausted' });
     if (window.requests >= maxRequestsPerWindow) return reply(response, 429, { code: 'RATE_LIMITED', message: 'Connector request rate limit exceeded' });
-    window.requests += 1; callerWindows.set(caller, window); if (callerWindows.size > 1000) for (const [key, value] of callerWindows) { if (now - value.started >= rateWindowMs) callerWindows.delete(key); } inFlight += 1;
+    window.requests += 1; callerWindows.set(caller, window); if (callerWindows.size > 1000) for (const [key, value] of callerWindows) { if (now - value.started >= rateWindowMs) callerWindows.delete(key); }
     const operation = routes.get(`${request.method} ${new URL(request.url, 'http://localhost').pathname}`);
     if (!operation || (operation !== 'resolveContext' || !contextRoot) && typeof connector[operation] !== 'function') return reply(response, 404, { code: 'CONTEXT_NOT_FOUND', message: 'Route not found' });
+    inFlight += 1;
     try {
       const url = new URL(request.url, 'http://localhost');
       let input = {};
@@ -89,7 +91,7 @@ export function createConnectorServer({ connector, token, manifest, publisherKey
       return reply(response, 200, body);
     } catch (error) { return reply(response, error.code === 'REQUEST_TOO_LARGE' ? 413 : error.code === 'IDEMPOTENCY_CONFLICT' ? 409 : error.code === 'VERSION_UNSUPPORTED' ? 426 : error.code === 'CALLER_NOT_ALLOWED' || error.code === 'PACKAGE_ID_MISMATCH' || error.code === 'CAPABILITY_DENIED' ? 403 : 400, { code: error.code ?? 'INVALID_ENVELOPE', message: error.message }); }
     finally { inFlight -= 1; }
-  });
+  }));
   return {
     server,
     mcpMemoryBridge,
