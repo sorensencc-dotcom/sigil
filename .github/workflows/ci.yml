@@ -52,7 +52,7 @@ jobs:
   test-linux:
     name: Linux - Node ${{ matrix.node-version }}
     needs: changes
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-8vcpu-ubuntu-2404
     strategy:
       fail-fast: false
       matrix:
@@ -109,12 +109,13 @@ jobs:
         if: needs.changes.outputs.core == 'true'
         env:
           SIGIL_TEST_DATABASE_URL: postgres://sigil:sigil_password@localhost:${{job.services.postgres.ports['5432']}}/sigil_test
+          SIGIL_LIVE_CONCURRENCY: '8'
         run: npm run test:live
 
   test-windows:
     name: Windows - Node ${{ matrix.node-version }}
     needs: changes
-    runs-on: windows-latest
+    runs-on: blacksmith-8vcpu-windows-2025
     strategy:
       fail-fast: false
       matrix:
