@@ -1,0 +1,27 @@
+sigil/relay/v1/receipt-notify.mjs
+  s_d2b29501e73323::t_f9ea606619eef0 7-9,12-19
+sigil/relay/v1/room-routes.mjs
+  s_d2b29501e73323::t_f9ea606619eef0 517
+sigil/relay/v1/room-ack.pg.test.mjs
+  s_d2b29501e73323::t_fc25d7220cd56f 72-133
+sigil/relay/v1/postgres-repository.mjs
+  s_d2b29501e73323::t_f9ea606619eef0 1455,1458-1461,1464-1466,1470-1472,1475-1477
+sigil/relay/v1/room-ack-route.test.mjs
+  s_d2b29501e73323::t_fc25d7220cd56f 150-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6aab8d1b84f19fa7fcf391fcea5a9663e5724f9d",
+  "prompts": {},
+  "sessions": {
+    "s_d2b29501e73323": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c4b1359f-5965-42bd-b0b1-918bab6ceb2e",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
