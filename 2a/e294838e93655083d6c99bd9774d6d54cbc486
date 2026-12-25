@@ -1,0 +1,14 @@
+.github/workflows/ci.yml
+  h_5c172e9b435f5a 11,86-88,92,136-138,142,195-207,271-277,279,289,292-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2ae294838e93655083d6c99bd9774d6d54cbc486",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
