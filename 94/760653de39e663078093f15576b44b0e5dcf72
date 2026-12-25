@@ -1,0 +1,33 @@
+.cursor/hooks.json
+  s_d96b40b406fff4::t_b3028ad5080b8b 7,12,17
+.cursor/hooks/trail-hooks.cjs
+  s_d96b40b406fff4::t_220978c3d75126 159
+.trail/hook.cjs
+  s_d96b40b406fff4::t_eaf5b267baff2e 159
+.trail/workspace.json
+  s_56588dee74c110::t_6730f33e809f6d 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "94760653de39e663078093f15576b44b0e5dcf72",
+  "prompts": {},
+  "sessions": {
+    "s_56588dee74c110": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa26-fe75-7d82-803a-778e55bd8488",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_d96b40b406fff4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "46313093-0f16-4f60-8ae5-902e17265201",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
