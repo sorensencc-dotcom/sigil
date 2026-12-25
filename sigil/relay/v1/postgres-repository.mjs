@@ -1452,22 +1452,29 @@ export class PostgresRepository {
             AND e.conversation_id = $2
             AND e.room_seq IS NOT NULL AND e.room_seq <= $3
             AND d.state IN ('queued', 'delivered')
-        RETURNING d.delivery_id, d.message_id, e.sender_endpoint_id`,
+        RETURNING d.delivery_id, d.message_id, e.sender_endpoint_id, e.stream_seq`,
         [endpointId, conversationId, String(upToRoomSeq), timestamp]
       );
-      for (const row of rows) {
+      // Set-based on purpose: one ack can move a whole inbox (up to the depth
+      // limit), and a statement per row costs a round trip per row.
+      if (rows.length > 0) {
+        const deliveryIds = rows.map((row) => row.delivery_id);
         await client.query(
           `INSERT INTO delivery_acknowledgements (delivery_id, endpoint_id, acknowledged_at)
-           VALUES ($1, $2, $3) ON CONFLICT (delivery_id) DO NOTHING`,
-          [row.delivery_id, endpointId, timestamp]
+           SELECT delivery_id, $2, $3 FROM unnest($1::text[]) AS t(delivery_id)
+           ON CONFLICT (delivery_id) DO NOTHING`,
+          [deliveryIds, endpointId, timestamp]
         );
         await client.query(
           `INSERT INTO audit_events (event_id, event_type, subject_id, endpoint_id, conversation_id, payload, created_at)
-           VALUES ($1, 'delivery.acknowledged', $2, $3, $4, '{}', $5)`,
-          [`audit_${crypto.randomUUID()}`, row.delivery_id, endpointId, conversationId, timestamp]
+           SELECT event_id, 'delivery.acknowledged', delivery_id, $3, $4, '{}', $5
+             FROM unnest($1::text[], $2::text[]) AS t(event_id, delivery_id)`,
+          [deliveryIds.map(() => `audit_${crypto.randomUUID()}`), deliveryIds, endpointId, conversationId, timestamp]
         );
       }
-      return rows.map((row) => ({ delivery_id: row.delivery_id, message_id: row.message_id, sender_endpoint_id: row.sender_endpoint_id, state: 'acknowledged' }));
+      // sender_endpoint_id and streamSeq let the route send receipts without
+      // looking each message up again.
+      return rows.map((row) => ({ delivery_id: row.delivery_id, message_id: row.message_id, sender_endpoint_id: row.sender_endpoint_id, streamSeq: row.stream_seq, state: 'acknowledged' }));
     });
   }
   // The caller's read cursor: the highest room_seq among its acknowledged deliveries in

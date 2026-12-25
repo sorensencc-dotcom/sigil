@@ -147,3 +147,20 @@ test('GET ack does not move on a lower POST and answers 404 to a non-member', as
     assert.equal(stranger.body.code, 'ROOM_NOT_FOUND');
   });
 });
+
+test('receipts use the sender and stream sequence the ack returned, with no lookup per row', async () => {
+  let lookups = 0;
+  const wrap = (repository) => new Proxy(repository, {
+    get(target, prop) {
+      if (prop === 'acknowledgeRoomDeliveries') return async (args) => (await target.acknowledgeRoomDeliveries(args)).map((row) => ({ ...row, streamSeq: null }));
+      if (prop === 'lookupMessageSender') return async (messageId) => { lookups += 1; return target.lookupMessageSender(messageId); };
+      return target[prop];
+    },
+  });
+  await withRoom(async (port, { frames }) => {
+    await call(port, 'POST', '/v1/rooms/room_1/ack', 'Bearer claude', { up_to_room_seq: 3 });
+    assert.equal(frames.length, 3);
+    assert.ok(frames.every((f) => f.endpointId === 'ep_web' && f.streamSeq === null));
+    assert.equal(lookups, 0);
+  }, { wrap });
+});

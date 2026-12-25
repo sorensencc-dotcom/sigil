@@ -69,3 +69,65 @@ test('postgres acknowledgeRoomDeliveries moves only the caller\'s rows up to the
   assert.equal(await repository.getRoomReadCursor({ conversationId: rooms[1], endpointId: ep.claude }), 0n, 'a different room: no ack, cursor 0');
   assert.equal(await repository.getRoomReadCursor({ conversationId: rooms[0], endpointId: ep.codex }), 0n, "another endpoint's cursor is its own");
 });
+
+test('postgres acknowledgeRoomDeliveries uses the same statements for any batch size, and stays atomic', { skip: !connectionString }, async (t) => {
+  assertDisposableTestDatabase(connectionString);
+  await applyMigrations(connectionString, { reset: true });
+  const pool = new pg.Pool({ connectionString });
+  t.after(() => pool.end());
+  const human = 'usr_batch';
+  const now = new Date();
+  await pool.query("INSERT INTO humans (human_id, status, created_at) VALUES ($1, 'active', NOW())", [human]);
+  for (const [endpointId, kind] of [['ep_web', 'human'], ['ep_claude', 'agent']]) {
+    await pool.query("INSERT INTO endpoints (endpoint_id, owner_id, runtime, kind, installation_id, display_name, status, created_at) VALUES ($1, $2, 'x', $3, $1, $1, 'active', NOW())", [endpointId, human, kind]);
+  }
+  await pool.query("INSERT INTO endpoint_keys (key_id, endpoint_id, algorithm, public_key, status, valid_from) VALUES ('key_batch', 'ep_web', 'Ed25519', $1, 'active', NOW())", [Buffer.alloc(32, 1)]);
+  const statements = [];
+  let failOn = null;
+  const counting = new pg.Pool({ connectionString });
+  t.after(() => counting.end());
+  counting.on('connect', (client) => {
+    const query = client.query.bind(client);
+    client.query = (text, ...rest) => {
+      statements.push(String(text));
+      if (failOn?.test(String(text))) return Promise.reject(new Error('connection dropped'));
+      return query(text, ...rest);
+    };
+  });
+  const repository = new PostgresRepository({ pool: counting });
+  await repository.createRoom({ conversationId: 'room_batch', workspaceId: 'ws_usr_batch', name: 'batch', createdByHumanId: human, ownerEndpointId: 'ep_web', now });
+  for (let n = 1; n <= 30; n += 1) {
+    const messageId = 'msg_batch_' + n;
+    const envelope = {
+      protocol: 'sigil/1', message_id: messageId, conversation_id: 'room_batch', message_type: 'room.message',
+      sender: { endpoint_id: 'ep_web', owner_id: human }, broadcast_scope: { conversation_id: 'room_batch' },
+      body: { text: 'hi' }, context_refs: [], capabilities: [], correlation_id: null, idempotency_key: 'idem_' + messageId,
+      created_at: now.toISOString(), expires_at: new Date(now.getTime() + 600_000).toISOString(),
+      signature: { algorithm: 'Ed25519', key_id: 'key_batch', value: 'sig' },
+    };
+    await repository.withTransaction((client) => repository.persistAcceptedEnvelope({ envelope, canonical_hash: 'h', action_hash: 'h', canonical_bytes: Buffer.from('c'), roomSeq: BigInt(n), roomFanout: ['ep_claude'] }, client));
+  }
+  const ack = (upToRoomSeq) => repository.acknowledgeRoomDeliveries({ conversationId: 'room_batch', endpointId: 'ep_claude', upToRoomSeq, now });
+  const count = async (table) => (await pool.query('SELECT 1 FROM ' + table + " WHERE endpoint_id = 'ep_claude'")).rowCount;
+  const acked = async () => (await pool.query("SELECT 1 FROM deliveries WHERE state = 'acknowledged'")).rowCount;
+
+  // A connection lost at the last insert leaves nothing behind.
+  failOn = /INSERT INTO audit_events/;
+  await assert.rejects(ack(30n), /connection dropped/);
+  failOn = null;
+  assert.deepEqual([await acked(), await count('delivery_acknowledgements'), await count('audit_events')], [0, 0, 0]);
+
+  statements.length = 0;
+  assert.equal((await ack(2n)).length, 2);
+  const two = statements.length;
+  statements.length = 0;
+  const moved = await ack(12n);
+  assert.equal(moved.length, 10);
+  assert.equal(statements.length, two, 'statement count does not grow with the batch');
+  for (const row of moved) assert.equal(row.streamSeq, await repository.lookupEnvelopeStreamSequence(row.message_id));
+
+  // Two acks racing over the same rows move each row exactly once.
+  const [a, b] = await Promise.all([ack(30n), ack(30n)]);
+  assert.equal(a.length + b.length, 18);
+  assert.deepEqual([await acked(), await count('delivery_acknowledgements'), await count('audit_events')], [30, 30, 30]);
+});
