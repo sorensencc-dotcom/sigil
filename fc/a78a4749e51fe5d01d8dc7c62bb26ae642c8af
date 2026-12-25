@@ -1,0 +1,123 @@
+package.json
+  s_56588dee74c110::t_359fbc90d316e0 18,43,52
+docs/boards.md
+  s_56588dee74c110::t_359fbc90d316e0 66,79
+packages/sigil-rooms-web/src/rooms/Attachments.spec.tsx
+  s_56588dee74c110::t_359fbc90d316e0 1-145
+packages/sigil-rooms-web/src/serve.spec.ts
+  s_56588dee74c110::t_359fbc90d316e0 39
+sigil/bridges/v1/floor-warden-payload.mjs
+  s_56588dee74c110::t_359fbc90d316e0 24-25,47,61
+packages/sigil-rooms-web/src/api/client.ts
+  s_56588dee74c110::t_359fbc90d316e0 86-88,170-189,191-193
+sigil/bridges/v1/floor-warden-bridge.mjs
+  s_56588dee74c110::t_359fbc90d316e0 52,421,447
+packages/sigil-rooms-web/src/rooms/Attachments.tsx
+  s_56588dee74c110::t_359fbc90d316e0 1-101
+.trail/learnings/2026-12-24-room-attachments-are-checked-in-the-chris.md
+  s_56588dee74c110::t_359fbc90d316e0 1-32
+packages/sigil-rooms-web/src/rooms/RoomList.tsx
+  s_56588dee74c110::t_359fbc90d316e0 5,17
+sigil/bridges/v1/ironbot-report.mjs
+  s_56588dee74c110::t_359fbc90d316e0 10-12,68-71,226
+packages/sigil-rooms-web/src/styles.css
+  s_56588dee74c110::t_359fbc90d316e0 604-617
+docs/room-bot-connector.md
+  s_56588dee74c110::t_359fbc90d316e0 88
+sigil/bridges/v1/room-bridge.mjs
+  s_56588dee74c110::t_359fbc90d316e0 8,93
+sigil/bridges/v1/room-router.mjs
+  s_56588dee74c110::t_359fbc90d316e0 5,108,117
+sigil/connectors/v1/mcp-memory-bridge.mjs
+  s_56588dee74c110::t_359fbc90d316e0 12,46,69,113,455-462
+sigil/connectors/v1/mcp-memory-bridge.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 3,5-46
+sigil/scripts/register-ops-room-tasks.ps1
+  s_56588dee74c110::t_359fbc90d316e0 1-155
+sigil/bridges/v1/attachment-refs.mjs
+  s_56588dee74c110::t_359fbc90d316e0 1-23
+sigil/cli/room-archive-command.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 1-178
+sigil/connectors/v1/rooms-mcp-http.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 3,145
+sigil/connectors/v1/rooms-mcp-http.mjs
+  s_56588dee74c110::t_359fbc90d316e0 18,24-25,104
+CHANGELOG.md
+  s_56588dee74c110::t_359fbc90d316e0 10-12,24
+sigil/relay/v1/boards.mjs
+  s_56588dee74c110::t_359fbc90d316e0 202-206,208-209,212,363
+sigil/relay/v1/boards.pg.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 235-236,289-291,295
+sigil/scripts/register-ops-room-tasks.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 1-89
+packages/sigil-rooms-web/src/rooms/attachmentRefs.ts
+  s_56588dee74c110::t_359fbc90d316e0 1-37
+sigil/cli/room-archive-command.mjs
+  s_56588dee74c110::t_359fbc90d316e0 1-144
+bin/sigil.mjs
+  s_56588dee74c110::t_359fbc90d316e0 37
+sigil/cli/health-check-command.mjs
+  s_56588dee74c110::t_359fbc90d316e0 14-16,32,36-37,181-192,219,241,271-272,301,304
+STATUS.md
+  s_56588dee74c110::t_359fbc90d316e0 5-12
+.trail/learnings/2026-12-24-pause-the-local-model-server-before-chris.md
+  s_56588dee74c110::t_359fbc90d316e0 1-24
+sigil/bridges/v1/floor-warden-bridge.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 827-835
+packages/sigil-rooms-web/src/rooms/ThreadPanel.tsx
+  s_56588dee74c110::t_359fbc90d316e0 9,112-113
+sigil/cli/ops-metrics-command.mjs
+  s_56588dee74c110::t_359fbc90d316e0 1-469
+packages/sigil-rooms-web/serve/server.mjs
+  s_56588dee74c110::t_359fbc90d316e0 44-45
+sigil/cli/ops-metrics-command.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 1-336
+sigil/relay/v1/floor-warden-reads.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 73,121-137
+  s_56588dee74c110::t_a080a876d1b569 138-139
+docs/ops-room-runbook.md
+  s_56588dee74c110::t_359fbc90d316e0 1-221
+packages/sigil-rooms-web/src/rooms/RowView.tsx
+  s_56588dee74c110::t_359fbc90d316e0 11-12,23,155-156,167
+sigil/connectors/v1/mcp-tool-definitions.golden.json
+  s_56588dee74c110::t_359fbc90d316e0 1-619
+sigil/cli/health-check-command.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 155-197
+sigil/cli/ops-metrics-command.pg.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 1-139
+sigil/relay/v1/floor-warden-reads.mjs
+  s_56588dee74c110::t_359fbc90d316e0 12,37
+sigil/bridges/v1/ironbot-report.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 162-186,219-250
+  s_56588dee74c110::t_db13f5e3c48622 251
+.trail/learnings/2026-12-24-the-local-live-database-test-can-chris.md
+  s_56588dee74c110::t_359fbc90d316e0 1-25
+sigil/cli/sigil.mjs
+  s_56588dee74c110::t_359fbc90d316e0 70-71,122-123,155-158,2405-2413
+packages/sigil-rooms-web/src/pages/MentionsView.tsx
+  s_56588dee74c110::t_359fbc90d316e0 47
+sigil/connectors/v1/mcp-handler.mjs
+  s_56588dee74c110::t_359fbc90d316e0 10-23,224,412
+sigil/connectors/v1/mcp-tool-definitions.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 1-89
+packages/sigil-rooms-web/src/api/types.ts
+  s_56588dee74c110::t_359fbc90d316e0 1,18
+sigil/bridges/v1/attachment-refs.test.mjs
+  s_56588dee74c110::t_359fbc90d316e0 1-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fca78a4749e51fe5d01d8dc7c62bb26ae642c8af",
+  "prompts": {},
+  "sessions": {
+    "s_56588dee74c110": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2aa26-fe75-7d82-803a-778e55bd8488",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
