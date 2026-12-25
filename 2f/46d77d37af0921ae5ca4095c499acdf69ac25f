@@ -1,0 +1,24 @@
+sigil/relay/v1/pool-instrumentation.test.mjs
+  s_31a41571cf7068::t_9aab25c8040406 3,9,13,46-50
+  s_31a41571cf7068::t_7d66ba54fa8ad0 51-52
+sigil/relay/v1/pool-instrumentation.mjs
+  s_31a41571cf7068::t_79a9bec6918ec1 53-55
+CHANGELOG.md
+  s_31a41571cf7068::t_e90985d6672af2 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2f46d77d37af0921ae5ca4095c499acdf69ac25f",
+  "prompts": {},
+  "sessions": {
+    "s_31a41571cf7068": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e7c591e4-ee8c-431a-9ca3-49072f9b7af0",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
