@@ -1,0 +1,39 @@
+STATUS.md
+  s_b06815ce3e612e::t_4a3c68b157fbdd 5-9,13
+  s_b06815ce3e612e::t_8ea8ad23d27d64 11-12
+  s_b06815ce3e612e::t_876324c9e20f18 10
+.trail/learnings/2026-12-25-build-the-web-client-before-the-chris.md
+  s_b06815ce3e612e::t_c6270dd40df59b 21
+  s_b06815ce3e612e::t_3bdb873d781fb8 1-20,22-26
+README.md
+  s_b06815ce3e612e::t_5d272e498d00ba 114
+  s_b06815ce3e612e::t_7e792772f5a9aa 117
+  s_b06815ce3e612e::t_6898e14b56f451 98,105-113,115-116
+docs/threat-model.md
+  s_b06815ce3e612e::t_6898e14b56f451 30-47,55,110-113,115-117
+  s_b06815ce3e612e::t_8ea8ad23d27d64 48-54
+CHANGELOG.md
+  s_b06815ce3e612e::t_6898e14b56f451 10
+docs/status-archive/2026-11.md
+  s_b06815ce3e612e::t_4a3c68b157fbdd 5-14
+.trail/learnings/2026-12-25-behind-the-tunnel-every-visitor-looks-chris.md
+  s_b06815ce3e612e::t_2a26bdcdce1403 1-31
+sigil/relay/v1/oauth/relay-up.pg.test.mjs
+  s_b06815ce3e612e::t_fadd6e0f7d87d7 16-17,35,44-46,61,69-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "15b4c145aa999bd49c3207c458384bf4d6458c44",
+  "prompts": {},
+  "sessions": {
+    "s_b06815ce3e612e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5d2b6217-e8f2-4502-99e2-ad2f2190273a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": null
+    }
+  }
+}
