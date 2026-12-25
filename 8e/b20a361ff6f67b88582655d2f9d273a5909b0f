@@ -1,0 +1,37 @@
+docs/threat-model.md
+  s_b06815ce3e612e::t_6898e14b56f451 30-51,106-109,111-113
+docs/status-archive/2026-11.md
+  s_b06815ce3e612e::t_4a3c68b157fbdd 5-14
+.trail/learnings/2026-12-25-behind-the-tunnel-every-visitor-looks-chris.md
+  s_b06815ce3e612e::t_2a26bdcdce1403 1-31
+sigil/relay/v1/oauth/relay-up.pg.test.mjs
+  s_b06815ce3e612e::t_fadd6e0f7d87d7 16-17,35,44-46,61,69-86
+CHANGELOG.md
+  s_b06815ce3e612e::t_6898e14b56f451 10
+STATUS.md
+  s_b06815ce3e612e::t_876324c9e20f18 10
+  s_b06815ce3e612e::t_4a3c68b157fbdd 5-9,11-13
+README.md
+  s_b06815ce3e612e::t_5d272e498d00ba 114
+  s_b06815ce3e612e::t_6898e14b56f451 98,105-113,115-116
+  s_b06815ce3e612e::t_7e792772f5a9aa 117
+.trail/learnings/2026-12-25-build-the-web-client-before-the-chris.md
+  s_b06815ce3e612e::t_3bdb873d781fb8 1-20,22-26
+  s_b06815ce3e612e::t_c6270dd40df59b 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8eb20a361ff6f67b88582655d2f9d273a5909b0f",
+  "prompts": {},
+  "sessions": {
+    "s_b06815ce3e612e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5d2b6217-e8f2-4502-99e2-ad2f2190273a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
