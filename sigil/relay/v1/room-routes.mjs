@@ -514,7 +514,7 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
     // so a failed sender lookup never turns a committed ack into an error.
     await Promise.all(moved.map((row) => sendReceiptFrame({ stream, repository, logger }, {
       message_id: row.message_id, delivery_id: row.delivery_id, recipient_endpoint_id: principal.endpoint_id,
-      state: 'acknowledged', at: now.toISOString(),
+      state: 'acknowledged', at: now.toISOString(), sender_endpoint_id: row.sender_endpoint_id, streamSeq: row.streamSeq,
     })));
     return send(response, requestId, 200, { code: 'OK', acknowledged: moved.length });
   }
