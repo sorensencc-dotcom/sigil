@@ -1,0 +1,34 @@
+CHANGELOG.md
+  h_5c172e9b435f5a 10
+package.json
+  h_5c172e9b435f5a 18
+sigil/connectors/v1/mcp-handler.mjs
+  h_5c172e9b435f5a 10-23,224,412
+sigil/connectors/v1/mcp-memory-bridge.mjs
+  h_5c172e9b435f5a 12,46,69,113,455-462
+sigil/connectors/v1/mcp-memory-bridge.test.mjs
+  h_5c172e9b435f5a 3,5-46
+sigil/connectors/v1/mcp-tool-definitions.golden.json
+  h_5c172e9b435f5a 1-619
+sigil/connectors/v1/mcp-tool-definitions.test.mjs
+  h_5c172e9b435f5a 1-89
+sigil/connectors/v1/rooms-mcp-http.mjs
+  h_5c172e9b435f5a 18,24-25,104
+sigil/connectors/v1/rooms-mcp-http.test.mjs
+  h_5c172e9b435f5a 3,145
+sigil/scripts/live-db-tests.mjs
+  h_5c172e9b435f5a 1,3-7,10,69,87,90,94-103,107-110,115-125,129-184,193-242,274-275,278-282
+sigil/scripts/live-db-tests.test.mjs
+  h_5c172e9b435f5a 5-6,105-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "06c81dddf54580ad3eb4242ef3516790e91707da",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
