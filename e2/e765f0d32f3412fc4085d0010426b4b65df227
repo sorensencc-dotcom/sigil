@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-25-caching-and-compressing-the-web-app-chris.md
+  s_d2b29501e73323::t_3058a654e5d49e 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e2e765f0d32f3412fc4085d0010426b4b65df227",
+  "prompts": {},
+  "sessions": {
+    "s_d2b29501e73323": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c4b1359f-5965-42bd-b0b1-918bab6ceb2e",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
