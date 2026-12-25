@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { instrumentPool, relayPoolOptions } from './pool-instrumentation.mjs';
 
 function fakePool({ queryMs = 0, connectMs = 0, waitingCount = 0 } = {}) {
   const clock = { t: 0 };
   const client = { query: async () => { clock.t += queryMs; return { rows: [] }; } };
-  const pool = {
+  const pool = Object.assign(new EventEmitter(), {
     waitingCount, totalCount: 10, idleCount: 0,
     query: async () => { clock.t += queryMs; return { rows: [] }; },
     connect: async () => { clock.t += connectMs; return client; },
-  };
+  });
   const logs = [];
   instrumentPool(pool, { slowQueryMs: 250, now: () => clock.t, log: (hop, fields) => logs.push({ hop, ...fields }) });
   return { pool, logs };
@@ -40,6 +41,13 @@ test('a slow checkout while others wait logs db_slow and db_pool_waiting', async
   await pool.connect();
   assert.deepEqual(logs.map((l) => [l.hop, l.op ?? null]), [['relay.db_slow', 'CONNECT'], ['relay.db_pool_waiting', null]]);
   assert.equal(logs[1].waiting, 3);
+});
+
+test('an idle client error is logged instead of crashing the process', () => {
+  const { pool, logs } = fakePool();
+  // pg re-emits an idle client's error on the pool; unhandled, that kills the relay.
+  pool.emit('error', Object.assign(new Error('Connection terminated unexpectedly'), { code: '57P01' }));
+  assert.deepEqual(logs, [{ hop: 'relay.db_pool_error', code: '57P01', message: 'Connection terminated unexpectedly', total: 10, idle: 0, waiting: 0 }]);
 });
 
 test('pool options default safely and ignore invalid env', () => {

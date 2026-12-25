@@ -50,5 +50,8 @@ export function instrumentPool(pool, { slowQueryMs = DEFAULT_SLOW_QUERY_MS, now 
     }).finally(() => { if (waitingAtStart > 0) log('relay.db_pool_waiting', counts()); });
   };
   wrapQuery(pool);
+  // pg emits 'error' when an idle client loses its connection (database restart,
+  // network drop). With no listener Node exits; the pool already discards that client.
+  pool.on('error', (error) => log('relay.db_pool_error', { code: error.code ?? null, message: error.message, ...counts() }));
   return pool;
 }
