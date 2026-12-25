@@ -1,0 +1,19 @@
+.cursor/hooks.json
+  s_16151394190442::t_184bbc3d873060 7,12,17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4da28660eac80cdcb352b8f887888550744b04ca",
+  "prompts": {},
+  "sessions": {
+    "s_16151394190442": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "73541e66-3e1b-4437-bd55-cd12aa172c9a",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
