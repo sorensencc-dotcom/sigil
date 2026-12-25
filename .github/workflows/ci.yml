@@ -8,7 +8,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   secret-scan:
@@ -83,10 +83,13 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            packages/sigil-rooms-web/package-lock.json
 
       - name: Install dependencies
         if: needs.changes.outputs.core == 'true'
-        run: npm ci
+        run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Run JCS Conformance Audit
         if: needs.changes.outputs.core == 'true'
@@ -130,10 +133,13 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            packages/sigil-rooms-web/package-lock.json
 
       - name: Install dependencies
         if: needs.changes.outputs.core == 'true'
-        run: npm ci --ignore-scripts
+        run: npm ci --prefer-offline --no-audit --no-fund --ignore-scripts
 
       - name: Run JCS Conformance Audit
         if: needs.changes.outputs.core == 'true'
@@ -186,7 +192,19 @@ jobs:
         run: git diff --exit-code -- .
 
       - name: Install Playwright browser
-        run: npx playwright install --with-deps chromium
+        id: playwright_cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('packages/sigil-rooms-web/package-lock.json') }}
+
+      - name: Ensure Playwright Chromium is installed
+        run: |
+          if [ "${{ steps.playwright_cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
 
       - name: End-to-end test
         run: npm run test:e2e
@@ -250,7 +268,15 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Cache tla2tools
+        id: tla_cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.tla
+          key: tla2tools-v1.7.4
+
       - name: Download tla2tools
+        if: steps.tla_cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$HOME/.tla"
           curl -sSL https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$HOME/.tla/tla2tools.jar"
@@ -260,15 +286,15 @@ jobs:
         with:
           node-version: 24.x
 
-      - name: Run ag-ui-approval formal model check
+      - name: Run formal model checks in parallel
         run: |
           export TLA2TOOLS="$HOME/.tla/tla2tools.jar"
-          node verify/ag-ui-approval/check.mjs
-
-      - name: Run pre-push-gate formal model check
-        run: |
-          export TLA2TOOLS="$HOME/.tla/tla2tools.jar"
-          node verify/pre-push-gate/check.mjs
+          node verify/ag-ui-approval/check.mjs &
+          pid_ag=$!
+          node verify/pre-push-gate/check.mjs &
+          pid_gate=$!
+          wait "$pid_ag"
+          wait "$pid_gate"
 
   # Autonomous factory PRs are size-capped before merge review. This job also makes
   # read-only test execution and every applicable CI gate mandatory.
