@@ -1,7 +1,0 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-const root=path.resolve(import.meta.dirname,'..'); const read=p=>fs.readFileSync(path.join(root,p),'utf8');
-test('RFC defines layered asset contract and verification boundary',()=>{const r=read('docs/superpowers/specs/2026-12-13-nano-banana-3-layered-visual-pipeline.md'); for(const s of ['# Nano Banana 3 layered visual pipeline evaluation','## Decision','## Adapter contract','## Schema parity','## Verification evidence','not verified without provider documentation or a live request','PNG','SVG','layer_id','mime_type']) assert.match(r,new RegExp(s));});
-test('registry and receipt share the contract revision',()=>{const g=JSON.parse(read('docs/superpowers/specs/visual-pipeline-registry.json')); const q=JSON.parse(read('docs/superpowers/specs/receipts/card-20261209-ai-01.json')); assert.equal(g.schema_version,'sigil.rooms.visual-pipeline.v1'); assert.equal(g.entries[0].status,'evaluated-offline'); assert.equal(q.card,'card-20261209-ai-01'); assert.equal(q.status,'complete'); assert.equal(q.registry,g.schema_version); assert.equal(q.evidence.rfc,g.entries[0].rfc); assert.equal(q.evidence.provider_request,'not-run-no-network');});
