@@ -4,17 +4,17 @@
     "postToolUse": [
       {
         "matcher": "Read|Grep|Glob|Search|Shell",
-        "command": "node .cursor/hooks/trail-hooks.cjs cursor-post-tool"
+        "command": "node \"C:\\Users\\soren\\.t3\\worktrees\\sigil-repo\\t3-df5fef41-25b4c8a1c9ca5ec1\\.cursor\\hooks\\trail-hooks.cjs\" cursor-post-tool || exit 0"
       }
     ],
     "afterMCPExecution": [
       {
-        "command": "node .cursor/hooks/trail-hooks.cjs cursor-mcp"
+        "command": "node \"C:\\Users\\soren\\.t3\\worktrees\\sigil-repo\\t3-df5fef41-25b4c8a1c9ca5ec1\\.cursor\\hooks\\trail-hooks.cjs\" cursor-mcp || exit 0"
       }
     ],
     "sessionEnd": [
       {
-        "command": "node .cursor/hooks/trail-hooks.cjs cursor-session-end"
+        "command": "node \"C:\\Users\\soren\\.t3\\worktrees\\sigil-repo\\t3-df5fef41-25b4c8a1c9ca5ec1\\.cursor\\hooks\\trail-hooks.cjs\" cursor-session-end || exit 0"
       }
     ]
   }
