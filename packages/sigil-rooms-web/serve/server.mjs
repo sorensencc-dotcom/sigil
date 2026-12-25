@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
+import zlib from 'node:zlib';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -14,6 +15,7 @@ const TYPES = {
   '.map': 'application/json; charset=utf-8',
   '.woff2': 'font/woff2',
 };
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.map']);
 
 export function defaultStreamUrl(relayUrl) {
   const url = new URL(relayUrl);
@@ -79,13 +81,21 @@ export function createWebServer({ distDir, relayUrl, streamUrl, authMode = 'toke
       }
       target = path.join(root, 'index.html');
     }
-    const type = TYPES[path.extname(target)] ?? 'application/octet-stream';
-    const extra = { 'content-type': type };
+    const ext = path.extname(target);
+    const type = TYPES[ext] ?? 'application/octet-stream';
+    // Vite puts a content hash in every name under assets/, so those never go
+    // stale. Everything else keeps its name across builds.
+    const folder = path.relative(root, target).split(path.sep)[0];
+    const cache = folder === 'assets' ? 'max-age=31536000, immutable' : folder === 'fonts' ? 'max-age=86400' : 'no-cache';
+    const extra = { 'content-type': type, 'cache-control': cache };
+    const gzip = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(request.headers['accept-encoding'] ?? '');
+    if (COMPRESSIBLE.has(ext)) extra.vary = 'accept-encoding';
+    if (gzip) extra['content-encoding'] = 'gzip';
     if (target === path.join(root, 'index.html')) extra['referrer-policy'] = 'same-origin';
     response.writeHead(200, headers(extra));
     if (request.method === 'HEAD') return response.end();
     const stream = fs.createReadStream(target);
     stream.on('error', () => response.destroy());
-    pipeline(stream, response, () => {});
+    pipeline(...(gzip ? [stream, zlib.createGzip()] : [stream]), response, () => {});
   });
 }
