@@ -20,7 +20,7 @@ import { applySetup, applyPhrase, botPhrase } from './phase7-setup-apply.mjs';
 
 const connectionString = process.env.SIGIL_TEST_DATABASE_URL;
 const DOMAIN = 'fixture.example';
-const DB_LABEL = 'sigil_test';
+const DB_LABEL = connectionString ? new URL(connectionString).pathname.replace(/^\//, '') : 'sigil_test';
 const OWNER_ID = 'hum_test_operator';
 const WRAP_ENV = 'SIGIL_TEST_BOT_WRAP_KEY';
 const wrapKeyB64 = crypto.randomBytes(32).toString('base64');
