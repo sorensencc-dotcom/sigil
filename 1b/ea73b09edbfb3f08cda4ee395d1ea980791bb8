@@ -1,0 +1,36 @@
+sigil/cli/inbox-wait.test.mjs
+  s_31a41571cf7068::t_012870a1d629f9 307-332
+packages/sigil-rooms-web/src/live/socket.spec.ts
+  s_31a41571cf7068::t_012870a1d629f9 79-97
+sigil/cli/agent-daemon.test.mjs
+  s_31a41571cf7068::t_92593d02acdb38 588,590-616
+  s_31a41571cf7068::t_e8d0df3a8ca3b4 589
+CHANGELOG.md
+  s_31a41571cf7068::t_012870a1d629f9 24
+sigil/cli/inbox-wait.mjs
+  s_31a41571cf7068::t_2cf49eb5933086 43,58,112-113,115,131-136
+  s_31a41571cf7068::t_92593d02acdb38 37-39
+sigil/cli/agent-daemon.mjs
+  s_31a41571cf7068::t_2cf49eb5933086 412-413,443,474
+  s_31a41571cf7068::t_92593d02acdb38 19-20,111
+packages/sigil-rooms-web/src/live/socket.ts
+  s_31a41571cf7068::t_2cf49eb5933086 13-15,21,38,47-51,75,89
+.trail/learnings/2026-12-25-reset-stream-reconnect-backoff-only-after-chris.md
+  s_31a41571cf7068::t_a6fa6bed3bef96 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1bea73b09edbfb3f08cda4ee395d1ea980791bb8",
+  "prompts": {},
+  "sessions": {
+    "s_31a41571cf7068": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e7c591e4-ee8c-431a-9ca3-49072f9b7af0",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
