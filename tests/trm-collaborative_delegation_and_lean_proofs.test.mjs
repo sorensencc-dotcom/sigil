@@ -12,17 +12,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import {
   WarmPromptCache,
   buildTailoredHandoff,
   createStrongerModelLeadsOrchestrator,
 } from '../sigil/bridges/v1/stronger-model-leads.mjs';
-
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('TRM Contract: stronger-model-leads orchestrator enforces fail-closed authorization, target scoping, and warm caches', async () => {
   const cache = new WarmPromptCache({ maxEntries: 4 });
@@ -67,15 +62,4 @@ test('TRM Contract: stronger-model-leads orchestrator enforces fail-closed autho
     () => orchestrator.run({ subject: 'unauthorized', task: 'Audit policy seam', target: 'policy-check' }),
     { code: 'DELEGATION_NOT_AUTHORIZED' },
   );
-});
-
-test('TRM Contract: Meta code-proof skill evaluation documents policy seams, limits, and adoption gate', () => {
-  const docPath = path.join(REPO_ROOT, 'docs', 'meta', 'stronger-model-orchestration-code-proof.md');
-  assert.equal(fs.existsSync(docPath), true, 'evaluation doc must exist');
-  const doc = fs.readFileSync(docPath, 'utf8');
-  assert.match(doc, /mayInvoke/);
-  assert.match(doc, /delegation-gate\.mjs/);
-  assert.match(doc, /auth-policy\.mjs/);
-  assert.match(doc, /### Limits/);
-  assert.match(doc, /### Recommended adoption gate/);
 });

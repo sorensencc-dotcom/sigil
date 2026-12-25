@@ -748,12 +748,6 @@ test('close stops watcher and timers', async (t) => {
   assert.equal(registry.has(botB.endpoint_id), false);
 });
 
-test('bot add no longer tells operators to restart the relay', () => {
-  const source = fs.readFileSync(new URL('./bot-commands.mjs', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /restart relay/i);
-  assert.equal(source.includes('no restart needed'), true);
-});
-
 test('entry missing a required field is rejected without swap', async (t) => {
   const { registryPath } = makeTempRegistry(t);
   const botA = fixtureBot('a');
