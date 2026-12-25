@@ -203,3 +203,22 @@ test('after identity revoke, login with no invite is denied; a fresh pinned invi
   assert.equal((await attempt(tokenOf(lines))).outcome, 'login');
   assert.equal((await pool.query(`SELECT status FROM oidc_identities WHERE subject = '1001'`)).rows[0].status, 'active');
 });
+
+test('identity revoke warns when the person can still sign in another way', { skip }, async (t) => {
+  const ctx = await setup(t);
+  const { pool, base, deps, lines } = ctx;
+  const alice = await linkIdentity(ctx, 'alice', 1001);
+  await linkIdentity(ctx, 'bob', 1002);
+  await pool.query(
+    `INSERT INTO oidc_identities (issuer, subject, human_id, status, created_at, verified_via, endpoint_id) VALUES ('sigil:passkey','cred-1',$1,'active',now(),'passkey',$2)`,
+    [alice.human_id, alice.endpoint_id]);
+
+  lines.length = 0;
+  await cmdIdentityRevoke(['--provider', 'github', '--subject', '1001', ...base], deps);
+  assert.match(lines.join('\n'), new RegExp(`warning: ${alice.human_id} can still sign in with: passkey\\..*sigil human suspend ${alice.human_id}`));
+
+  // Nothing left for bob, so no warning.
+  lines.length = 0;
+  await cmdIdentityRevoke(['--provider', 'github', '--subject', '1002', ...base], deps);
+  assert.doesNotMatch(lines.join('\n'), /warning:/);
+});

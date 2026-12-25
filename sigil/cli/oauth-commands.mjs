@@ -6,6 +6,7 @@ import { outboundFetchOptions } from '../relay/v1/outbound-fetch.mjs';
 import { loadIdentity } from './identity.mjs';
 import { loadConfigFile, resolveConfig } from './config-resolver.mjs';
 import { GITHUB_ISSUER, GOOGLE_ISSUER } from '../relay/v1/oauth/issuers.mjs';
+import { PASSKEY_ISSUER } from '../relay/v1/oauth/passkeys.mjs';
 
 const DEFAULT_CLI_CONFIG = '.sigil/config.json';
 // Providers an invite can be pinned to, and how the operator names the person:
@@ -199,8 +200,15 @@ export async function cmdIdentityRevoke(argv, { fetchImpl, apiBase, log = consol
        VALUES ($1,'oidc_identity.revoked',$2,$3,'oidc_identity',$4,'success',$5)`,
       [`audit_${crypto.randomUUID()}`, `${issuer}|${subject}`, actorHumanId, subject, stamp]);
     await publishAdmin(client, { type: 'identity.revoked', human_id: humanId });
-    return { human_id: humanId, subject, sessions: sessions.rowCount };
+    // Revoking one sign-in does not lock the person out while another is active.
+    const others = await client.query(
+      `SELECT issuer FROM oidc_identities WHERE human_id = $1 AND status = 'active' AND verified_via IN ('oauth', 'passkey') ORDER BY issuer`, [humanId]);
+    return { human_id: humanId, subject, sessions: sessions.rowCount, others: others.rows.map((r) => r.issuer) };
   }));
   log(`revoked ${values.provider} identity ${result.subject} for ${result.human_id}; sessions revoked: ${result.sessions}`);
+  if (result.others.length) {
+    const names = result.others.map((other) => (other === PASSKEY_ISSUER ? 'passkey' : Object.keys(PIN_PROVIDERS).find((name) => PIN_PROVIDERS[name].issuer === other) ?? other));
+    log(`warning: ${result.human_id} can still sign in with: ${names.join(', ')}. To lock this person out: sigil human suspend ${result.human_id}`);
+  }
   return { human_id: result.human_id, sessions: result.sessions };
 }

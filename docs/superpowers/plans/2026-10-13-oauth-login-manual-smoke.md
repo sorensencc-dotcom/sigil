@@ -99,15 +99,105 @@ Spec: `docs/superpowers/specs/2026-10-11-sigil-rooms-third-party-login-design.md
 
 ## Google (after #434)
 
-Run these once the GitHub steps above pass, to prove Google against the real provider.
+This proves Google sign-in on the live relay, ending with an invitee who has no GitHub account. Run it on the relay host, in order.
 
-1. In Google Cloud console, open APIs & Services, then the OAuth consent screen. Choose External, fill in the app name and your support email, and add the scopes `openid`, `email` and `profile` only. While the app is in Testing, only the Google accounts you add as test users can sign in; publish the app (these three scopes need no Google review) when guests outside that list should sign in.
-2. Under Credentials, create an OAuth client ID of type "Web application". Authorized JavaScript origins: none needed. Authorized redirect URI: `https://<hostname>/v1/auth/oauth/google/callback`. If Google rejects the hostname, record it here and use a domain you own: `____________`.
-3. Put the client id and secret in the relay's environment as `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` (a secrets file, never a committed config) and restart the relay. Expect no startup error, and `curl https://<hostname>/v1/auth/providers` to list `google` before `github`.
-4. Link Google to yourself: `sigil relay invite create --self --provider google --email <your Google address> --public-origin https://<hostname>`. Open the link, choose Continue with Google, and pick that account. Expect to land in your rooms as the same person you are with GitHub (same rooms, Create room visible).
-5. Open the same kind of `--self` link and sign in with a different Google account. Expect `denied`, and `sigil relay invite list` to show the link still open.
-6. Make a guest link (`invite create --name Guest --room <id>:member`) and have someone with no GitHub account sign in with Google on a phone. Expect them in the room.
-7. Revoke: `sigil relay identity revoke --provider google --human <guest human_id>`. Expect the guest's open tab to drop and their next Google sign-in not to complete.
+Values used below:
+
+| What | Value |
+| :--- | :--- |
+| Public origin | `https://rooms.rewritelabs.io` |
+| Authorized redirect URI | `https://rooms.rewritelabs.io/v1/auth/oauth/google/callback` |
+| Scopes | `openid`, `email`, `profile` |
+| Variables | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` |
+| Public port on loopback | `8797` (`relay.public_port` in `.sigil/service.json`) |
+
+### A. Create the Google OAuth client
+
+In the [Google Auth Platform](https://console.developers.google.com/auth/overview) console, pick or create a project.
+
+1. **Branding:** app name `Sigil rooms`, your support email, your contact email.
+2. **Audience:** user type **External**. Publishing status **Testing** is enough for this test: Google does not require a test-user list when an app asks only for name, email and profile ([Manage App Audience](https://support.google.com/cloud/answer/15549945)). Do not pick Internal or Personal; both refuse other accounts.
+3. **Data Access:** add only `openid`, `.../auth/userinfo.email` and `.../auth/userinfo.profile`.
+4. **Clients, Create client:** application type **Web application**, name `sigil-rooms-relay`, no Authorized JavaScript origins, and the one Authorized redirect URI from the table, exactly (no trailing slash).
+5. Copy the client ID and client secret now. Google may not show the secret again.
+
+### B. Give the relay the two variables
+
+1. Create `%USERPROFILE%\.sigil-secrets\google-oauth.env` with two lines, `GOOGLE_OAUTH_CLIENT_ID=...` and `GOOGLE_OAUTH_CLIENT_SECRET=...`. Never commit it or paste it into a chat or issue.
+2. In `.sigil/service.json`, add that file's full path to `secrets.env_files`, and both names to `secrets.required`. The relay refuses to start if a listed file is missing, so create the file first.
+3. Restart from an Administrator PowerShell in the live checkout:
+   ```powershell
+   node bin\sigil.mjs service stop
+   Get-NetTCPConnection -State Listen -LocalPort 8791,8797 -ErrorAction SilentlyContinue
+   ```
+   If a port is still listening, the old process survived the stop: `Stop-Process -Id <OwningProcess> -Force`. Then:
+   ```powershell
+   node bin\sigil.mjs service start
+   curl.exe http://127.0.0.1:8797/v1/auth/providers
+   ```
+   - Success: `{"providers":[{"name":"google","label":"Google"},{"name":"github","label":"GitHub"}],"passkeys":true}`.
+   - Failure: only `github` means the relay did not load the file. No answer means the relay did not start; read its error log (`service status` prints the last error). `GOOGLE_OAUTH_CLIENT_SECRET is required when ...` means one line is missing or misnamed.
+
+   Use the loopback URL. The public URL answers with the edge login, not the relay.
+
+### C. Let the invitee through the edge login
+
+Cloudflare Access sits in front of `rooms.rewritelabs.io`, so a person it does not admit never reaches Sigil's sign-in page. In Cloudflare Zero Trust, Access, Applications, open the rooms application:
+
+1. Add an **Allow** policy that includes the invitee's email address.
+2. Under its login methods, enable **One-time PIN** as well, and turn off instant redirect to a single provider. An invitee has no account in your Cloudflare team.
+
+The invitee then signs in twice: the Cloudflare email code, then Google. Removing Access from the hostname would avoid that, but it exposes the relay's public listener to the internet with Sigil's sign-in as the only gate; that is a separate decision.
+
+### D. Prove the client with your own account first
+
+In a PowerShell in the live checkout:
+
+```powershell
+$env:SIGIL_DATABASE_URL = (Get-Content "$env:USERPROFILE\.sigil-secrets\sigil-database-url.txt" -Raw).Trim()
+$id = "<path of relay.identities.room_human in .sigil\service.json>"
+$origin = "https://rooms.rewritelabs.io"
+```
+
+1. `node bin\sigil.mjs relay invite create --self --provider google --email <your Google address> --identity $id --public-origin $origin` (the link lasts 10 minutes).
+2. Open the link, choose **Continue with Google**, pick **a different** Google account first. Success: the sign-in page says "Sign-in was not completed" (`/login?error=denied`), and `node bin\sigil.mjs relay invite list` still shows the invite `open`.
+3. Open the same link again and pick your own account. Success: you land in your rooms as the same person as with GitHub (same rooms, Create room visible).
+
+### E. Invitee test (no GitHub account)
+
+1. Open the room you want to share. Its id is the `room=` value in the address bar.
+2. `node bin\sigil.mjs relay invite create --name <their name> --room <room_id>:member --identity $id --public-origin $origin`. The link is printed once, works once, and lasts 24 hours.
+3. Send the invitee these steps:
+   1. In a private window, open `https://rooms.rewritelabs.io`. Enter your email, then the code Cloudflare emails you. You now see a sign-in page.
+   2. In the same window, paste the invite link. Choose **Continue with Google** and pick your account.
+   3. Send a message in the room.
+
+   They clear Cloudflare first because the invite token is in the link's `#` part, which a trip through another login page can drop.
+
+Check each, and record it on #434:
+
+- [ ] The invitee lands in the rooms list and sees only the invited room.
+- [ ] No New room button and no roster controls for them.
+- [ ] You see their message without a reload, and they see your reply.
+- [ ] They sign out, sign in again with Google and no invite, and land in the same room.
+- [ ] Opening the used link again says the invite is no longer valid.
+
+| What the invitee sees | Cause |
+| :--- | :--- |
+| Cloudflare refuses them or sends no code | Their address is not in the Allow policy, or One-time PIN is off (step C) |
+| Only **Continue with GitHub** | The relay has no Google variables (step B), or they opened an old tab |
+| Google `redirect_uri_mismatch` | The redirect URI differs from the table (step A4) |
+| Google `org_internal` or `client_user_mismatch` | Audience is not External (step A2) |
+| "The sign-in service could not complete the sign-in" | Wrong client secret, or an unverified Google email; the relay logs `oauth.provider_failed` |
+| "An invite link is required to sign in" | The invite link was not the last thing opened (step E3) |
+| "That invite link is no longer valid" | Used, expired or revoked; create a new one |
+
+### F. Take the guest out again
+
+1. The guest opens `https://rooms.rewritelabs.io/v1/auth/me` while signed in and sends you the `human_id`.
+2. `node bin\sigil.mjs relay identity revoke --provider google --human <human_id> --identity $id`. Success: `revoked google identity ...`, and their open tab drops. This removes the Google sign-in only. If they added a passkey or another provider, they can still sign in with it (a current CLI prints a warning).
+3. To lock the person out completely: `node bin\sigil.mjs human suspend <human_id> --identity $id`.
+4. Remove their address from the Cloudflare Access policy.
 
 
 ## Passkeys (after #434)
