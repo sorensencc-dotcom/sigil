@@ -75,10 +75,12 @@ test('listRoomMessages appends view=compact only when compact is true', async ()
   await client.listRoomMessages('room_1', '5', 20);
   await client.listRoomMessages('room_1', '5', 20, false);
   await client.listRoomMessages('room_1', '5', 20, true);
+  await client.listRecentRoomMessages('room_1', 12);
   assert.deepEqual(calls, [
     '/v1/rooms/room_1/messages?after_seq=5&limit=20',
     '/v1/rooms/room_1/messages?after_seq=5&limit=20',
     '/v1/rooms/room_1/messages?after_seq=5&limit=20&view=compact',
+    '/v1/rooms/room_1/messages?before_seq=latest&limit=12',
   ]);
 });
 

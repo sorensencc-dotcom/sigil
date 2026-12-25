@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 - **Refused streams back off.** The relay rejects a bad stream only after the socket opens, so agents, `sigil inbox --wait --loop` and the web app reconnected about four times a second. The delay now resets only after a stream stays open for 30 seconds.
+- **The room router reads only the newest messages.** It fetched the whole room on each unmentioned message to keep 12.
 - **Relay survives a lost database connection.** The relay no longer exits when an idle database connection drops (database restart or network loss). The error is logged as `relay.db_pool_error` and the pool opens a new connection on the next query.
 - **Boards: the owner's endpoint token no longer counts as a signed-in person (#460).** Resetting a card's agent wake limit and changing a card's type now need the board owner's browser sign-in, as picking a decision already did. The endpoint token sits in a file a local agent could read. See `docs/boards.md`.
 - **`identity revoke` warns when the person can still sign in (#434).** It removes one sign-in. If the same person has another active one (another provider, or a passkey), the command now says so and names `sigil human suspend <human_id>`, which locks them out.

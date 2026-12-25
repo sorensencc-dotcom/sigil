@@ -82,23 +82,12 @@ export function createRoomRouter({ identity, relay, ollama, model, timeoutMs = 2
     return (await relayCall('the router decision', () => relay.createRoomInvocations(roomId, body))).ok;
   }
 
-  async function recentMessages(roomId) {
-    let cursor = '0';
-    let items = [];
-    for (;;) {
-      const page = await relay.listRoomMessages(roomId, cursor, 500);
-      items = [...items, ...page.items].slice(-contextMessages);
-      if (page.items.length < 500) return items;
-      cursor = page.next_after_seq;
-    }
-  }
-
   async function handle({ envelope }) {
     const roomId = envelope.conversation_id;
     if ((envelope.body?.mentions ?? []).length > 0) return { outcome: 'dropped' };
     const [membersResult, historyResult] = await Promise.all([
       relayCall('the member list', () => relay.listRoomMembers(roomId)),
-      relayCall('the message history', () => recentMessages(roomId)),
+      relayCall('the message history', () => relay.listRecentRoomMessages(roomId, contextMessages)),
     ]);
     if (!membersResult.ok || !historyResult.ok) return { outcome: 'dropped' };
     const members = membersResult.value;
