@@ -585,6 +585,35 @@ test('agent daemon backs the stream with a slow safety poll, and polls at the fa
   assert.ok(FakeSocket.instances.length >= 2, 'reconnected with backoff');
 });
 
+test('agent daemon backs off when the relay keeps refusing the stream, and resets after a stable connection', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const h = streamHarness(t);
+  h.daemon.start();
+  await settle();
+  // Opens, then closes at once, the way the relay refuses a bad token.
+  const refuse = async () => {
+    const socket = FakeSocket.instances.at(-1);
+    socket.open();
+    socket.close();
+    await settle();
+  };
+  for (const delay of [250, 500, 1000]) {
+    const count = FakeSocket.instances.length;
+    await refuse();
+    t.mock.timers.tick(delay - 1);
+    assert.equal(FakeSocket.instances.length, count, `no reconnect before ${delay} ms`);
+    t.mock.timers.tick(1);
+    assert.equal(FakeSocket.instances.length, count + 1);
+  }
+  FakeSocket.instances.at(-1).open();
+  await advance(t, 30_000);
+  const count = FakeSocket.instances.length;
+  FakeSocket.instances.at(-1).close();
+  await settle();
+  t.mock.timers.tick(250);
+  assert.equal(FakeSocket.instances.length, count + 1, 'back to the shortest delay');
+});
+
 test('agent daemon re-reads the inbox when the stream reconnects', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const h = streamHarness(t, { pollIntervalMs: 15000 });

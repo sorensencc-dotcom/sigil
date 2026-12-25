@@ -59,6 +59,10 @@ export class RelayClient {
     const page = await this.request(`/v1/rooms/${encodeURIComponent(roomId)}/messages?after_seq=${encodeURIComponent(afterSeq)}&limit=${limit}${view}`);
     return { items: page.items, next_after_seq: page.next_after_seq };
   }
+  async listRecentRoomMessages(roomId, limit) {
+    const page = await this.request(`/v1/rooms/${encodeURIComponent(roomId)}/messages?before_seq=latest&limit=${limit}`);
+    return page.items;
+  }
   async listRoomInvocations(roomId, { endpointId = null, status = null } = {}) {
     const query = new URLSearchParams();
     if (endpointId) query.set('endpoint_id', endpointId);

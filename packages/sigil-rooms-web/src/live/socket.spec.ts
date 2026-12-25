@@ -76,6 +76,25 @@ describe('LiveSocket', () => {
     expect(FakeSocket.instances[0]!.url).toBe('ws://stream.test/v1/stream?ticket=t-ok');
   });
 
+  it('keeps backing off when the stream is refused after it opens, and resets once a connection lasts', async () => {
+    const { socket } = make({ backoffMs: (attempt) => 100 * 2 ** attempt });
+    socket.start();
+    await vi.advanceTimersByTimeAsync(0);
+    for (const [index, delay] of [100, 200, 400].entries()) {
+      FakeSocket.instances[index]!.open();
+      FakeSocket.instances[index]!.drop();
+      await vi.advanceTimersByTimeAsync(delay - 1);
+      expect(FakeSocket.instances).toHaveLength(index + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(FakeSocket.instances).toHaveLength(index + 2);
+    }
+    FakeSocket.instances[3]!.open();
+    await vi.advanceTimersByTimeAsync(30_000);
+    FakeSocket.instances[3]!.drop();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(FakeSocket.instances).toHaveLength(5);
+  });
+
   it('stop closes the socket and cancels the retry', async () => {
     const { socket, getTicket } = make();
     socket.start();

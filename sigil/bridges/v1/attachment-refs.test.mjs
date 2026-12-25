@@ -54,7 +54,7 @@ test('the router sees an attachment-only newest message', async () => {
     identity: { endpoint_id: 'ep_router' }, model: 'm', timeoutMs: 50, logger: { warn() {}, error() {} },
     relay: {
       listRoomMembers: async () => [{ endpoint_id: 'ep_claude', response_mode: 'joins' }],
-      listRoomMessages: async () => ({ items: history, next_after_seq: '2' }),
+      listRecentRoomMessages: async () => history,
       createRoomInvocations: async () => ({ items: [] }),
     },
     ollama: { chat: async (request) => { seen = request.messages.map((m) => m.content).join('\n'); return JSON.stringify({ invoke: [], reason: 'x' }); } },
