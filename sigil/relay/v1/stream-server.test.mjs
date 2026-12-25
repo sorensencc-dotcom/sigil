@@ -57,6 +57,8 @@ test('stream authenticates browser-safe bearer subprotocol', async () => {
   await new Promise((resolve) => httpServer.listen(0, resolve));
   const socket = new WebSocket(`ws://127.0.0.1:${httpServer.address().port}/v1/stream`, ['sigil-bearer.browser_secret']);
   await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+  // An upgrade opens before the bearer is checked, so only delivery proves it was accepted.
+  assert.equal(stream.notify('ep_claude', 'del_3'), true);
   socket.close(); await stream.close(); await new Promise((resolve) => httpServer.close(resolve));
 });
 
@@ -391,4 +393,14 @@ test('disconnectStats ignores refused upgrades and streams the relay closed itse
   dropped.terminate();
   await until(() => !stream.notify('ep_dropped', 'del_1'), 'the drop was not seen');
   assert.deepEqual(counts(stream), { agent: 1, browser: 0 });
+});
+
+test('closing the stream lets its server close while a client is still connected', async () => {
+  const httpServer = http.createServer();
+  const stream = createStreamServer({ server: httpServer, tokenHashes: new Map([[hashBearerToken('s'), 'ep_claude']]) });
+  await new Promise((resolve) => httpServer.listen(0, resolve));
+  const socket = new WebSocket(`ws://127.0.0.1:${httpServer.address().port}/v1/stream`, { headers: { authorization: 'Bearer s' } });
+  await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+  await stream.close();
+  await new Promise((resolve) => httpServer.close(resolve));
 });

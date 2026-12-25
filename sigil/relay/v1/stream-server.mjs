@@ -318,7 +318,11 @@ export function createStreamServer({ server, authenticate, tokenHashes, ticketSt
     },
     close() {
       if (livenessTimer) clearInterval(livenessTimer);
-      return Promise.all([wss, publicWss].filter(Boolean).map((ws) => new Promise((resolve) => ws.close(resolve))));
+      return Promise.all([wss, publicWss].filter(Boolean).map((ws) => new Promise((resolve) => {
+        // Send the close frame, then drop the connection without waiting for the peer.
+        for (const socket of ws.clients) { closeFromRelay(socket, 1001, 'relay shutting down'); socket.terminate(); }
+        ws.close(resolve);
+      })));
     }
   };
 }

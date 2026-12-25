@@ -50,6 +50,20 @@ describe('Timeline', () => {
     expect(onVisibleSeq).not.toHaveBeenCalledWith('0');
   });
 
+  it('reports a search result it cannot open', async () => {
+    const historyBefore = vi.fn(async (_room: string, before: string) => {
+      if (before !== 'latest') throw new Error('history unavailable');
+      return { code: 'OK', items: [msg(200, 'm200', 't200')], next_after_seq: '200', has_older: true };
+    });
+    const searchHistory = vi.fn(async () => ({ code: 'OK', items: [{ message_id: 'm1', room_seq: '1', sender_endpoint_id: 'ep_a', display_name: 'Ada', created_at: '2026-11-23T12:00:00.000Z', snippet: 'old note' }], next_before_seq: null, has_more: false }));
+    renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} />, { historyBefore, searchHistory });
+    await screen.findByText('t200');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Find in room' }), 'old');
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await userEvent.click(await screen.findByRole('button', { name: /old note/ }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+  });
+
   it('renders messages as plain text, never as HTML', async () => {
     const history = vi.fn(async () => ({ code: 'OK', items: [msg(1, 'm1', '<img src=x onerror=alert(1)> **bold**')], next_after_seq: '1' }));
     const { container } = renderWithClient(<Timeline roomId="room_1" pending={[]} onVisibleSeq={() => {}} onGone={() => {}} />, { history });

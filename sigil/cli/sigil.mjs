@@ -21,7 +21,7 @@ import { createIdentity, loadIdentity, saveIdentity, identityKeys } from './iden
 import { loadRegistryFile, addEndpointToRegistry, toRegistryMap, toTokenHashes } from './registry-store.mjs';
 import { startRegistryRefresh } from './registry-refresh.mjs';
 import { createMemoryRepository } from './memory-repository.mjs';
-import { sendWithOptionalReceiptWait } from './send-with-receipt.mjs';
+import { sendWithOptionalReceiptWait, deriveStreamUrl } from './send-with-receipt.mjs';
 import { createRelayServer, createOnPersisted } from '../relay/v1/http-server.mjs';
 import { createAcceptOptionsBuilder } from '../relay/v1/accept-options.mjs';
 import { writeFileAtomicSync } from '../relay/v1/atomic-write.mjs';
@@ -132,7 +132,7 @@ Commands:
   federation invite list [--database-url url]              List directory invites: link_ref, peer_domain, status, expires_at (never the code)
   federation invite revoke <link_ref> [--database-url url] Revoke a pending directory invite
   federation invite redeem <code> --identity <path> [--database-url url]
-                                                            Redeem a peer's invite code, synchronously if reachable (else queued for retry)
+                                                            Redeem a peer's invite code; re-run it if the issuer is unreachable
   federation link list [--status s] [--database-url url]   List federation_directory_links rows: link_ref, role, owners, status, confirmation timestamps
   federation link show <link_ref> [--database-url url]     Show one federation_directory_links row (no hash, no code)
   federation link confirm <link_ref> --identity <path> [--database-url url]
@@ -744,13 +744,18 @@ async function cmdRelayUp(argv) {
       eventLoopMonitor.stop();
       approvalExpirySweep.stop();
       attachmentReaper.stop();
+      // First: upgraded sockets keep an http server's close() waiting. Stop
+      // listening before dropping clients, so a quick reconnect cannot get in.
+      const streamClosing = new Promise((done) => streamHttpServer.close(() => done()));
+      await stream.close();
+      streamHttpServer.closeAllConnections();
+      await streamClosing;
       agentmailDeployment?.close();
       await adminListener?.close();
       if (p2pHost) await p2pHost.stop();
       await new Promise((done) => server.close(() => done()));
       if (publicServer) { const closing = new Promise((done) => publicServer.close(() => done())); publicServer.closeAllConnections?.(); await closing; }
       if (ingressListener) await new Promise((done) => ingressListener.server.close(() => done()));
-      await new Promise((done) => streamHttpServer.close(() => done()));
       resolve();
     };
     process.once('SIGINT', shutdown);
@@ -863,7 +868,7 @@ async function cmdSend(argv) {
   const relay = new RelayClient({ baseUrl: relayUrl, token: identity.relay_token });
   const waitForReceipt = args.values['wait-for-receipt'];
   const streamUrl = waitForReceipt
-    ? (resolved.streamUrl ?? (() => { const url = new URL(relayUrl); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'; url.port = String(Number(url.port || 80) + 1); url.pathname = '/v1/stream'; return url.toString(); })())
+    ? (resolved.streamUrl ?? deriveStreamUrl(relayUrl))
     : null;
   await sendWithOptionalReceiptWait({
     relay, envelope: queued.envelope, waitForReceipt, streamUrl, token: identity.relay_token,
@@ -932,9 +937,9 @@ async function cmdInbox(argv) {
   const loop = Boolean(args.values.loop);
   if (watch && wait) throw new Error('use either --watch or --wait, not both');
   if (loop && !wait) throw new Error('--loop requires --wait');
-  const streamUrl = resolved.streamUrl ?? (() => { const url = new URL(relayUrl); url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'; url.port = String((Number(url.port || (url.protocol === 'wss:' ? 443 : 80)) + 1)); url.pathname = '/v1/stream'; return url.toString(); })();
+  const streamUrl = resolved.streamUrl ?? deriveStreamUrl(relayUrl);
   let since = '';
-  const poll = async () => {
+  const pollOnce = async () => {
     const page = await relay.reconcileInbox(since);
     for (const item of page.items) {
       if (ledgerPath) {
@@ -949,6 +954,14 @@ async function cmdInbox(argv) {
     }
     since = page.nextSince ?? since;
     return page.items.length;
+  };
+  // Stream events and the fallback timer can arrive together; polling one at a
+  // time keeps a delivery from being printed and acknowledged twice.
+  let polling = Promise.resolve();
+  const poll = () => {
+    const run = polling.then(pollOnce);
+    polling = run.catch(() => {});
+    return run;
   };
   if (wait) {
     const timeoutMs = Number(opt(args, ['timeout']) ?? 300_000);
@@ -971,17 +984,16 @@ async function cmdInbox(argv) {
     return;
   }
   console.log(`Watching inbox for ${identity.endpoint_id} via ${streamUrl}. Ctrl+C to stop.`);
-  let stopped = false; let socket; let reconnectDelay = 250; let fallbackTimer; let reconnectTimer;
-  const scheduleReconnect = () => { if (stopped || reconnectTimer) return; reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30_000); };
+  let socket; let reconnectDelay = 250; let reconnectTimer;
+  const scheduleReconnect = () => { if (reconnectTimer) return; reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, reconnectDelay); reconnectDelay = Math.min(reconnectDelay * 2, 30_000); };
   const connect = () => {
-    if (stopped) return;
     socket = new WebSocket(streamUrl, { headers: { authorization: `Bearer ${identity.relay_token}` } });
     socket.once('open', () => { reconnectDelay = 250; });
     socket.on('message', async (raw) => { try { const event = JSON.parse(raw); if (event.type === 'delivered') await poll(); } catch (error) { console.error(`sigil: stream message failed: ${error.message}`); } });
     socket.once('error', () => { try { socket.close(); } catch {} });
     socket.once('close', scheduleReconnect);
   };
-  fallbackTimer = setInterval(() => { poll().catch((error) => console.error(`sigil: fallback inbox poll failed: ${error.message}`)); }, 30_000);
+  setInterval(() => { poll().catch((error) => console.error(`sigil: fallback inbox poll failed: ${error.message}`)); }, 30_000);
   connect();
   await new Promise(() => {});
 }
@@ -1527,7 +1539,6 @@ async function cmdAgentRun(argv) {
     console.log(`Room bridge: ${bridgeKind} (sessions in ${sessionsPath})`);
     }
   }
-  const { fileURLToPath } = await import('node:url');
   const workerScript = opt(args, ['worker']) ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'claude-worker.mjs');
   const { createAgentDaemon } = await import('./agent-daemon.mjs');
   const daemon = createAgentDaemon({
@@ -1858,7 +1869,7 @@ export async function cmdFederationInviteRedeem(rest, { withRepository: runWithR
   await runWithRepository(args, requireMsg, async (repository) => {
     const peer = await repository.getPeerByDomain(issuerDomain);
     if (!peer) {
-      console.error(`pin the peer relay first: sigil peer resolve --domain ${issuerDomain}`);
+      console.error(`pin the peer relay first: sigil peer resolve ${issuerDomain}`);
       process.exitCode = 1;
       return;
     }
@@ -2031,19 +2042,8 @@ async function cmdFederationLinkShow(rest) {
     console.log(`revoked_at\t${row.revoked_at ?? ''}`);
     console.log(`revoked_by\t${row.revoked_by ?? ''}`);
     console.log(`last_reason_code\t${row.last_reason_code ?? ''}`);
-    // Transition history would come from an audit-event query keyed on
-    // subject_id; the repository does not yet expose one (only
-    // listAuditEventsForConversation, keyed on conversation_id, exists), so
-    // print the row only rather than guess at a shape.
-    if (typeof repository.listAuditEvents === 'function') {
-      const events = await repository.listAuditEvents({ subjectId: linkRef });
-      console.log('\nhistory:');
-      for (const event of events) {
-        console.log(`${event.created_at}\t${event.event_type}\t${event.outcome ?? ''}`);
-      }
-    } else {
-      console.log('\n(transition history needs an audit-event query by subject id, not yet exposed by the repository)');
-    }
+    // No repository method returns audit events by subject id, so there is no history to print.
+    console.log('\n(transition history needs an audit-event query by subject id, not yet exposed by the repository)');
   }, { migrate: true });
 }
 
@@ -2317,18 +2317,15 @@ async function cmdRoute(argv) {
   // id, not its owner, so this can only run when the local registry resolved
   // the recipient entry above; without that, the recipient owner is not
   // derivable here.
-  if (peer) {
-    if (!databaseUrl) {
-      // No database, so no durable directory to consult either way.
-    } else if (!recipientEntry) {
-      console.log('Directory link: not determinable locally');
-    } else {
-      await withRepository(args, '', async (repository) => {
-        const link = await repository.getActiveFederationDirectoryLink(identity.owner_id, recipientEntry.owner_id, parsed.domain);
-        if (link) console.log(`Directory link: active (link_ref ${link.link_ref})`);
-        else console.log('Directory link: none — delivery would be DIRECTORY_LINK_REQUIRED');
-      });
-    }
+  // A pinned peer means databaseUrl is set.
+  if (!recipientEntry) {
+    console.log('Directory link: not determinable locally');
+  } else {
+    await withRepository(args, '', async (repository) => {
+      const link = await repository.getActiveFederationDirectoryLink(identity.owner_id, recipientEntry.owner_id, parsed.domain);
+      if (link) console.log(`Directory link: active (link_ref ${link.link_ref})`);
+      else console.log('Directory link: none — delivery would be DIRECTORY_LINK_REQUIRED');
+    });
   }
 }
 
@@ -2365,9 +2362,7 @@ export async function main() {
     else if (command === 'secret') await cmdSecret(process.argv.slice(3));
     else if (command === 'send') await cmdSend(process.argv.slice(3));
     else if (command === 'resend') await cmdResend(process.argv.slice(3));
-    else if (command === 'session-status') await cmdSessionStatus(process.argv.slice(3), {
-      withRepository: (args, requireMsg, fn) => withRepository(args, requireMsg, fn),
-    });
+    else if (command === 'session-status') await cmdSessionStatus(process.argv.slice(3), { withRepository });
     else if (command === 'inbox') await cmdInbox(process.argv.slice(3));
     else if (command === 'federation') await cmdFederation(process.argv.slice(3));
     else if (command === 'route') await cmdRoute(process.argv.slice(3));

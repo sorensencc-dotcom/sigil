@@ -15,6 +15,7 @@
 
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { guardRequest } from '../../relay/v1/http-guard.mjs';
 import { MCP_TOOL_DEFINITIONS_VERSION, TOOL_DEFS, createMcpDispatcher, deepFreeze } from './mcp-handler.mjs';
 import { isExactLoopbackHost } from '../../contracts/v1/loopback-host.mjs';
 
@@ -244,6 +245,6 @@ export function createRoomsMcpHttpServer({
     }
   }
 
-  const server = http.createServer((request, response) => { handle(request, response); });
+  const server = http.createServer(guardRequest(handle, { logger: logger ?? console }));
   return { server, handle, metadata: { protectedResource, authorizationServer } };
 }

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { parseFederatedId } from './federated-id.mjs';
 import { checkRecipientLocality, reject } from './validate-envelope.mjs';
 import { canonicalJsonBytes } from './jcs.mjs';
-import { postDirectory, readPeerCode, newRelayNonce } from './federation-directory-client.mjs';
+import { postDirectory, readPeerCode, newRelayNonce, signRelayRequest } from './federation-directory-client.mjs';
 
 export { readPeerCode };
 
@@ -57,15 +57,10 @@ export function buildForwardRequest(envelope, { originDomain, senderKey, senderO
   return { body, canonicalBytes: canonicalJsonBytes(body) };
 }
 
-export function signForwardRequest(canonicalBytes, identity) {
-  const privateKey = crypto.createPrivateKey(identity.private_key_pem);
-  const signature = crypto.sign(null, canonicalBytes, privateKey).toString('base64url');
-  return { signature, keyId: identity.key_id };
-}
-
 // Alias: the directory client and its callers use signRelayRequest; #3's call
-// sites keep signForwardRequest. Both names resolve to one implementation.
-export const signRelayRequest = signForwardRequest;
+// sites keep signForwardRequest.
+export const signForwardRequest = signRelayRequest;
+export { signRelayRequest };
 
 // Envelope forwarding is one directory POST among four. Delegate to the shared
 // postDirectory so the HTTP call, the 2xx/4xx/5xx classification, the timeout,
