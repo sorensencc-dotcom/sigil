@@ -304,3 +304,29 @@ test('isRetryableInboxWaitExitCode treats AUTH, MALFORMED, SIGINT, and SIGTERM a
   assert.equal(isRetryableInboxWaitExitCode(INBOX_WAIT_EXIT_CODES.SIGINT), false);
   assert.equal(isRetryableInboxWaitExitCode(INBOX_WAIT_EXIT_CODES.SIGTERM), false);
 });
+
+class RefusingSocket extends EventEmitter {
+  static created = 0;
+  constructor() { super(); RefusingSocket.created += 1; setImmediate(() => { this.emit('open'); this.emit('close'); }); }
+  send() {}
+  close() {}
+  terminate() {}
+}
+
+test('a stream refused after it opens backs off, and the gap does not count as missed heartbeats', async () => {
+  RefusingSocket.created = 0;
+  const signalSource = new EventEmitter();
+  const pending = assert.rejects(
+    waitForOneInboxMessage({
+      relay: { async reconcileInbox() { return { items: [] }; }, async acknowledge() {} },
+      identity: { relay_token: 'token' }, streamUrl: 'ws://stream', WebSocketImpl: RefusingSocket, signalSource,
+      heartbeat: { intervalMs: 100, missedBeforeTimeout: 1 },
+    }),
+    (error) => error instanceof InboxWaitError && error.exitCode === INBOX_WAIT_EXIT_CODES.SIGINT,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 950));
+  signalSource.emit('SIGINT');
+  await pending;
+  // Connects at 0, 250 and 750 ms. A reset on open would add one at 500 ms.
+  assert.equal(RefusingSocket.created, 3);
+});

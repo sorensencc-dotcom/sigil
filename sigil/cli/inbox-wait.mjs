@@ -34,10 +34,13 @@ export function formatInboxItem(item) {
   return `[${envelope.created_at}] ${envelope.sender.endpoint_id} -> ${envelope.recipient?.endpoint_id ?? '(broadcast)'} (${envelope.message_type}): ${JSON.stringify(envelope.body)}`;
 }
 
+// A stream resets the reconnect backoff only after staying open this long.
+const STREAM_STABLE_MS = 30_000;
+
 export async function waitForOneInboxMessage({ relay, identity, streamUrl, timeoutMs = 300_000, WebSocketImpl = DefaultWebSocket, print = console.log, signalSource = process, ledgerPath, heartbeat: heartbeatOverrides, tracker } = {}) {
   const heartbeat = resolveHeartbeat(heartbeatOverrides);
   if (!relay || !identity?.relay_token || !streamUrl) throw new Error('relay, identity, and streamUrl are required');
-  let socket; let stopped = false; let reconnectTimer; let fallbackTimer; let timeoutTimer; let heartbeatTimer; let missedHeartbeats = 0; let reconnectDelay = 250; let polling = false;
+  let socket; let stopped = false; let reconnectTimer; let fallbackTimer; let timeoutTimer; let heartbeatTimer; let stableTimer; let missedHeartbeats = 0; let reconnectDelay = 250; let polling = false;
   let resolveWait; let rejectWait;
   const wait = new Promise((resolve, reject) => { resolveWait = resolve; rejectWait = reject; });
   // Attach a handler immediately because timeout/socket callbacks can settle
@@ -52,7 +55,7 @@ export async function waitForOneInboxMessage({ relay, identity, streamUrl, timeo
   const cleanup = () => {
     stopped = true;
     clearTimeout(reconnectTimer); clearInterval(fallbackTimer); clearTimeout(timeoutTimer);
-    clearInterval(heartbeatTimer);
+    clearInterval(heartbeatTimer); clearTimeout(stableTimer);
     signalSource.removeListener('SIGINT', onSigint); signalSource.removeListener('SIGTERM', onSigterm);
     try { socket?.close(); socket?.terminate?.(); } catch {}
   };
@@ -106,9 +109,10 @@ export async function waitForOneInboxMessage({ relay, identity, streamUrl, timeo
   const connect = () => {
     if (stopped) return;
     try {
-      socket = new WebSocketImpl(streamUrl, { headers: { authorization: `Bearer ${identity.relay_token}` } });
+      const current = new WebSocketImpl(streamUrl, { headers: { authorization: `Bearer ${identity.relay_token}` } });
+      socket = current;
       let opened = false;
-      socket.once('open', () => { opened = true; reconnectDelay = 250; missedHeartbeats = 0; clearInterval(heartbeatTimer); heartbeatTimer = setInterval(() => { missedHeartbeats += 1; if (missedHeartbeats >= heartbeat.missedBeforeTimeout) return fail(new InboxWaitError('Relay unreachable: no heartbeat reply', INBOX_WAIT_EXIT_CODES.RELAY_UNREACHABLE)); try { socket.send(JSON.stringify({ type: 'ping', timestamp: new Date().toISOString() })); } catch {} }, heartbeat.intervalMs); });
+      socket.once('open', () => { opened = true; stableTimer = setTimeout(() => { reconnectDelay = 250; }, STREAM_STABLE_MS); missedHeartbeats = 0; clearInterval(heartbeatTimer); heartbeatTimer = setInterval(() => { missedHeartbeats += 1; if (missedHeartbeats >= heartbeat.missedBeforeTimeout) return fail(new InboxWaitError('Relay unreachable: no heartbeat reply', INBOX_WAIT_EXIT_CODES.RELAY_UNREACHABLE)); try { socket.send(JSON.stringify({ type: 'ping', timestamp: new Date().toISOString() })); } catch {} }, heartbeat.intervalMs); });
       socket.on('message', (raw) => {
         try {
           const event = JSON.parse(raw);
@@ -124,7 +128,12 @@ export async function waitForOneInboxMessage({ relay, identity, streamUrl, timeo
         else fail(new InboxWaitError(`Stream connection failed: HTTP ${response.statusCode}`, INBOX_WAIT_EXIT_CODES.CONNECTION));
       });
       socket.once('error', (error) => { try { socket.close(); } catch {}; if (!stopped && !opened) fail(new InboxWaitError(error?.message || 'Stream connection failed', INBOX_WAIT_EXIT_CODES.CONNECTION, { cause: error })); else if (!stopped) scheduleReconnect(); });
-      socket.once('close', () => { if (!stopped) scheduleReconnect(); });
+      socket.once('close', () => {
+        if (stopped || socket !== current) return;
+        // Heartbeats count only against a live socket, not the gap before the next one.
+        clearInterval(heartbeatTimer); clearTimeout(stableTimer);
+        scheduleReconnect();
+      });
     } catch (error) { fail(classifyRelayError(error)); }
   };
   timeoutTimer = setTimeout(() => fail(new InboxWaitError('Inbox wait timed out', INBOX_WAIT_EXIT_CODES.TIMEOUT)), timeoutMs);

@@ -16,6 +16,8 @@ import {
   WORKER_CREDENTIAL_MAX_TTL_MS
 } from './worker-security.mjs';
 
+// A stream resets the reconnect backoff only after staying open this long.
+const STREAM_STABLE_MS = 30_000;
 const defaultSchemaPath = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
@@ -106,6 +108,7 @@ export function createAgentDaemon({
   let since = '';
   let missedHeartbeats = 0;
   let reconnectDelay = 250;
+  let stableTimer;
   let reconnectTimer = null;
   const workers = new Set();
 
@@ -406,7 +409,8 @@ export function createAgentDaemon({
         socket = current;
         current.on('open', () => {
           missedHeartbeats = 0;
-          reconnectDelay = 250;
+          // The relay refuses after the socket opens, so opening does not prove acceptance.
+          stableTimer = setTimeout(() => { reconnectDelay = 250; }, STREAM_STABLE_MS);
           streamOpen = true;
           logger.info?.('Relay stream connected; inbox is event-driven');
           schedulePoll();
@@ -436,6 +440,7 @@ export function createAgentDaemon({
           }
         });
         current.on('close', () => {
+          clearTimeout(stableTimer);
           if (heartbeatTimer) clearInterval(heartbeatTimer);
           if (socket === current) socket = null;
           const wasOpen = streamOpen;
@@ -466,6 +471,7 @@ export function createAgentDaemon({
     }
     if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
     if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+    clearTimeout(stableTimer);
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     if (socket) {
       try { socket.close(); } catch {}

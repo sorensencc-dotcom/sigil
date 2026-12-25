@@ -10,11 +10,15 @@ export interface LiveSocketOptions {
   backoffMs?: (attempt: number) => number;
 }
 
+// The relay refuses after the socket opens, so only a connection that lasts resets the backoff.
+const STABLE_MS = 30_000;
+
 export class LiveSocket {
   private readonly options: LiveSocketOptions;
   private socket: WebSocket | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
+  private stable: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
   private dropped = false;
 
@@ -31,12 +35,18 @@ export class LiveSocket {
     this.stopped = true;
     if (this.retry) clearTimeout(this.retry);
     this.retry = null;
+    this.clearStable();
     this.socket?.close();
     this.socket = null;
   }
 
   private backoff(): number {
     return (this.options.backoffMs ?? ((n) => Math.min(30_000, 1000 * 2 ** n)))(this.attempt);
+  }
+
+  private clearStable(): void {
+    if (this.stable) clearTimeout(this.stable);
+    this.stable = null;
   }
 
   private scheduleRetry(): void {
@@ -62,7 +72,7 @@ export class LiveSocket {
     const socket = new Impl(`${this.options.streamUrl}/v1/stream?ticket=${encodeURIComponent(ticket)}`);
     this.socket = socket;
     socket.onopen = () => {
-      this.attempt = 0;
+      this.stable = setTimeout(() => { this.attempt = 0; }, STABLE_MS);
       this.options.onStatus('live');
       if (this.dropped) {
         this.dropped = false;
@@ -76,6 +86,7 @@ export class LiveSocket {
     };
     socket.onclose = () => {
       if (this.socket === socket) this.socket = null;
+      this.clearStable();
       this.scheduleRetry();
     };
   }
