@@ -49,6 +49,25 @@ describe('web server', () => {
     expect(await route.text()).toContain('<title>x</title>');
   });
 
+  it('caches hashed assets for good and makes index.html revalidate', async () => {
+    const asset = await fetch(`${base}/assets/app.js`);
+    expect(asset.headers.get('cache-control')).toBe('max-age=31536000, immutable');
+    for (const route of ['/', '/rooms/room_1', '/assets/missing-route']) {
+      expect((await fetch(`${base}${route}`)).headers.get('cache-control')).toBe('no-cache');
+    }
+    expect((await fetch(`${base}/assets/gone.js`)).headers.get('cache-control')).toBeNull();
+  });
+
+  it('gzips text for a client that accepts it and leaves it plain otherwise', async () => {
+    const zipped = await fetch(`${base}/assets/app.js`, { headers: { 'accept-encoding': 'gzip' } });
+    expect(zipped.headers.get('content-encoding')).toBe('gzip');
+    expect(zipped.headers.get('vary')).toBe('accept-encoding');
+    expect(await zipped.text()).toBe('console.log(1)');
+    const plain = await fetch(`${base}/assets/app.js`, { headers: { 'accept-encoding': 'identity' } });
+    expect(plain.headers.get('content-encoding')).toBeNull();
+    expect(await plain.text()).toBe('console.log(1)');
+  });
+
   it('answers 400 to a malformed escape instead of crashing', async () => {
     const res = await fetch(`${base}/%E0%A4%A`);
     expect([400, 404]).toContain(res.status);
