@@ -1,0 +1,87 @@
+sigil/relay/v1/http-server.approval-cap.test.mjs
+  s_b2f94d04eec73b::t_21fcee41bcb21a 16
+  s_b2f94d04eec73b::t_b1c76618d80c0e 1-11,13-15,17-19,22-23
+  s_b2f94d04eec73b::t_3051c892d50f63 20-21
+  s_b2f94d04eec73b::t_4b980b4d20facb 12
+sigil/cli/inbox-watch.test.mjs
+  s_b2f94d04eec73b::t_d6d1f530b89b88 1-18,20-34,36-48
+  s_b2f94d04eec73b::t_6b77e1168403dd 19,35
+packages/sigil-rooms-web/src/rooms/Timeline.spec.tsx
+  s_b2f94d04eec73b::t_09123269ab0327 53-66
+docs/agentmail-ingress.md
+  s_b2f94d04eec73b::t_0d5d842a217f34 44
+package.json
+  s_b2f94d04eec73b::t_0d5d842a217f34 32,35-45,65
+.trail/learnings/2026-12-25-shut-down-the-relay-s-live-chris.md
+  s_b2f94d04eec73b::t_2cc1f2528f06d8 1-31
+sigil/cli/send-with-receipt.mjs
+  s_b2f94d04eec73b::t_dcef07382f2591 9-18
+sigil/cli/memory-repository.membership.test.mjs
+  s_b2f94d04eec73b::t_b0f41a1ab6d931 10
+  s_b2f94d04eec73b::t_b1c76618d80c0e 1-9,11-13
+sigil/relay/v1/federation-router.mjs
+  s_b2f94d04eec73b::t_df530a714d1b56 5,61-63
+sigil/relay/v1/http-guard.mjs
+  s_b2f94d04eec73b::t_7e25d3b7a45900 1-17
+sigil/cli/memory-repository.mjs
+  s_b2f94d04eec73b::t_dcef07382f2591 209-212,1177-1178
+  s_b2f94d04eec73b::t_10872bd8c62805 1179
+sigil/cli/sigil.mjs
+  s_b2f94d04eec73b::t_84c577f466f2ef 750,942,958-964
+  s_b2f94d04eec73b::t_b1c76618d80c0e 24
+  s_b2f94d04eec73b::t_724c6a8d55b65a 135,1872
+  s_b2f94d04eec73b::t_b0f41a1ab6d931 747-749,751-752
+  s_b2f94d04eec73b::t_dcef07382f2591 871,940
+  s_b2f94d04eec73b::t_0d5d842a217f34 987-988,996,2045-2046,2320-2328,2365
+  s_b2f94d04eec73b::t_bfa3bfa4c82178 965
+sigil/relay/v1/postgres-repository.mjs
+  s_b2f94d04eec73b::t_dcef07382f2591 543-550
+sigil/connectors/v1/rooms-mcp-http.mjs
+  s_b2f94d04eec73b::t_987c3f911fbdc9 18,248
+sigil/relay/v1/real-oidc-route.test.mjs
+  s_b2f94d04eec73b::t_dcef07382f2591 162-175
+sigil/cli/send-with-receipt.stream-url.test.mjs
+  s_b2f94d04eec73b::t_b1c76618d80c0e 1-9
+sigil/relay/v1/stream-server.mjs
+  s_b2f94d04eec73b::t_84c577f466f2ef 321,324-325
+  s_b2f94d04eec73b::t_29268ae135c329 322-323
+packages/sigil-rooms-web/src/rooms/Timeline.tsx
+  s_b2f94d04eec73b::t_09123269ab0327 382-387
+CLAUDE.md
+  s_b2f94d04eec73b::t_0d5d842a217f34 35
+sigil/connectors/v1/connector-server.mjs
+  s_b2f94d04eec73b::t_b0f41a1ab6d931 64,67
+  s_b2f94d04eec73b::t_987c3f911fbdc9 2,43,94
+sigil/relay/v1/stream-server.test.mjs
+  s_b2f94d04eec73b::t_724c6a8d55b65a 60-61
+  s_b2f94d04eec73b::t_84c577f466f2ef 397-406
+sigil/relay/v1/http-guard.test.mjs
+  s_b2f94d04eec73b::t_b0f41a1ab6d931 45,47-53
+  s_b2f94d04eec73b::t_f96dfd27b0fbb1 1-30,32-44,54-66
+  s_b2f94d04eec73b::t_7589590f35f18f 46
+  s_b2f94d04eec73b::t_987c3f911fbdc9 31
+sigil/relay/v1/reply-ingress.mjs
+  s_b2f94d04eec73b::t_987c3f911fbdc9 2,52,145
+sigil/relay/v1/http-server.mjs
+  s_b2f94d04eec73b::t_6c0ecf83cd928a 937
+  s_b2f94d04eec73b::t_987c3f911fbdc9 2,199,1629
+  s_b2f94d04eec73b::t_d015cce3e69cbb 122-127,238,241,251,307,350,405,449,464,467,849,857,927,932,950,958,968,986,1006,1010,1023,1060,1067,1088,1137,1153,1168,1204,1217,1227,1240,1261,1278,1294,1316,1328,1341,1373,1428,1507,1512,1516,1544,1567,1574,1577,1585,1617,1624
+  s_b2f94d04eec73b::t_0d5d842a217f34 869
+  s_b2f94d04eec73b::t_dcef07382f2591 934-936,938,1590-1593
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c19e55120d069837f1adbc9222953718ab282e24",
+  "prompts": {},
+  "sessions": {
+    "s_b2f94d04eec73b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42bba049-a13f-4d5a-82b5-31aa4f24165a",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
