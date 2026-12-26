@@ -1,0 +1,33 @@
+STATUS.md
+  s_7aedb6c612391e::t_ad06b3b202e3ed 5-12
+docs/status-archive/2026-11.md
+  s_7aedb6c612391e::t_1f0d5583543626 5-13
+packages/sigil-rooms-web/src/pages/LoginPage.tsx
+  s_7aedb6c612391e::t_43f9b15efcafd8 2-3,8,14,18,20,23-30
+packages/sigil-rooms-web/src/pages/RequestAccess.tsx
+  s_7aedb6c612391e::t_10abc48bbd0f6a 1-62
+packages/sigil-rooms-web/src/pages/SignInButtons.tsx
+  s_7aedb6c612391e::t_ca10dfe73e6639 2,9-10,19,24,108-112
+packages/sigil-rooms-web/src/pages/WelcomePage.spec.tsx
+  s_7aedb6c612391e::t_222a4c95b448f4 1-85
+packages/sigil-rooms-web/src/pages/startUrl.ts
+  s_7aedb6c612391e::t_016a6b9d891ef7 32-36
+packages/sigil-rooms-web/src/styles.css
+  s_7aedb6c612391e::t_ac9ee853dd7cd1 471-481
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d391d82547642a439cf59bc9313a00759c627656",
+  "prompts": {},
+  "sessions": {
+    "s_7aedb6c612391e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7fe2a432-23c6-46ef-8adf-37f8d33718e5",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
