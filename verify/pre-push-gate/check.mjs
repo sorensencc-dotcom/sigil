@@ -44,12 +44,12 @@ function runConfig(name) {
     for (const file of ['PrePushGate.tla', name]) {
       writeFileSync(join(work, file), readFileSync(join(here, file)));
     }
-    const r = spawnSync(java, ['-jar', jar, '-tool', '-workers', '1', '-fp', '0', '-lncheck', 'final', '-config', name, 'PrePushGate.tla'], {
-      cwd: work, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024,
+    const r = spawnSync(java, [`-Djava.io.tmpdir=${work}`, '-jar', jar, '-tool', '-workers', '1', '-fp', '0', '-lncheck', 'final', '-config', name, 'PrePushGate.tla'], {
+      cwd: work, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024, windowsHide: true,
     });
     const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
     const deadlock = /Deadlock reached/.test(out);
-    return { status: r.status, broken: brokenInvariants(out), deadlock, path: shortestPath(out) };
+    return { status: r.status, broken: brokenInvariants(out), deadlock, path: shortestPath(out), out };
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -80,6 +80,9 @@ for (const name of configs) {
   if (got.broken.length) console.log(`  path: ${got.path.map((s) => words[s] ?? s).join(' -> ')}`);
   if (got.status !== 0 && got.status !== 12) {
     console.error(`  TLC exited ${got.status}`);
+    if (got.out && got.out.trim()) {
+      console.error(got.out.trim());
+    }
     unexpected = true;
   }
   if (got.deadlock) {
