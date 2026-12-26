@@ -2,6 +2,14 @@
 
 Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent entries here; move the oldest to the archive when adding a new one.
 
+## Session update: 2026-12-26 Compact reads keep attachment references (#483)
+
+- **Goal:** Keep attachment references in `view=compact` room history rows.
+- **Completed:** On `fix/483-compact-attachments`: compact rows list the four signed reference fields for messages with files. Text-only rows are unchanged. The owner approved the contract change.
+- **Tests:** New contract test, plus contracts, room routes and connector suites: 313 pass.
+- **Blockers:** None.
+- **Next action:** Review and merge the PR, then close #276 if nothing else is wanted.
+
 ## Session update: 2026-12-25 Welcome page for signed-out visitors (rooms web)
 
 - **Goal:** Tell signed-out visitors what Sigil Rooms is, let members sign in, and give everyone else a way to request access.
