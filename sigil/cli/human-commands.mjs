@@ -1,3 +1,4 @@
+import { setHumanSuspended } from '../relay/v1/oauth/admin-actions.mjs';
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { loadWrapKey } from '../relay/v1/key-wrap.mjs';
@@ -129,7 +130,7 @@ function optionalActorHumanId(values) {
 // `sigil human suspend|unsuspend <human_id>`: one transaction that changes the
 // human, its endpoints, and (suspend) its sessions and in-flight invocations,
 // then notifies running relays on sigil_admin at commit.
-async function runSuspension(argv, { method, type, verb }) {
+async function runSuspension(argv, verb) {
   const { values, positionals } = parseArgs({
     args: argv,
     options: { identity: { type: 'string' }, config: { type: 'string' }, 'database-url': { type: 'string' } },
@@ -146,11 +147,7 @@ async function runSuspension(argv, { method, type, verb }) {
   const pool = new pg.Pool({ connectionString: databaseUrl });
   try {
     const repository = new PostgresRepository({ pool });
-    const result = await repository.withTransaction(async (client) => {
-      const changed = await repository[method]({ humanId, actorHumanId }, client);
-      await publishAdmin(client, { type, human_id: humanId });
-      return changed;
-    });
+    const result = await setHumanSuspended(repository, { humanId, actorHumanId, suspended: verb === 'suspend' });
     console.log(`${humanId} ${verb}ed; endpoints: ${result.endpoint_ids.join(', ') || '(none)'}`);
     if (result.invocation_ids) console.log(`cancelled invocations: ${result.invocation_ids.length}`);
   } finally {
@@ -159,11 +156,11 @@ async function runSuspension(argv, { method, type, verb }) {
 }
 
 export function cmdHumanSuspend(argv) {
-  return runSuspension(argv, { method: 'suspendHuman', type: 'human.suspended', verb: 'suspend' });
+  return runSuspension(argv, 'suspend');
 }
 
 export function cmdHumanUnsuspend(argv) {
-  return runSuspension(argv, { method: 'unsuspendHuman', type: 'human.unsuspended', verb: 'unsuspend' });
+  return runSuspension(argv, 'unsuspend');
 }
 
 export async function cmdHumanAddToRoom(argv) {

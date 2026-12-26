@@ -1,7 +1,6 @@
-import crypto from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { publishAdmin } from '../relay/v1/admin-notify.mjs';
-import { createInvite, listInvites, revokeInvite } from '../relay/v1/oauth/invites.mjs';
+import { revokeAdminIdentity, revokeAdminInvite, createAdminInvite } from '../relay/v1/oauth/admin-actions.mjs';
+import { listInvites } from '../relay/v1/oauth/invites.mjs';
 import { outboundFetchOptions } from '../relay/v1/outbound-fetch.mjs';
 import { loadIdentity } from './identity.mjs';
 import { loadConfigFile, resolveConfig } from './config-resolver.mjs';
@@ -122,23 +121,9 @@ export async function cmdInviteCreate(argv, { fetchImpl, apiBase, log = console.
   const actorHumanId = actorFromIdentity(values, CREATE_USAGE, { required: true });
   const subject = pin?.flag === 'login' ? await resolveGitHubId(values.login, { fetchImpl, apiBase }) : null;
 
-  const created = await withRepository(values, 'invite create', (repository) => repository.withTransaction(async (client) => {
-    let target = null;
-    if (pinned) {
-      const humanId = values.self ? actorHumanId : values.human;
-      let endpointId = values.endpoint;
-      if (!endpointId) {
-        const { rows } = await client.query(
-          `SELECT endpoint_id FROM endpoints WHERE owner_id = $1 AND kind = 'human' AND status = 'active' ORDER BY created_at, endpoint_id`, [humanId]);
-        if (rows.length === 0) throw new Error(`no active human endpoint for ${humanId}`);
-        if (rows.length > 1) throw new Error(`${humanId} has ${rows.length} human endpoints; pass --endpoint <id> (${rows.map((r) => r.endpoint_id).join(', ')})`);
-        endpointId = rows[0].endpoint_id;
-      }
-      target = { humanId, endpointId, issuer: pin.issuer, subject, email };
-    }
-    return createInvite(client, {
-      name: pinned ? (values.login ?? email) : values.name, createdByHumanId: actorHumanId, rooms, target, ttlMs: values.self ? SELF_TTL_MS : DAY_MS, now,
-    });
+  const created = await withRepository(values, 'invite create', (repository) => createAdminInvite(repository, {
+    name: pinned ? (values.login ?? email) : values.name, actorHumanId, rooms, ttlMs: values.self ? SELF_TTL_MS : DAY_MS, now,
+    pin: pinned ? { humanId: values.self ? actorHumanId : values.human, endpointId: values.endpoint, issuer: pin.issuer, subject, email } : null,
   }));
   log(`invite_id: ${created.invite_id}`);
   log(`${origin}/invite#${created.token}`);
@@ -160,7 +145,7 @@ export async function cmdInviteRevoke(argv, { log = console.log, now = new Date(
   const { values, positionals } = parseArgs({ args: argv, options: COMMON, allowPositionals: true });
   if (positionals.length !== 1) throw new Error(REVOKE_USAGE);
   const actorHumanId = actorFromIdentity(values, REVOKE_USAGE, { required: true });
-  const result = await withRepository(values, 'invite revoke', (repository) => repository.withTransaction((client) => revokeInvite(client, { inviteId: positionals[0], actorHumanId, now })));
+  const result = await withRepository(values, 'invite revoke', (repository) => revokeAdminInvite(repository, { inviteId: positionals[0], actorHumanId, now }));
   log(result.revoked ? `revoked ${positionals[0]}` : `${positionals[0]} not revoked (unknown, consumed, or already revoked)`);
   return result;
 }
@@ -174,36 +159,10 @@ export async function cmdIdentityRevoke(argv, { fetchImpl, apiBase, log = consol
   if ([values.login, values.subject, values.human].filter(Boolean).length !== 1) throw new Error(`${IDENTITY_REVOKE_USAGE} (pass exactly one of --login, --subject or --human)`);
   const actorHumanId = actorFromIdentity(values, IDENTITY_REVOKE_USAGE, { required: false });
   const issuer = pin.issuer;
-  const stamp = now.toISOString();
   const lookedUp = values.login ? await resolveGitHubId(values.login, { fetchImpl, apiBase }) : values.subject ?? null;
 
-  const result = await withRepository(values, 'identity revoke', (repository) => repository.withTransaction(async (client) => {
-    let subject = lookedUp;
-    if (!subject) {
-      // --human: that person's one active sign-in with this provider.
-      const { rows } = await client.query(
-        `SELECT subject FROM oidc_identities WHERE issuer = $1 AND human_id = $2 AND verified_via = 'oauth' AND status = 'active' ORDER BY subject`, [issuer, values.human]);
-      if (rows.length === 0) throw new Error(`no active OAuth-verified ${values.provider} identity for ${values.human}`);
-      if (rows.length > 1) throw new Error(`${values.human} has ${rows.length} active ${values.provider} identities; pass --subject (${rows.map((r) => r.subject).join(', ')})`);
-      subject = rows[0].subject;
-    }
-    const updated = await client.query(
-      `UPDATE oidc_identities SET status = 'revoked' WHERE issuer = $1 AND subject = $2 AND verified_via = 'oauth' RETURNING human_id`,
-      [issuer, subject]);
-    if (!updated.rows[0]) throw new Error(`no OAuth-verified ${values.provider} identity with subject ${subject}`);
-    const humanId = updated.rows[0].human_id;
-    const sessions = await client.query(
-      `UPDATE human_sessions SET revoked_at = now() WHERE identity_issuer = $1 AND identity_subject = $2 AND revoked_at IS NULL AND expires_at > now()`,
-      [issuer, subject]);
-    await client.query(
-      `INSERT INTO audit_events (event_id, event_type, subject_id, actor_human_id, object_type, object_id, outcome, created_at)
-       VALUES ($1,'oidc_identity.revoked',$2,$3,'oidc_identity',$4,'success',$5)`,
-      [`audit_${crypto.randomUUID()}`, `${issuer}|${subject}`, actorHumanId, subject, stamp]);
-    await publishAdmin(client, { type: 'identity.revoked', human_id: humanId });
-    // Revoking one sign-in does not lock the person out while another is active.
-    const others = await client.query(
-      `SELECT issuer FROM oidc_identities WHERE human_id = $1 AND status = 'active' AND verified_via IN ('oauth', 'passkey') ORDER BY issuer`, [humanId]);
-    return { human_id: humanId, subject, sessions: sessions.rowCount, others: others.rows.map((r) => r.issuer) };
+  const result = await withRepository(values, 'identity revoke', (repository) => revokeAdminIdentity(repository, {
+    issuer, subject: lookedUp, lookupHumanId: values.human, provider: values.provider, actorHumanId, now, protectActor: false,
   }));
   log(`revoked ${values.provider} identity ${result.subject} for ${result.human_id}; sessions revoked: ${result.sessions}`);
   if (result.others.length) {

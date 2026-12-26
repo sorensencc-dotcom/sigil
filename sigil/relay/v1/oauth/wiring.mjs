@@ -2,7 +2,7 @@ import { createGitHubProvider } from './providers/github.mjs';
 import { createGoogleProvider } from './providers/google.mjs';
 import { createFlowStore } from './flow-store.mjs';
 import { createCookieAuthenticator } from './session-auth.mjs';
-import { createOAuthRoutes } from './oauth-routes.mjs';
+import { createOAuthRoutes, FORM_BODY_MAX_BYTES } from './oauth-routes.mjs';
 import { createPublicListener } from './public-listener.mjs';
 import { createVisitorKey } from './visitor-key.mjs';
 import { createRequestLimiter, LIMITS_FOR_EVERYONE, LIMITS_PER_VISITOR } from './public-limits.mjs';
@@ -128,7 +128,7 @@ export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHum
     handleRoomRoute,
     handleContactsRoute,
     handleBoardRoute: (context) => handleBoardRoute({ ...context, dispatchWake: createBoardWakeDispatcher(context), via: 'browser' }),
-    handleAdminRoute: (context) => handleAdminRoute({ ...context, operatorHumanId }),
+    handleAdminRoute: (context) => handleAdminRoute({ ...context, operatorHumanId, readBody: (request) => readBody(request, FORM_BODY_MAX_BYTES) }),
     handleConnectorAuthorizeRoute,
     roomRouteContext: () => {
       const context = roomRouteContext();
