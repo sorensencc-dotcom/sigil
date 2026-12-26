@@ -1,0 +1,50 @@
+CHANGELOG.md
+  s_2c4c1d76cb2dcf::t_67650183343ad0 12
+docs/threat-model.md
+  s_2c4c1d76cb2dcf::t_67650183343ad0 20
+sigil/relay/v1/oauth/session-auth.mjs
+  s_2c4c1d76cb2dcf::t_57f2794f23f57d 10-11
+sigil/relay/v1/remove-locked-member.mjs
+  s_2c4c1d76cb2dcf::t_4192fa49153706 1-23
+sigil/relay/v1/admin-notify.mjs
+  s_2c4c1d76cb2dcf::t_4192fa49153706 9-10
+README.md
+  s_2c4c1d76cb2dcf::t_67650183343ad0 138-151
+sigil/relay/v1/oauth/wiring.mjs
+  s_2c4c1d76cb2dcf::t_57f2794f23f57d 5,131
+sigil/relay/v1/oauth/admin-routes.pg.test.mjs
+  s_2c4c1d76cb2dcf::t_8741801727d399 213,227-231
+  s_2c4c1d76cb2dcf::t_b2ae5d8d67171a 14,203,205-209,219-222
+  s_2c4c1d76cb2dcf::t_1eaa003d5ba01f 1,36,43,48-58,125,173-175,181,194,202,204,210-212,214-218,223-226,232-281
+  s_2c4c1d76cb2dcf::t_8efce3b22106fb 282
+sigil/cli/human-commands.mjs
+  s_2c4c1d76cb2dcf::t_4192fa49153706 1,133,150,159,163
+sigil/relay/v1/oauth/admin-routes.test.mjs
+  s_2c4c1d76cb2dcf::t_ceac0e0eb1f69e 1,7-10,20,24-28,34,38-39,85,104-147
+sigil/relay/v1/oauth/admin-actions.mjs
+  s_2c4c1d76cb2dcf::t_7ebabbf4107222 44,96-98,100-102,111
+  s_2c4c1d76cb2dcf::t_4192fa49153706 1-43,45-95,99,103-110,112-117
+sigil/relay/v1/room-routes.mjs
+  s_2c4c1d76cb2dcf::t_4192fa49153706 1,593
+sigil/relay/v1/oauth/admin-routes.mjs
+  s_2c4c1d76cb2dcf::t_ceac0e0eb1f69e 86-88,91,98-100,127,159
+  s_2c4c1d76cb2dcf::t_57f2794f23f57d 1,3,13-18,65-79,89-90,92-97,101-102,115-126,128-130,142-158,160-165
+sigil/cli/oauth-commands.mjs
+  s_2c4c1d76cb2dcf::t_4192fa49153706 2-3,124-126,148,164-165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "24f8240d7a82cd63d30db97fd202e2b1c3239ecd",
+  "prompts": {},
+  "sessions": {
+    "s_2c4c1d76cb2dcf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2afe0-7215-7740-8fe7-0a68d2335145",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
