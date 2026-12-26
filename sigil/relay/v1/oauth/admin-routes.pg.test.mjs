@@ -1,4 +1,4 @@
-// The operator's admin lists against real Postgres, through the real cookie
+// The operator's admin reads and writes against real Postgres, through the real cookie
 // stack: sessions made by the sign-in code, the wiring's operator id, and every
 // query. admin-routes.test.mjs covers the refusals that need no database.
 import test, { after, before } from 'node:test';
@@ -11,7 +11,7 @@ import { ADMIN_LIST_MAX, ADMIN_ROUTES } from './admin-routes.mjs';
 import { hashCookie, SESSION_COOKIE } from './cookies.mjs';
 import { createInvite, revokeInvite } from './invites.mjs';
 import { completeLogin } from './login-tx.mjs';
-import { registerPasskeyTx } from './passkey-store.mjs';
+import { passkeyLoginTx, registerPasskeyTx } from './passkey-store.mjs';
 import { PASSKEY_ISSUER } from './passkeys.mjs';
 import { buildOAuthStack } from './wiring.mjs';
 import { assertDisposableTestDatabase } from '../../../scripts/assert-disposable-test-db.mjs';
@@ -33,19 +33,29 @@ const FIELDS = {
   rooms: ['conversation_id', 'name', 'created_by_human_id', 'created_at', 'archived_at', 'member_count'],
   invites: ['invite_id', 'name', 'rooms', 'expires_at', 'consumed_by_human_id', 'state'],
 };
+const lists = ADMIN_ROUTES.filter(({ method }) => method === 'GET');
 const nameOf = (path) => path.split('/').pop();
 const ended = (session) => Boolean(session.revoked_at) || new Date(session.expires_at) <= now;
 
 let pool; let repository; let operator; let manager;
 const listeners = [];
 
-// A relay's cookie listener. Returns a GET that sends the cookie, if any.
+// Exercise the browser listener with the same origin and CSRF header as rooms-web.
 async function listen(operatorHumanId) {
   const { listener } = buildOAuthStack({ repository, publicOrigin: 'https://rooms.example', operatorHumanId, providers: {}, roomRouteContext: () => ({ registry: new Map(), now: new Date() }) });
   listeners.push(listener);
   await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  return async (path, cookie) => {
-    const res = await fetch(`http://127.0.0.1:${listener.address().port}${path}`, { headers: cookie ? { cookie } : {} });
+  return async (path, cookie, payload, csrf = true) => {
+    const headers = cookie ? { cookie } : {};
+    const options = { headers };
+    if (payload !== undefined) {
+      options.method = 'POST';
+      options.body = JSON.stringify(payload);
+      headers.origin = 'https://rooms.example';
+      headers['content-type'] = 'application/json';
+      if (csrf) headers['x-sigil-csrf'] = '1';
+    }
+    const res = await fetch(`http://127.0.0.1:${listener.address().port}${path}`, options);
     return { status: res.status, body: await res.json() };
   };
 }
@@ -112,7 +122,7 @@ test('the operator reads every list, with the stated fields and no hash or crede
   const { rows: secrets } = await pool.query(
     `SELECT token_hash AS value FROM room_invites UNION ALL SELECT session_id FROM human_sessions UNION ALL SELECT credential_id FROM sign_in_passkeys`);
   assert.equal(secrets.length, 5 + 6 + 1);
-  for (const { path } of ADMIN_ROUTES) {
+  for (const { path } of lists) {
     const name = nameOf(path);
     const { status, body } = await get(path, operator.cookie);
     assert.deepEqual([status, body.code, body.truncated], [200, 'OK', false], name);
@@ -160,14 +170,15 @@ test('on every admin route a room manager gets 403, no cookie gets 401, and a re
   const getWithoutOperator = await listen(undefined);
   const { rows } = await pool.query(`SELECT role FROM conversation_members WHERE endpoint_id = $1 AND removed_at IS NULL`, [manager.endpoint_id]);
   assert.deepEqual(rows, [{ role: 'room_manager' }]);
-  for (const { path } of ADMIN_ROUTES) {
-    const answers = [await get(path, manager.cookie), await get(path), await getWithoutOperator(path, operator.cookie)];
+  for (const { method, path } of ADMIN_ROUTES) {
+    const payload = method === 'GET' ? undefined : {};
+    const answers = [await get(path, manager.cookie, payload), await get(path, undefined, payload), await getWithoutOperator(path, operator.cookie, payload)];
     assert.deepEqual(answers.map(({ status, body }) => [status, body.code]), [
       [403, 'ROUTE_NOT_AUTHORIZED'], [401, 'UNAUTHENTICATED'], [403, 'ROUTE_NOT_AUTHORIZED']], path);
   }
 });
 
-// Last, since it fills the tables.
+// Fill the tables after checking the exact list contents.
 test('every list stops at its limit, and a cut session list keeps the live ones', { skip }, async () => {
   const bulk = (sql, ...params) => pool.query(`${sql} FROM generate_series(1, $1::int) i`, [ADMIN_LIST_MAX + 1, ...params]);
   await bulk(`INSERT INTO humans (human_id, status, created_at) SELECT 'usr_' || i, 'active', NOW()`);
@@ -180,11 +191,92 @@ test('every list stops at its limit, and a cut session list keeps the live ones'
     SELECT 'inv_' || i, 'hash_' || i, 'bulk', $2, NOW(), NOW() + interval '1 hour'`, operator.human_id);
 
   const get = await listen(operator.human_id);
-  for (const { path, list } of ADMIN_ROUTES) {
+  for (const { path, list } of lists) {
     const { body } = await get(path, operator.cookie);
     assert.deepEqual([body.items.length, body.truncated], [ADMIN_LIST_MAX, true], path);
     // The query itself is bounded, not only the answer.
     assert.equal((await list(pool, { now, limit: 3 })).length, 3, path);
     if (nameOf(path) === 'sessions') assert.deepEqual(body.items.slice(0, 5).map(ended), [false, false, false, false, true]);
   }
+});
+
+async function passkeyCookie(issuedAt, signCount) {
+  const secret = crypto.randomBytes(32).toString('base64url');
+  const login = await repository.withTransaction((c) => passkeyLoginTx(c, {
+    repository, credentialId: 'cred_operator', signCount, previousSignCount: signCount - 1,
+    sessionId: hashCookie(secret), now: issuedAt,
+  }));
+  assert.equal(login.outcome, 'login');
+  return `${SESSION_COOKIE}=${secret}`;
+}
+
+test('all admin writes require CSRF and a recent passkey, even on an active session', { skip }, async () => {
+  const request = await listen(operator.human_id);
+  await repository.withTransaction((c) => registerPasskeyTx(c, {
+    humanId: operator.human_id, endpointId: operator.endpoint_id, credentialId: 'cred_operator',
+    spki: Buffer.from('spki_operator'), algorithm: 'ES256', signCount: 0, label: 'Phone', now: from(-60 * MINUTE),
+  }));
+  const stale = await passkeyCookie(from(-10 * MINUTE), 1);
+  // Reading the list refreshes last_seen_at, but cannot refresh a passkey sign-in.
+  assert.equal((await request('/v1/admin/humans', stale)).status, 200);
+  const fresh = await passkeyCookie(new Date(), 2);
+  const create = '/v1/admin/invites';
+  const inviteBody = { name: 'Browser invite', rooms: [{ room_id: 'room_a', role: 'member' }] };
+  const csrf = await request(create, fresh, inviteBody, false);
+  assert.deepEqual([csrf.status, csrf.body.code], [403, 'CSRF_REJECTED']);
+  for (const cookie of [operator.cookie, stale]) {
+    const denied = await request(create, cookie, inviteBody);
+    assert.deepEqual([denied.status, denied.body.code], [403, 'PASSKEY_REQUIRED']);
+  }
+  const created = await request(create, fresh, inviteBody);
+  assert.deepEqual([created.status, created.body.code], [200, 'OK']);
+  const { invite_id, token } = created.body;
+  assert.ok(invite_id && token);
+  assert.ok(!Object.hasOwn(created.body, 'token_hash'));
+  const readInvite = async () => (await pool.query(
+    'SELECT created_by_human_id, created_at, expires_at, revoked_at FROM room_invites WHERE invite_id = $1', [invite_id])).rows[0];
+  const row = await readInvite();
+  assert.equal(row.created_by_human_id, operator.human_id);
+  assert.equal(Date.parse(row.expires_at) - Date.parse(row.created_at), 7 * 24 * 60 * MINUTE);
+
+  const human = { human_id: manager.human_id };
+  const actions = {
+    'invites/revoke': { invite_id },
+    'identities/revoke': { issuer: GITHUB, subject: '2' },
+    'humans/suspend': human,
+    'humans/unsuspend': human,
+    'sessions/revoke': human,
+    'rooms/remove-member': { room_id: 'room_a', endpoint_id: manager.endpoint_id },
+  };
+  for (const [action, payload] of Object.entries(actions)) {
+    for (const cookie of [operator.cookie, stale]) {
+      const denied = await request(`/v1/admin/${action}`, cookie, payload);
+      assert.deepEqual([denied.status, denied.body.code], [403, 'PASSKEY_REQUIRED'], action);
+    }
+  }
+  assert.equal((await readInvite()).revoked_at, null);
+  const write = async (action) => {
+    const result = await request(`/v1/admin/${action}`, fresh, actions[action]);
+    assert.deepEqual([result.status, result.body.code], [200, 'OK'], action);
+  };
+  await write('invites/revoke');
+  assert.ok((await readInvite()).revoked_at);
+  await write('rooms/remove-member');
+  const member = await pool.query("SELECT removed_at FROM conversation_members WHERE conversation_id = 'room_a' AND endpoint_id = $1", [manager.endpoint_id]);
+  assert.ok(member.rows[0].removed_at);
+
+  const sessions = async () => (await pool.query('SELECT revoked_at FROM human_sessions WHERE human_id = $1 AND revoked_at IS NULL', [manager.human_id])).rowCount;
+  assert.equal(await sessions(), 2);
+  await write('sessions/revoke');
+  assert.equal(await sessions(), 0);
+  assert.equal((await request('/v1/admin/humans', manager.cookie)).status, 401);
+  await write('identities/revoke');
+  const identity = await pool.query("SELECT status FROM oidc_identities WHERE issuer = $1 AND subject = '2'", [GITHUB]);
+  assert.equal(identity.rows[0].status, 'revoked');
+
+  const status = async () => (await pool.query('SELECT status FROM humans WHERE human_id = $1', [manager.human_id])).rows[0].status;
+  await write('humans/suspend');
+  assert.equal(await status(), 'suspended');
+  await write('humans/unsuspend');
+  assert.equal(await status(), 'active');
 });

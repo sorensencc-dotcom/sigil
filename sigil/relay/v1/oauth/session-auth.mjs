@@ -7,7 +7,8 @@ const ms = (value) => new Date(value).getTime();
 
 export async function loadSessionRow(repository, sessionId, client = repository.pool) {
   const { rows } = await client.query(
-    `SELECT s.session_id, s.endpoint_id, s.human_id, s.expires_at, s.revoked_at, s.last_seen_at,
+    `SELECT s.session_id, s.endpoint_id, s.human_id, s.authentication_method, s.identity_issuer, s.issued_at,
+            s.expires_at, s.revoked_at, s.last_seen_at,
             i.status AS identity_status, e.kind AS endpoint_kind, e.status AS endpoint_status,
             e.display_name, h.status AS human_status
        FROM human_sessions s

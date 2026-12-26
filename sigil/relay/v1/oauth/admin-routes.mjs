@@ -1,6 +1,6 @@
-// The operator's read-only lists, GET /v1/admin/*, on the cookie listener.
+// The operator's lists and actions, GET and POST /v1/admin/*, on the cookie listener.
 //
-// Only the relay's operator may read them, from their own browser session.
+// Only the relay's operator may use them, from their own browser session.
 // handleAdminRoute checks that once, before it looks at which route was asked
 // for, so a row added to ADMIN_ROUTES is behind the check without more code.
 // admin-routes.test.mjs walks the same table.
@@ -10,6 +10,12 @@
 // passkey's credential id, which is both the subject of its oidc_identities row
 // and the identity_subject of its sessions.
 import { lookupTrustedEntry } from '../trusted-endpoint.mjs';
+import { loadSessionRow, sessionIsUsable } from './session-auth.mjs';
+import { PASSKEY_ISSUER } from './passkeys.mjs';
+import { isFresh } from './identities.mjs';
+import {
+  createAdminInvite, revokeAdminInvite, revokeAdminIdentity, setHumanSuspended, revokeAdminSessions, removeAdminMember,
+} from './admin-actions.mjs';
 import { listInvites } from './invites.mjs';
 
 // Rows per answer. A longer list is cut, and the answer says so in `truncated`.
@@ -56,12 +62,44 @@ async function listRooms(client, { limit }) {
   return rows;
 }
 
+const text = (value) => typeof value === 'string' && value.length > 0 && value.trim() === value && !value.includes('\0');
+const only = (body, ...keys) => body && typeof body === 'object' && !Array.isArray(body)
+  && Object.keys(body).every((key) => keys.includes(key));
+
+function inviteInput(body) {
+  if (!only(body, 'name', 'rooms') || !text(body.name)) return null;
+  const rooms = body.rooms === undefined ? [] : body.rooms;
+  if (!Array.isArray(rooms) || !rooms.every((r) => only(r, 'room_id', 'role') && text(r.room_id)
+    && ['member', 'room_manager'].includes(r.role))) return null;
+  if (new Set(rooms.map((r) => r.room_id)).size !== rooms.length) return null;
+  return { name: body.name, rooms: rooms.map(({ room_id, role }) => ({ roomId: room_id, role })) };
+}
+
+const humanInput = (body) => only(body, 'human_id') && text(body.human_id) && { humanId: body.human_id };
+
 export const ADMIN_ROUTES = [
   { method: 'GET', path: '/v1/admin/humans', list: listHumans },
   { method: 'GET', path: '/v1/admin/identities', list: listIdentities },
   { method: 'GET', path: '/v1/admin/sessions', list: listSessions },
   { method: 'GET', path: '/v1/admin/rooms', list: listRooms },
   { method: 'GET', path: '/v1/admin/invites', list: listInvites },
+  { method: 'POST', path: '/v1/admin/invites', action: createAdminInvite, input: inviteInput,
+    output: ({ invite_id, token }) => ({ invite_id, token }) },
+  { method: 'POST', path: '/v1/admin/invites/revoke', action: revokeAdminInvite, output: ({ revoked }) => ({ revoked }),
+    input: (b) => only(b, 'invite_id') && text(b.invite_id) && { inviteId: b.invite_id } },
+  { method: 'POST', path: '/v1/admin/identities/revoke', action: revokeAdminIdentity,
+    output: ({ human_id, sessions }) => ({ human_id, sessions }),
+    input: (b) => only(b, 'issuer', 'subject') && text(b.issuer) && b.issuer !== PASSKEY_ISSUER && text(b.subject)
+      && { issuer: b.issuer, subject: b.subject } },
+  { method: 'POST', path: '/v1/admin/humans/suspend', action: setHumanSuspended,
+    input: (b, actor) => humanInput(b) && b.human_id !== actor && { humanId: b.human_id, suspended: true } },
+  { method: 'POST', path: '/v1/admin/humans/unsuspend', action: setHumanSuspended,
+    input: (b) => humanInput(b) && { humanId: b.human_id, suspended: false } },
+  { method: 'POST', path: '/v1/admin/sessions/revoke', action: revokeAdminSessions, input: humanInput,
+    output: ({ sessions }) => ({ sessions }) },
+  { method: 'POST', path: '/v1/admin/rooms/remove-member', action: removeAdminMember, output: ({ removed }) => ({ removed }),
+    input: (b) => only(b, 'room_id', 'endpoint_id') && text(b.room_id) && text(b.endpoint_id)
+      && { roomId: b.room_id, endpointId: b.endpoint_id } },
 ];
 
 export const matchAdminRoute = (method, pathname) =>
@@ -74,7 +112,22 @@ async function isOperator({ operatorHumanId, principal, repository, registry }) 
   return (await lookupTrustedEntry(repository, registry, principal.endpoint_id))?.kind === 'human';
 }
 
-export async function handleAdminRoute({ operatorHumanId, request, response, parsedUrl, principal, repository, registry, requestId, now = new Date() }) {
+// Check the actual cookie session. Neither recent activity nor a different
+// passkey session belonging to the same human authorizes a write.
+async function hasRecentPasskey(repository, principal, now) {
+  if (!principal.session_id) return false;
+  const session = await loadSessionRow(repository, principal.session_id);
+  return sessionIsUsable(session, now.getTime()) && session.human_id === principal.human_id
+    && session.endpoint_id === principal.endpoint_id && session.authentication_method === 'passkey'
+    && session.identity_issuer === PASSKEY_ISSUER && new Date(session.issued_at) <= now && isFresh(session.issued_at, now);
+}
+
+const actionErrors = new Map([
+  ['INVALID_REQUEST', 400], ['NOT_FOUND', 404], ['CONFLICT', 409], ['ROUTE_NOT_AUTHORIZED', 403],
+  ['HUMAN_REVOKED', 409], ['HUMAN_NOT_FOUND', 404], ['HUMAN_ALREADY_SUSPENDED', 409], ['HUMAN_NOT_SUSPENDED', 409],
+]);
+
+export async function handleAdminRoute({ readBody, systemIdentity, stream, inboxDepthLimit, operatorHumanId, request, response, parsedUrl, principal, repository, registry, requestId, now = new Date() }) {
   const send = (status, body) => {
     // no-store: answers name people and rooms and may pass through a tunnel provider.
     response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-sigil-request-id': requestId });
@@ -86,6 +139,30 @@ export async function handleAdminRoute({ operatorHumanId, request, response, par
   }
   const route = matchAdminRoute(request.method, parsedUrl.pathname);
   if (!route) return false;
+  if (route.method === 'POST') {
+    const fail = (status, code, message) => send(status, { code, message, details: {} });
+    if (!(await hasRecentPasskey(repository, principal, now))) {
+      return fail(403, 'PASSKEY_REQUIRED', 'Sign in again with a passkey to make admin changes');
+    }
+    if (request.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+      return fail(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send a JSON request');
+    }
+    const raw = await readBody(request);
+    let body;
+    try { body = JSON.parse(raw); } catch { return fail(400, 'INVALID_REQUEST', 'Invalid JSON'); }
+    const input = route.input(body, operatorHumanId);
+    if (!input) return fail(400, 'INVALID_REQUEST', 'Invalid admin action parameters');
+    try {
+      const result = await route.action(repository, {
+        ...input, actorHumanId: operatorHumanId, now, registry, systemIdentity, stream, inboxDepthLimit,
+      });
+      return send(200, { code: 'OK', ...route.output?.(result) });
+    } catch (error) {
+      const status = actionErrors.get(error.code);
+      if (!status) throw error;
+      return fail(status, error.code, 'Admin action refused');
+    }
+  }
   const rows = await route.list(repository.pool, { now, limit: ADMIN_LIST_MAX + 1 });
   return send(200, { code: 'OK', items: rows.slice(0, ADMIN_LIST_MAX), truncated: rows.length > ADMIN_LIST_MAX });
 }

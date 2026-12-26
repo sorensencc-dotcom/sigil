@@ -6,8 +6,8 @@ import { notifyRoomHumans } from './room-notify.mjs';
 // transaction, so Postgres delivers only on commit.
 export const ADMIN_CHANNEL = 'sigil_admin';
 export const ADMIN_LISTENER_APPLICATION_NAME = 'sigil-admin-listener';
-const TYPES = new Set(['human.provisioned', 'room.members', 'human.suspended', 'human.unsuspended', 'agent.invokable', 'endpoint.revoked', 'identity.revoked']);
-const REVALIDATING_TYPES = new Set(['human.suspended', 'endpoint.revoked', 'identity.revoked']);
+const TYPES = new Set(['human.provisioned', 'room.members', 'human.suspended', 'human.unsuspended', 'agent.invokable', 'endpoint.revoked', 'identity.revoked', 'sessions.revoked']);
+const REVALIDATING_TYPES = new Set(['human.suspended', 'endpoint.revoked', 'identity.revoked', 'sessions.revoked']);
 const MAX_PAYLOAD_BYTES = 8000;
 const MAX_BACKOFF_MS = 5000;
 
