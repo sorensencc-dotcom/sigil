@@ -42,7 +42,7 @@ export function runCheck() {
   const run = (config) => {
     const metaDir = fs.mkdtempSync(path.join(os.tmpdir(), `sigil-ag-ui-${config.replace(/[^a-z0-9]/gi, '-')}-`));
     try {
-      return spawnSync(java, ['-cp', tlaJar, 'tlc2.TLC', '-workers', '1', '-metadir', metaDir, '-config', config, 'AgUiApproval.tla'], {
+      return spawnSync(java, [`-Djava.io.tmpdir=${metaDir}`, '-cp', tlaJar, 'tlc2.TLC', '-workers', '1', '-metadir', metaDir, '-config', config, 'AgUiApproval.tla'], {
         cwd: __dirname, encoding: 'utf8', windowsHide: true,
       });
     } finally {
