@@ -1,4 +1,6 @@
 // Projection of a room history row for view=compact. Full rows stay the default.
+import { attachmentField, attachmentRefs } from '../../bridges/v1/attachment-refs.mjs';
+
 export function isFullRoomHistoryItem(item) {
   return Boolean(item && typeof item === 'object' && (item.envelope || Object.prototype.hasOwnProperty.call(item, 'canonical_bytes')));
 }
@@ -18,5 +20,5 @@ export function compactRoomMessage(item) {
   if (typeof body.thread_root_id === 'string' && body.thread_root_id) compact.thread_root_id = body.thread_root_id;
   compact.mentions = Array.isArray(body.mentions) ? body.mentions : [];
   compact.created_at = envelope.created_at ?? null;
-  return compact;
+  return { ...compact, ...attachmentField(attachmentRefs(body)) };
 }

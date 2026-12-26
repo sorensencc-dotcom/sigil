@@ -47,7 +47,7 @@ node sigil/cli/rooms-mcp-daemon.mjs \
 
 Ask with `sigil_read_room` and `compact` set to `true`. The connector calls `GET /v1/rooms/:id/messages` with `view=compact`. Omit `compact`, or set it to `false`, and the relay returns the full history row. `view=full` is that same page. Any other `view` value is `400` `INVALID_REQUEST`.
 
-A compact item has `room_seq`, `message_id`, `message_type`, `sender`, `text`, `mentions`, and `created_at`. `sender` has `endpoint_id` and `display_name` when the history row has a display name. `text` is the message text, or `null` when the body has no string `text`. `mentions` is an array and is `[]` when the body has none. `thread_root_id` is included only when the body has one. The HTTP page is still `{ code, items, has_more, next_after_seq }`.
+A compact item has `room_seq`, `message_id`, `message_type`, `sender`, `text`, `mentions`, and `created_at`. `sender` has `endpoint_id` and `display_name` when the history row has a display name. `text` is the message text, or `null` when the body has no string `text`. `mentions` is an array and is `[]` when the body has none. `thread_root_id` is included only when the body has one. `attachments` is included only when the message has files: each entry has `attachment_id`, `media_type`, `bytes` and `sha256`, never the file content. The HTTP page is still `{ code, items, has_more, next_after_seq }`.
 
 The compact item has no `canonical_bytes`, no signature, and no envelope. Check a signature against the default full row. The `before_seq` history page does not take `view`.
 

@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Login replay key for ID tokens without `jti` (#480).** The key now hashes the token's signed header and payload instead of its signature, since one signature has several spellings that all verify. A `jti`-less token used before the relay restarts on this code can be replayed once until it expires.
 
 ### Fixed
+- **Compact room reads keep attachment references (#483).** A `view=compact` history row for a message with files now lists each file's id, type, size and hash.
 - **Rooms web no longer fails valid history rows in the envelope inspector (#488).** History rebuilds a row's sender as `endpoint_id` and `owner_id`, while signers also sign `kind` and `key_id`, so every fresh row read "The signed bytes do not match the row shown". The inspector now checks the two sender fields history serves. A changed body, `endpoint_id`, `owner_id` or `created_at` still fails.
 - **`npm run test:live:local` hung on Windows before any test ran.** The PostgreSQL server kept the start command's output pipes open, so the script waited until the server stopped. The script no longer pipes that output. It also looks for, and suggests, the `@embedded-postgres/windows-x64` package.
 - **Refused streams back off.** The relay rejects a bad stream only after the socket opens, so agents, `sigil inbox --wait --loop` and the web app reconnected about four times a second. The delay now resets only after a stream stays open for 30 seconds.
