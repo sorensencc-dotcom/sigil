@@ -1,0 +1,16 @@
+verify/ag-ui-approval/check.mjs
+  h_5c172e9b435f5a 45
+verify/pre-push-gate/check.mjs
+  h_5c172e9b435f5a 47-48,52,83-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cce4316aea311cbfe98580e4774da03a055e32df",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
