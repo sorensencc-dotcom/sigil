@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-26-the-welcome-page-shows-its-request-chris.md
+  s_7aedb6c612391e::t_19bcb8745acb11 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e55691b1e6d7437e26c9916bd63cfb46be717fc4",
+  "prompts": {},
+  "sessions": {
+    "s_7aedb6c612391e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7fe2a432-23c6-46ef-8adf-37f8d33718e5",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
