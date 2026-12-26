@@ -2,6 +2,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { checkCookieCsrf } from './csrf.mjs';
 import { matchBoardRoute } from '../boards.mjs';
+import { matchAdminRoute } from './admin-routes.mjs';
 
 export const json = (response, status, body) => {
   response.writeHead(status, { 'content-type': 'application/json' });
@@ -66,6 +67,7 @@ export function matchPublicRoute(method, rawUrl) {
   if (b === 'connector-oauth' && c === 'authorize' && segments.length === 3) return method === 'GET' || method === 'POST' ? 'connector_authorize' : null;
   if (b === 'rooms') return method === 'GET' || method === 'POST' ? 'rooms' : null;
   if (b === 'boards') return matchBoardRoute(method, pathname) ? 'boards' : null;
+  if (b === 'admin') return matchAdminRoute(method, pathname) ? 'admin' : null;
   if (b === 'mentions' && segments.length === 2) return method === 'GET' ? 'rooms' : null;
   // The requester's own join requests (#272): the list, and withdraw on one of them.
   if (b === 'join-requests' && segments.length === 2) return method === 'GET' ? 'rooms' : null;
@@ -75,7 +77,7 @@ export function matchPublicRoute(method, rawUrl) {
 
 // `visitorKey` and `limiter` tell visitors apart and limit each of them; they
 // are left out when --trusted-proxy is off (see public-limits.mjs).
-export function createPublicListener({ publicOrigin, authenticateCookie, handleOAuthPublicRoute, handleOAuthSessionRoute, handleRoomRoute, handleContactsRoute, handleBoardRoute = async () => false, handleConnectorAuthorizeRoute = null, roomRouteContext = () => ({}), visitorKey = () => null, limiter = null, refusals = null, timeouts = PUBLIC_TIMEOUTS, logger = null }) {
+export function createPublicListener({ publicOrigin, authenticateCookie, handleOAuthPublicRoute, handleOAuthSessionRoute, handleRoomRoute, handleContactsRoute, handleBoardRoute = async () => false, handleAdminRoute = async () => false, handleConnectorAuthorizeRoute = null, roomRouteContext = () => ({}), visitorKey = () => null, limiter = null, refusals = null, timeouts = PUBLIC_TIMEOUTS, logger = null }) {
   return http.createServer({
     headersTimeout: timeouts.headersMs, requestTimeout: timeouts.uploadMs, keepAliveTimeout: timeouts.keepAliveMs, connectionsCheckingInterval: timeouts.checkMs,
   }, async (request, response) => {
@@ -116,7 +118,7 @@ export function createPublicListener({ publicOrigin, authenticateCookie, handleO
       if (!principal) return json(response, 401, { code: 'UNAUTHENTICATED', message: 'Authentication required', details: {} });
       if (!checkCookieCsrf(request, publicOrigin)) return json(response, 403, { code: 'CSRF_REJECTED', message: 'Forbidden', details: {} });
       if (request.method === 'POST' && UPLOAD_PATH.test(parsedUrl.pathname)) liftArrivalLimit();
-      const handler = route === 'oauth_session' ? handleOAuthSessionRoute : route === 'contacts' ? handleContactsRoute : route === 'boards' ? handleBoardRoute : handleRoomRoute;
+      const handler = route === 'oauth_session' ? handleOAuthSessionRoute : route === 'contacts' ? handleContactsRoute : route === 'boards' ? handleBoardRoute : route === 'admin' ? handleAdminRoute : handleRoomRoute;
       if (await handler({ request, response, parsedUrl, principal, visitor, requestId: crypto.randomUUID(), ...roomRouteContext() })) return;
       return notFound(response);
     } catch (error) {

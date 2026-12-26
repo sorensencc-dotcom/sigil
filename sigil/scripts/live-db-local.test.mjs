@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
 import {
   findPostgresBin,
   startDisposablePostgres,
   main,
+  runCommand,
 } from './live-db-local.mjs';
 
 test('findPostgresBin prefers SIGIL_PG_BIN when it has all three binaries', () => {
@@ -297,3 +299,40 @@ test(
     assert.equal(fs.existsSync(cluster.dataDir), false, 'dataDir must be removed after stop()');
   },
 );
+
+// `pg_ctl start` exits while the server it started keeps running with whatever
+// stdio it inherited. A pipe there never closes, so the runner waited for ever.
+test('runCommand resolves when the command exits and a process it started lives on', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigil-run-command-'));
+  const pidFile = path.join(dir, 'pid');
+  t.after(() => {
+    try {
+      process.kill(Number(fs.readFileSync(pidFile, 'utf8')));
+    } catch {
+      // already gone
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const parent = `
+    const { spawn } = require('node:child_process');
+    const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit', detached: true });
+    require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(child.pid));
+    child.unref();
+  `;
+  let timer;
+  const result = await Promise.race([
+    runCommand(process.execPath, ['-e', parent]),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve('still waiting'), 10000);
+    }),
+  ]);
+  clearTimeout(timer);
+  assert.deepEqual(result, { code: 0 });
+});
+
+test('findPostgresBin looks in the windows-x64 embedded package on Windows', () => {
+  const bin = path.win32.join('C:\\repo', 'node_modules', '@embedded-postgres', `windows-${process.arch}`, 'native', 'bin');
+  const files = new Set(['initdb.exe', 'pg_ctl.exe', 'postgres.exe'].map((name) => path.win32.join(bin, name)));
+  const found = findPostgresBin({ env: {}, platform: 'win32', repoRoot: 'C:\\repo', exists: (f) => files.has(f) });
+  assert.equal(found, bin);
+});

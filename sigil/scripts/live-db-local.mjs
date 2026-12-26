@@ -6,6 +6,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 
+// npm publishes the Windows binaries as `windows-x64`, not `win32-x64`.
+function embeddedPackage(platform) {
+  return `@embedded-postgres/${platform === 'win32' ? 'windows' : platform}-${process.arch}`;
+}
+
 const here = path.dirname(fileURLToPath(import.meta.url));
 const defaultRepoRoot = path.resolve(here, '..', '..');
 const liveDbTestsScript = path.join(here, 'live-db-tests.mjs');
@@ -51,8 +56,7 @@ export function findPostgresBin({
       p.join(
         repoRoot,
         'node_modules',
-        '@embedded-postgres',
-        `${platform}-${process.arch}`,
+        ...embeddedPackage(platform).split('/'),
         'native',
         'bin',
       ),
@@ -68,20 +72,14 @@ export function findPostgresBin({
   return null;
 }
 
-function defaultRun(cmd, args) {
+// No pipes: the server `pg_ctl start` leaves running inherits them on Windows,
+// so they never close. PostgreSQL's own output goes to the `-l` log file.
+export function runCommand(cmd, args) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk;
-    });
+    const child = spawn(cmd, args, { stdio: 'ignore' });
     child.on('error', reject);
     child.on('close', (code) => {
-      resolve({ code: code ?? 1, stdout, stderr });
+      resolve({ code: code ?? 1 });
     });
   });
 }
@@ -112,7 +110,7 @@ async function defaultCreateDatabase({ port }) {
 
 export async function startDisposablePostgres({
   pgBin,
-  run = defaultRun,
+  run = runCommand,
   mkdtemp = (p) => fs.mkdtempSync(p),
   rm = (p) => fs.rmSync(p, { recursive: true, force: true }),
   tmpRoot = os.tmpdir(),
@@ -216,7 +214,7 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
   const pgBin = findBin();
   if (!pgBin) {
     log(
-      `PostgreSQL binaries not found. Set SIGIL_PG_BIN, install PostgreSQL server binaries, or run: npm i --no-save @embedded-postgres/${process.platform}-${process.arch}`,
+      `PostgreSQL binaries not found. Set SIGIL_PG_BIN, install PostgreSQL server binaries, or run: npm i --no-save ${embeddedPackage(process.platform)}`,
     );
     return 2;
   }
