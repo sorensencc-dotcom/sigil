@@ -40,13 +40,25 @@ function sameJson(a: unknown, b: unknown): boolean {
   return keys.length === Object.keys(right).length && keys.every((key) => key in right && sameJson(left[key], right[key]));
 }
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// History rows rebuild sender from columns as { endpoint_id, owner_id }. Signers also put
+// kind and key_id in the signed bytes; those are not stored as columns, so the row cannot
+// serve them. Bind the two fields the relay does serve.
+function senderMatchesRow(signedSender: unknown, shown: HistoryItem['envelope']['sender']): boolean {
+  if (!isObject(signedSender)) return false;
+  return signedSender.endpoint_id === shown.endpoint_id && signedSender.owner_id === shown.owner_id;
+}
+
 // The signature covers canonical_bytes, so those bytes must describe the row on screen too.
 function bytesMatchRow(bytes: Uint8Array, item: HistoryItem): boolean {
   try {
     const signed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
     const { envelope } = item;
     return sameJson(signed.message_id, envelope.message_id) && sameJson(signed.message_type, envelope.message_type)
-      && sameJson(signed.sender, envelope.sender) && sameJson(signed.body, envelope.body) && sameJson(signed.created_at, envelope.created_at);
+      && senderMatchesRow(signed.sender, envelope.sender) && sameJson(signed.body, envelope.body) && sameJson(signed.created_at, envelope.created_at);
   } catch {
     return false;
   }
