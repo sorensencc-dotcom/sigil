@@ -1,0 +1,27 @@
+CHANGELOG.md
+  s_8466c7e34e307b::t_1fa22fd5d7b040 32
+STATUS.md
+  s_8466c7e34e307b::t_e4c48dc9641e81 5-12
+docs/rooms-mcp-connector.md
+  s_8466c7e34e307b::t_71b8f3079e0b23 50
+sigil/contracts/v1/compact-room-message.mjs
+  s_8466c7e34e307b::t_5dfa18e68c4533 2-3,23
+sigil/contracts/v1/compact-room-message.test.mjs
+  s_8466c7e34e307b::t_d10ee1f9e443c1 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ad06f67e27ced9524b753efcd74d7e9477021e40",
+  "prompts": {},
+  "sessions": {
+    "s_8466c7e34e307b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "33a5d225-b325-4f4e-ade4-b628e9706316",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
