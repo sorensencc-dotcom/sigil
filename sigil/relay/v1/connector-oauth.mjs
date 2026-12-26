@@ -323,7 +323,7 @@ export function createConnectorAuthorizeRoute({ store, providers = {}, publicOri
     if (!principal) { errorPage(response, 401, 'Your sign-in has ended. Start connecting the app again.'); return true; }
     if (principal.human_id !== operatorHumanId) { errorPage(response, 403, 'Only the owner of this relay can connect apps to it.'); return true; }
     let params;
-    try { params = await readParams(request, readBody, 8192); } catch { errorPage(response, 400, 'Unreadable request.'); return true; }
+    try { params = await readParams(request, readBody); } catch (error) { errorPage(response, error?.code === 'REQUEST_TOO_LARGE' ? 413 : 400, 'Unreadable request.'); return true; }
     const resolved = await resolve(response, params);
     if (!resolved) return true;
     if (params.decision !== 'allow') {

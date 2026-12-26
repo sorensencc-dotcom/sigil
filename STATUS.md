@@ -2,6 +2,15 @@
 
 Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent entries here; move the oldest to the archive when adding a new one.
 
+## Session update: 2026-12-25 Browser listener hardening before public access
+
+- **Goal:** Make the cookie listener (port 8797) safe to face the internet, so Cloudflare Access can later be removed.
+- **Completed:** On `feat/browser-listener-hardening`: `--trusted-proxy cloudflare` with limits for each visitor, 16 KiB sign-in bodies, arrival time limits, security headers, `public_listener.refused` audit rows, counters for 429s and sign-in outcomes, and a sweep of old `quota_usage` rows. No migration.
+- **Decisions:** With the flag off nothing is counted per visitor and the shared limits stay as they were, because behind the tunnel every visitor is 127.0.0.1. `referrer-policy` is `same-origin`, not `no-referrer`: with `no-referrer` the sign-in form posts `Origin: null` and the relay answers 403. Node's `requestTimeout` stays at 300 s for attachment uploads; every other request gets a 30 s limit in the listener.
+- **Tests:** Live Postgres gate on Windows: 489 of 491 pass, 0 fail, 2 skipped. Web: 536/536, typecheck and build pass. `npm test`: 3,206 of 3,655 pass, 0 fail, 448 skipped, and one Floor Warden CLI test (`accepts https and loopback http reply URLs`) ran past its 60 s limit in both full runs. Alone it passes in 19 s, and the CLI starts as fast as on main. With npm 11.17 `npm run test:web` stops at its own `npm ci` on this PC, so its four steps were run one by one.
+- **Blockers:** The full `npm test` has not passed on this PC because of that one timeout, so CI has to show it. `sigil service` has no setting for the new flag yet, and no route exports the counters.
+- **Next action:** Review and merge the PR. Before removing Access: decide on rate rules at Cloudflare's edge, because about 20 addresses together can still use up everyone's sign-in requests for a minute (`docs/threat-model.md`). Then pass the flag where the relay is started, restart it, and check that sign-in works and that `public_listener.visitor_address_missing` is not logged.
+
 ## Session update: 2026-12-24 Room attachments in rooms web and agent context (#276)
 
 - **Goal:** Show and download room attachments in the web client and give agents references to them.
@@ -71,13 +80,3 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Decision:** Room member removal has no route or CLI command, so it is a soft delete in Postgres, the same UPDATE as `PostgresRepository.removeRoomMember`. To undo it, set `removed_at` back to NULL.
 - **Not committed:** The working-tree `scripts/windows/start-sigil-stack.ps1` is the old full supervisor. `main` already replaced it with a deprecated wrapper around `sigil service start`, so the working copy is held back so that it does not undo that change.
 - **Next action:** Restart the 5 `mcp-stdio-server` connectors. Decide whether the stack should move to `sigil service start` from `.sigil/service.json`. Close #219.
-
-## Session update: 2026-11-19 Issue 219 endpoint id cutover to @rewritelabs.io
-
-- **Goal:** Make the live relay (`--domain rewritelabs.io`) accept envelopes. Every registry endpoint id was bare, so every send was rejected.
-- **Completed:** Re-keyed the 7 registry endpoints (`ep_claude`, `ep_codex`, `ep_antigravity`, `ep_ollama`, `ep_grokbot`, `ep_chief`, `ep_helix_ci`) to `<id>@rewritelabs.io` in Postgres (318 FK rows plus 55 `quota_usage` rows, FK orphan check clean), in the registry, in the 7 identity files, in `.sigil/service.json`, and in the launcher `--reconcile-kind` args. Untouched: `ep_relay_system`, `ep_alice@local`, signed envelope bodies, and the audit trail. Restarted SigilStack.
-- **Decision:** Chose the full cutover over a code alias after a TLA+ statechart of the cutover showed that every half-migrated state breaks room delivery to chief. Rehearsed on a restored copy first; the forward and reverse runs left all 53 tables identical to live.
-- **Verified:** `/v1/health` ok; no "belongs to domain" warning; no seed conflict; chief daemon runs as `ep_chief@rewritelabs.io` with its stream connected and an empty err log. A send to `ep_codex@rewritelabs.io` was accepted and read from the codex inbox. A bare `ep_codex` send still returns MALFORMED_FEDERATED_ID.
-- **Rollback:** DB copy `sigil_pre219` (template) and `C:\Users\soren\.sigil-secrets\backup-219-db\sigil-pre219.dump`; file backups in `C:\Users\soren\.sigil-secrets\backup-219-20261119-132138\`. The scripts take `-v reverse=1` / `-Reverse`.
-- **Not verified:** A room message reaching chief (that would call the external Floor Warden webhook). The 16 old deliveries queued to antigravity (Oct 29 to Nov 11) still carry bare ids in their signed bodies.
-- **Next action:** Restart the 5 `mcp-stdio-server` connectors. Send one room message to chief. Commit the launcher change and the trail learnings. Close #219.

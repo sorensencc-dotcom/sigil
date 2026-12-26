@@ -42,6 +42,26 @@ describe('web server', () => {
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
   });
 
+  it('sends the security headers with every kind of answer', async () => {
+    const answers = {
+      page: await fetch(`${base}/rooms/room_1`),
+      asset: await fetch(`${base}/assets/app.js`),
+      config: await fetch(`${base}/config.json`),
+      missing: await fetch(`${base}/assets/gone.js`),
+      refused: await fetch(`${base}/`, { method: 'POST' }),
+    };
+    expect(Object.values(answers).map((res) => res.status)).toEqual([200, 200, 200, 404, 405]);
+    for (const [kind, res] of Object.entries(answers)) {
+      expect(res.headers.get('content-security-policy'), kind).toContain("frame-ancestors 'none'");
+      expect(res.headers.get('x-content-type-options'), kind).toBe('nosniff');
+      expect(res.headers.get('strict-transport-security'), kind).toBe('max-age=31536000; includeSubDomains');
+      expect(res.headers.get('referrer-policy'), kind).toBe('same-origin');
+      expect(res.headers.get('permissions-policy'), kind).toBe('camera=(), microphone=(), geolocation=()');
+      expect(res.headers.get('cross-origin-opener-policy'), kind).toBe('same-origin');
+      expect(res.headers.get('x-robots-tag'), kind).toBe('noindex');
+    }
+  });
+
   it('serves assets with a content type and falls back to index.html for app routes', async () => {
     const asset = await fetch(`${base}/assets/app.js`);
     expect(asset.headers.get('content-type')).toContain('javascript');

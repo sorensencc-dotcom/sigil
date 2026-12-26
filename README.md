@@ -95,11 +95,25 @@ Topology: one dedicated HTTPS hostname. Your proxy sends `/v1/*` (including the 
 | :--- | :--- |
 | `--public-origin <https origin>` | Turns on the cookie listener. Requires `--database-url`, `--port`, `--room-key-wrap-key`, and `--room-human-identity`. Also an allowed browser `Origin` for the stream. |
 | `--public-port <n>` | Port of the cookie-only listener on 127.0.0.1. Default: `--port` plus 2. |
+| `--trusted-proxy cloudflare` | Reads each visitor's address from the `CF-Connecting-IP` header, so each visitor has their own limits. Use it only when `cloudflared` is the only program that connects to the cookie listener. Requires `--public-origin`. Startup fails if the listener is not on 127.0.0.1. Without the flag the header is ignored. |
 | `--enable-mock-oauth` | CI only. Replaces every provider with a loopback fake GitHub at `SIGIL_MOCK_OAUTH_BASE_URL` and a distinct issuer. Requires `--public-origin`. |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Turns on Google sign-in. Credentials of a Google Cloud OAuth client of type "Web application". The authorized redirect URI is `<public-origin>/v1/auth/oauth/google/callback`. |
 | `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET` | Turns on GitHub sign-in. Credentials of your GitHub OAuth App. The callback URL is `<public-origin>/v1/auth/oauth/github/callback`. |
 
 Each provider is on when both of its variables are set. `--public-origin` needs at least one, and setting only one variable of a pair stops startup. The sign-in page shows a button for each provider that is on (`GET /v1/auth/providers`), Google first. Keep these values in the environment or a secrets file, never in a committed config.
+
+Limits on the cookie listener, per minute (`sigil/relay/v1/oauth/public-limits.mjs`). A visitor is one IPv4 address or one IPv6 /64:
+
+| What is counted | Without `--trusted-proxy` | With it, each visitor | With it, everyone together |
+| :--- | :--- | :--- | :--- |
+| Requests to routes that need no session | no limit | 60 | 1,200 |
+| Requests to routes that need a session | no limit | 1,200 | 30,000 |
+| Sign-in starts | 60 for everyone together | 20 | 600 |
+| Sign-in starts with an invite link | 10 for each invite | 20 | 10 for each invite |
+
+A request over a limit gets a 429 with `Retry-After: 60`. A visitor may also hold 50 unfinished sign-ins, and the next one gets a 503. In the audit log, `public_listener.refused` has one row per visitor, reason and minute, with a keyed hash in place of the address. If the relay logs `public_listener.visitor_address_missing`, requests arrive without the header and all of them share one visitor's limits.
+
+With or without the flag, a sign-in or form request may carry 16 KiB, headers must arrive within 10 seconds, and a request within 30 seconds (5 minutes for an attachment upload from a signed-in person).
 
 Start the web client with `node packages/sigil-rooms-web/bin/sigil-rooms-web.mjs --auth-mode cookie --public-origin <https origin> --port <n>`. Token mode stays the default.
 

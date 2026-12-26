@@ -25,3 +25,22 @@ test('expires and caps', () => {
   assert.equal(store.take(a.cookieValue), null); // expired
   assert.doesNotThrow(() => store.start({ provider: 'github' })); // sweep freed room
 });
+test('one visitor may hold only maxPerVisitor unfinished sign-ins', () => {
+  let t = 0;
+  const store = createFlowStore({ now: () => new Date(t), ttlMs: 1000, maxPerVisitor: 2 });
+  const first = store.start({ provider: 'github', visitor: 'ip:a' });
+  store.start({ provider: 'github', visitor: 'ip:a' });
+  assert.equal(store.hasRoomFor('ip:a'), false);
+  assert.throws(() => store.start({ provider: 'github', visitor: 'ip:a' }), { code: 'FLOW_CAP' });
+  assert.doesNotThrow(() => store.start({ provider: 'github', visitor: 'ip:b' }));
+  store.take(first.cookieValue); // finishing one makes room
+  assert.equal(store.hasRoomFor('ip:a'), true);
+  store.start({ provider: 'github', visitor: 'ip:a' });
+  t = 1000; // and so does letting them expire
+  assert.equal(store.hasRoomFor('ip:a'), true);
+});
+test('unknown visitors are never counted together', () => {
+  const store = createFlowStore({ maxPerVisitor: 1 });
+  for (let i = 0; i < 5; i += 1) store.start({ provider: 'github' });
+  assert.equal(store.hasRoomFor(null), true);
+});

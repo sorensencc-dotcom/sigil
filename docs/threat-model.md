@@ -27,6 +27,32 @@ How to report a problem: `SECURITY.md`.
 
 ## Attackers considered
 
+### Anyone who can reach the sign-in page
+
+A person or program without an account that can reach the public hostname.
+
+- **Can:** load the web client, see which sign-in providers are on, start
+  sign-ins, try invite tokens and passkeys, and send a lot of requests.
+- **Stopped by:** a first sign-in needs a single-use invite, and everything
+  after it needs a session. With `--trusted-proxy cloudflare` each visitor (one
+  IPv4 address or one IPv6 /64) has their own request limit, counted in memory
+  before any database work, and their own share of sign-in starts and invite
+  attempts. A visitor who is refused uses up nothing that others need
+  (`sigil/relay/v1/oauth/public-limits.mjs`). Sign-in and form requests carry at
+  most 16 KiB. Requests must arrive within 30 seconds, or 5 minutes for a
+  signed-in attachment upload. Refusals are audited as
+  `public_listener.refused`, one row per visitor, reason and minute, under a
+  keyed hash of the address; the address itself is not stored.
+- **Gaps:** without `--trusted-proxy` the relay cannot tell visitors apart, so
+  one person can use up the 60 sign-in starts a minute that everyone shares.
+  With it, many addresses together can still reach the limits for the whole
+  listener and keep others out for the rest of that minute. 20 visitors at
+  their own limit fill the routes that need no session. 25 fill the routes that
+  need one, signed-in people included, because a request is counted before its
+  session is checked. A home IPv6 connection with a /56 has 256 /64 networks,
+  so one person may be enough. Rate rules at the proxy's edge can stop that and
+  are not part of Sigil. There is no CAPTCHA.
+
 ### An invited guest
 
 A person who signed in through an invite and joined some rooms.
@@ -81,9 +107,14 @@ Cloudflare Tunnel and Access).
   write, two invocation-scoped reads, and the board routes for boards the bot
   belongs to, never a whole room, a decision pick or a member change; the main bearer
   port and the stream port bind to loopback and are never tunneled; no route
-  trusts forwarded headers.
+  trusts a forwarded header to decide who may sign in or what they may do.
+  With `--trusted-proxy cloudflare` the cookie listener reads the visitor's
+  address from `CF-Connecting-IP`, only to limit and count requests, and only
+  while it listens on 127.0.0.1.
 - **Gaps:** this is a trusted party. Pick a provider you are willing to trust
-  with room content, and do not log `/v1/stream` URLs.
+  with room content, and do not log `/v1/stream` URLs. With `--trusted-proxy`
+  on, anything on this host that connects to the cookie listener can claim any
+  visitor address, so let only `cloudflared` connect to it.
 
 ### Malware or another person on the host
 

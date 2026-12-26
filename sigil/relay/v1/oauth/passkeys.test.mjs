@@ -76,3 +76,19 @@ test('challenges are single use and expire', () => {
   t = 2000;
   assert.equal(store.take('k2'), null);
 });
+
+test('one visitor may hold only maxPerVisitor challenges', () => {
+  let t = 0;
+  const store = createChallengeStore({ now: () => t, ttlMs: 1000, maxPerVisitor: 2 });
+  store.issue('a1', 'ip:a');
+  store.issue('a2', 'ip:a');
+  assert.equal(store.hasRoomFor('ip:a'), false);
+  assert.throws(() => store.issue('a3', 'ip:a'), { code: 'FLOW_CAP' });
+  assert.doesNotThrow(() => store.issue('b1', 'ip:b'));
+  for (const key of ['x1', 'x2', 'x3']) store.issue(key); // unknown visitors are not counted together
+  store.take('a1');
+  assert.equal(store.hasRoomFor('ip:a'), true);
+  store.issue('a3', 'ip:a');
+  t = 1000;
+  assert.equal(store.hasRoomFor('ip:a'), true);
+});

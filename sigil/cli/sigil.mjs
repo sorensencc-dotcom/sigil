@@ -34,6 +34,7 @@ import { loadWrapKey } from '../relay/v1/key-wrap.mjs';
 import { loadReplyTokens } from '../relay/v1/floor-warden-token.mjs';
 import { createRoomBotSigner } from '../relay/v1/room-bot-signer.mjs';
 import { validateOAuthConfig, resolvePublicPort, buildOAuthStack, buildOAuthProviders, assertProviderIssuersNotAllowlisted } from '../relay/v1/oauth/wiring.mjs';
+import { parseTrustedProxy, assertTrustedProxyBind } from '../relay/v1/oauth/visitor-key.mjs';
 import { RelayClient } from '../connectors/v1/relay-client.mjs';
 import { assertReplyUrl } from './reply-url.mjs';
 import { LocalOutbox } from '../connectors/v1/local-outbox.mjs';
@@ -87,7 +88,7 @@ Commands:
                                                             Run the agent daemon; --room-bridge answers room.message deliveries via a local CLI (claude, codex, or copilot), or via a local Ollama router (--router-* flags: model, Ollama URL, timeout, context messages, sole-agent fallback on|off, default on), or forwards them to the Floor Warden webhook (--room-bridge floor-warden: webhook URL and key read from the named environment variables; a receive-only identity from sigil bot add is enough), or sends a wake email that carries ids only (--room-bridge email: API key, sender and recipient read from the named environment variables)
   agentmail provision --identity path --installation-id id [--registry path] [--audit-output path]
                                                             Explicitly provision non-mailbox ep_ingress; creates no grants or inbox mapping
-  relay up [--registry path] [--port N] [--enable-mock-oidc] [--oidc-issuer-refresh-interval-ms N] [--domain domain] [--federation-mode sync|queue] [--federation-identity path] [--relay-request-freshness-ms N] [--room-system-identity path] [--browser-origin origin]... [--approval-origin origin]... [--rp-id host] [--room-human-identity path] [--public-origin origin] [--public-port N] [--enable-mock-oauth] [--room-key-wrap-key env_var] [--floor-warden-reply-token-env env_var [--floor-warden-reply-token-next-env env_var]] [--room-bot-key-wrap-key env_var] [--ingress-origin https_origin] [--ingress-port N] [--ingress-rate-per-minute N] [--ingress-allow-global-token] [--reconcile-kind endpoint_id=kind]... [--p2p [--p2p-identity path] [--p2p-listen multiaddr] [--p2p-no-mdns]] Run a local relay; --room-system-identity is a dedicated identity file (endpoint ep_relay_system, owner relay_system) that signs room.event envelopes, without it rooms emit no events and the router route answers 503 --browser-origin is an exact origin a browser may call from (repeatable; default none); --approval-origin is an exact origin whose page may complete a WebAuthn approval (repeatable, or SIGIL_APPROVAL_ORIGINS comma-separated; default the relay's own origin; a set list replaces that default, so list the relay's origin too if /approve should keep working);--rp-id is the WebAuthn rpId approvals are signed for (or SIGIL_RP_ID; default the relay's hostname);--room-human-identity is the human identity file the relay signs POST /v1/rooms/{id}/messages with (its key must match the registry key; without it the route answers 503); --public-origin requires --room-human-identity; --room-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps provisioned humans' signing keys (pass the same name to "human add"); --floor-warden-reply-token-env names the environment variable holding the Floor Warden reply token (at least 32 characters; the reply route POST /v1/rooms/{id}/replies exists only when this is set; --floor-warden-reply-token-next-env names a second variable accepted during rotation); --room-bot-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps room bots' signing keys; --ingress-origin enables the loopback reply ingress; --ingress-port overrides the relay port plus 5; --ingress-rate-per-minute defaults to 120; --ingress-allow-global-token enables the legacy global token on the ingress; --reconcile-kind sets one endpoint's Postgres kind to the registry file's kind after a REGISTRY_CONFLICT. If you front the relay with a proxy, do not log request URLs for /v1/stream: they carry single-use tickets (blocks; Ctrl+C to stop; set SIGIL_STREAM_SEQ_ENABLED=1 to stamp stream sequences)
+  relay up [--registry path] [--port N] [--enable-mock-oidc] [--oidc-issuer-refresh-interval-ms N] [--domain domain] [--federation-mode sync|queue] [--federation-identity path] [--relay-request-freshness-ms N] [--room-system-identity path] [--browser-origin origin]... [--approval-origin origin]... [--rp-id host] [--room-human-identity path] [--public-origin origin] [--public-port N] [--trusted-proxy cloudflare] [--enable-mock-oauth] [--room-key-wrap-key env_var] [--floor-warden-reply-token-env env_var [--floor-warden-reply-token-next-env env_var]] [--room-bot-key-wrap-key env_var] [--ingress-origin https_origin] [--ingress-port N] [--ingress-rate-per-minute N] [--ingress-allow-global-token] [--reconcile-kind endpoint_id=kind]... [--p2p [--p2p-identity path] [--p2p-listen multiaddr] [--p2p-no-mdns]] Run a local relay; --room-system-identity is a dedicated identity file (endpoint ep_relay_system, owner relay_system) that signs room.event envelopes, without it rooms emit no events and the router route answers 503 --browser-origin is an exact origin a browser may call from (repeatable; default none); --approval-origin is an exact origin whose page may complete a WebAuthn approval (repeatable, or SIGIL_APPROVAL_ORIGINS comma-separated; default the relay's own origin; a set list replaces that default, so list the relay's origin too if /approve should keep working);--rp-id is the WebAuthn rpId approvals are signed for (or SIGIL_RP_ID; default the relay's hostname);--room-human-identity is the human identity file the relay signs POST /v1/rooms/{id}/messages with (its key must match the registry key; without it the route answers 503); --public-origin requires --room-human-identity; --room-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps provisioned humans' signing keys (pass the same name to "human add"); --floor-warden-reply-token-env names the environment variable holding the Floor Warden reply token (at least 32 characters; the reply route POST /v1/rooms/{id}/replies exists only when this is set; --floor-warden-reply-token-next-env names a second variable accepted during rotation); --room-bot-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps room bots' signing keys; --ingress-origin enables the loopback reply ingress; --ingress-port overrides the relay port plus 5; --ingress-rate-per-minute defaults to 120; --ingress-allow-global-token enables the legacy global token on the ingress; --reconcile-kind sets one endpoint's Postgres kind to the registry file's kind after a REGISTRY_CONFLICT. If you front the relay with a proxy, do not log request URLs for /v1/stream: they carry single-use tickets (blocks; Ctrl+C to stop; set SIGIL_STREAM_SEQ_ENABLED=1 to stamp stream sequences)
   relay well-known generate --identity path --domain domain --endpoint url [--ws-endpoint url] [--sign [--ttl seconds]] [--output path]
                                                             Emit this relay's .well-known/sigil discovery document from a designated endpoint identity
   oidc-issuer add <issuer> --client-id id [--label text] [--assurance level] [--database-url url]
@@ -275,12 +276,14 @@ export function startOidcIssuerAllowlistPolling({ repository, allowlistSet, inte
   }, intervalMs).unref();
 }
 
-export const RELAY_UP_OPTIONS = { registry: { type: 'string' }, port: { type: 'string' }, 'stream-port': { type: 'string' }, 'database-url': { type: 'string' }, 'enable-mock-oidc': { type: 'boolean' }, 'oidc-issuer-refresh-interval-ms': { type: 'string' }, domain: { type: 'string' }, 'federation-mode': { type: 'string' }, 'federation-identity': { type: 'string' }, 'room-system-identity': { type: 'string' }, 'browser-origin': { type: 'string', multiple: true }, 'approval-origin': { type: 'string', multiple: true }, 'rp-id': { type: 'string' }, 'room-human-identity': { type: 'string' }, 'room-key-wrap-key': { type: 'string' }, 'floor-warden-reply-token-env': { type: 'string' }, 'floor-warden-reply-token-next-env': { type: 'string' }, 'room-bot-key-wrap-key': { type: 'string' }, 'ingress-origin': { type: 'string' }, 'ingress-port': { type: 'string' }, 'ingress-rate-per-minute': { type: 'string' }, 'ingress-allow-global-token': { type: 'boolean' }, 'public-origin': { type: 'string' }, 'public-port': { type: 'string' }, 'enable-mock-oauth': { type: 'boolean' }, 'reconcile-kind': { type: 'string', multiple: true }, 'relay-request-freshness-ms': { type: 'string' }, p2p: { type: 'boolean' }, 'p2p-listen': { type: 'string' }, 'p2p-identity': { type: 'string' }, 'p2p-no-mdns': { type: 'boolean' } };
+export const RELAY_UP_OPTIONS = { registry: { type: 'string' }, port: { type: 'string' }, 'stream-port': { type: 'string' }, 'database-url': { type: 'string' }, 'enable-mock-oidc': { type: 'boolean' }, 'oidc-issuer-refresh-interval-ms': { type: 'string' }, domain: { type: 'string' }, 'federation-mode': { type: 'string' }, 'federation-identity': { type: 'string' }, 'room-system-identity': { type: 'string' }, 'browser-origin': { type: 'string', multiple: true }, 'approval-origin': { type: 'string', multiple: true }, 'rp-id': { type: 'string' }, 'room-human-identity': { type: 'string' }, 'room-key-wrap-key': { type: 'string' }, 'floor-warden-reply-token-env': { type: 'string' }, 'floor-warden-reply-token-next-env': { type: 'string' }, 'room-bot-key-wrap-key': { type: 'string' }, 'ingress-origin': { type: 'string' }, 'ingress-port': { type: 'string' }, 'ingress-rate-per-minute': { type: 'string' }, 'ingress-allow-global-token': { type: 'boolean' }, 'public-origin': { type: 'string' }, 'public-port': { type: 'string' }, 'trusted-proxy': { type: 'string' }, 'enable-mock-oauth': { type: 'boolean' }, 'reconcile-kind': { type: 'string', multiple: true }, 'relay-request-freshness-ms': { type: 'string' }, p2p: { type: 'boolean' }, 'p2p-listen': { type: 'string' }, 'p2p-identity': { type: 'string' }, 'p2p-no-mdns': { type: 'boolean' } };
 
 async function cmdRelayUp(argv) {
   const args = parseArgs({ args: argv, options: RELAY_UP_OPTIONS });
   const registryPath = opt(args, ['registry']) ?? DEFAULT_REGISTRY;
   if (opt(args, ['public-origin']) !== undefined && !opt(args, ['room-human-identity'])) throw new Error('sigil relay up: --public-origin requires --room-human-identity');
+  const trustedProxy = parseTrustedProxy(opt(args, ['trusted-proxy']));
+  if (trustedProxy && opt(args, ['public-origin']) === undefined) throw new Error('sigil relay up: --trusted-proxy requires --public-origin');
   const reconcileKind = new Map();
   for (const spec of args.values['reconcile-kind'] ?? []) {
     const eq = spec.indexOf('=');
@@ -471,6 +474,7 @@ async function cmdRelayUp(argv) {
     repository: pool ? repository : null,
     isAvailable: () => (registryRefresh ? registryRefresh.isAvailable() : true),
   });
+  const relayMetrics = createRelayMetrics();
   // The public (cookie-only) listener must exist before the stream server so
   // /v1/stream shares its http.Server; the stack reaches `stream` lazily.
   let publicStack = null;
@@ -494,7 +498,7 @@ async function cmdRelayUp(argv) {
       repository, publicOrigin, wrapKey: loadWrapKey(opt(args, ['room-key-wrap-key'])), operatorHumanId: operatorEntry.owner_id,
       ticketStore, stream: { closeSession: (sessionId) => stream.closeSession(sessionId) },
       roomRouteContext: () => ({ repository, registry, now: new Date(), stream, inboxDepthLimit: DEFAULT_INBOX_DEPTH_LIMIT, systemIdentity: roomSystemIdentity, logger: relayLogger, ticketStore, humanSigner, buildAcceptOptions }),
-      env: process.env, enableMockOAuth, logger: relayLogger, providers: oauthProviders,
+      env: process.env, enableMockOAuth, trustedProxy, metrics: relayMetrics, logger: relayLogger, providers: oauthProviders,
     });
     publicServer = publicStack.listener;
   } else if (enableMockOAuth) {
@@ -530,7 +534,6 @@ async function cmdRelayUp(argv) {
       logger: relayLogger,
     });
   }
-  const relayMetrics = createRelayMetrics();
   const buildAcceptOptions = createAcceptOptionsBuilder({
     registered: registry, request_id: undefined, now: undefined, repository, relayDomain, persist: undefined,
     federationMode, federationIdentity, fetchImpl: undefined, stream_seq: { enabled: streamSequenceEnabled },
@@ -573,6 +576,8 @@ async function cmdRelayUp(argv) {
     const resolvedPublicPort = resolvePublicPort({ port, publicPort });
     await listenHttp(publicServer, resolvedPublicPort, 'public');
     publicAddress = publicServer.address();
+    try { assertTrustedProxyBind({ trustedProxy, address: publicAddress.address }); }
+    catch (error) { await closeStartupResources(); throw error; }
   }
   let ingressListener = null;
   let ingressAddress = null;
@@ -718,6 +723,8 @@ async function cmdRelayUp(argv) {
   const approvalExpirySweep = startApprovalExpirySweep({ repository, systemIdentity: roomSystemIdentity, registered: registry, stream, logger: relayLogger });
   const { startAttachmentReaper } = await import('../relay/v1/room-attachments.mjs');
   const attachmentReaper = startAttachmentReaper({ repository, logger: relayLogger });
+  const { startQuotaUsageSweep } = await import('../relay/v1/quota-usage-sweep.mjs');
+  const quotaUsageSweep = startQuotaUsageSweep({ repository, logger: relayLogger });
   if (enableMockOidc) console.log('WARNING: mock-OIDC login is enabled (--enable-mock-oidc). This is for local development and CI only -- never expose this relay to untrusted networks.');
   if (ingressOrigin && ingressAllowGlobalToken) console.log('WARNING: --ingress-allow-global-token enables the legacy global reply token on the ingress.');
   console.log(`Sigil relay listening on http://127.0.0.1:${address.port}`);
@@ -734,6 +741,9 @@ async function cmdRelayUp(argv) {
     console.log(`  /v1/*        -> 127.0.0.1:${publicAddress.port}   (includes the /v1/stream upgrade)`);
     console.log('  everything else -> sigil-rooms-web --auth-mode cookie');
     console.log('Set-Cookie, Origin, and Host must pass through unchanged.');
+    console.log(trustedProxy
+      ? 'Visitor addresses: read from CF-Connecting-IP, so each visitor has their own limits.'
+      : 'Visitor addresses: not known, so all visitors share one sign-in limit (see --trusted-proxy).');
     if (enableMockOAuth) console.log('WARNING: mock OAuth is enabled (--enable-mock-oauth). This is for CI only -- never expose this relay to untrusted networks.');
   }
   console.log(`Registered endpoints: ${[...registry.keys()].join(', ')}`);
@@ -744,6 +754,7 @@ async function cmdRelayUp(argv) {
       eventLoopMonitor.stop();
       approvalExpirySweep.stop();
       attachmentReaper.stop();
+      quotaUsageSweep.stop();
       // First: upgraded sockets keep an http server's close() waiting. Stop
       // listening before dropping clients, so a quick reconnect cannot get in.
       const streamClosing = new Promise((done) => streamHttpServer.close(() => done()));
@@ -754,7 +765,7 @@ async function cmdRelayUp(argv) {
       await adminListener?.close();
       if (p2pHost) await p2pHost.stop();
       await new Promise((done) => server.close(() => done()));
-      if (publicServer) { const closing = new Promise((done) => publicServer.close(() => done())); publicServer.closeAllConnections?.(); await closing; }
+      if (publicServer) { const closing = new Promise((done) => publicServer.close(() => done())); publicServer.closeAllConnections?.(); await closing; await publicStack.refusals.close(); }
       if (ingressListener) await new Promise((done) => ingressListener.server.close(() => done()));
       resolve();
     };

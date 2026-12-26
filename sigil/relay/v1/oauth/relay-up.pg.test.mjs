@@ -13,6 +13,8 @@ import { assertDisposableTestDatabase } from '../../../scripts/assert-disposable
 
 const connectionString = process.env.SIGIL_TEST_DATABASE_URL;
 const sigilCli = fileURLToPath(new URL('../../../cli/sigil.mjs', import.meta.url));
+// Lets a test stop the relay the way SIGTERM does, which Windows cannot send.
+const stopOnMessage = `data:text/javascript,${encodeURIComponent("process.once('message', () => { process.disconnect(); process.emit('SIGTERM'); });")}`;
 
 async function killChild(child) {
   if (child.exitCode !== null || child.signalCode !== null) return;
@@ -30,7 +32,7 @@ const call = (port, method, urlPath, headers = {}) => new Promise((resolve, reje
   req.on('error', reject); req.end();
 });
 
-test('relay up --public-origin prints the proxy table and serves only the cookie routes on the public port', { skip: !connectionString }, async (t) => {
+test('relay up --public-origin prints the proxy table, serves only the cookie routes on the public port, and limits each visitor with --trusted-proxy', { skip: !connectionString }, async (t) => {
   assertDisposableTestDatabase(connectionString);
   const pool = new pg.Pool({ connectionString });
   await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
@@ -39,9 +41,9 @@ test('relay up --public-origin prints the proxy table and serves only the cookie
   execFileSync(process.execPath, [sigilCli, 'init', 'alice'], { cwd, encoding: 'utf8' });
   const [port, streamPort, publicPort] = await freeDistinctPorts(3);
   const env = { ...process.env, SIGIL_WRAP_KEY_TEST: crypto.randomBytes(32).toString('base64'), GITHUB_OAUTH_CLIENT_ID: 'id', GITHUB_OAUTH_CLIENT_SECRET: 'secret' };
-  const child = spawn(process.execPath, [sigilCli, 'relay', 'up', '--port', String(port), '--stream-port', String(streamPort), '--public-port', String(publicPort), '--database-url', connectionString,
-    '--public-origin', 'https://rooms.test', '--room-key-wrap-key', 'SIGIL_WRAP_KEY_TEST',
-    '--room-human-identity', path.join(cwd, '.sigil', 'alice.identity.json')], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['--import', stopOnMessage, sigilCli, 'relay', 'up', '--port', String(port), '--stream-port', String(streamPort), '--public-port', String(publicPort), '--database-url', connectionString,
+    '--public-origin', 'https://rooms.test', '--trusted-proxy', 'cloudflare', '--room-key-wrap-key', 'SIGIL_WRAP_KEY_TEST',
+    '--room-human-identity', path.join(cwd, '.sigil', 'alice.identity.json')], { cwd, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   const out = { text: '' };
   child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8');
   child.stdout.on('data', (c) => { out.text += c; }); child.stderr.on('data', (c) => { out.text += c; });
@@ -56,6 +58,7 @@ test('relay up --public-origin prints the proxy table and serves only the cookie
   assert.match(out.text, /Proxy table \(dedicated hostname required\):/);
   assert.ok(out.text.includes(`  /v1/*        -> 127.0.0.1:${publicPort}   (includes the /v1/stream upgrade)`), out.text);
   assert.match(out.text, /Set-Cookie, Origin, and Host must pass through unchanged\./);
+  assert.match(out.text, /Visitor addresses: read from CF-Connecting-IP/);
 
   assert.equal((await call(publicPort, 'GET', '/v1/health')).status, 404);
   assert.equal((await call(publicPort, 'POST', '/v1/envelopes')).status, 404);
@@ -63,4 +66,22 @@ test('relay up --public-origin prints the proxy table and serves only the cookie
   assert.equal((await call(publicPort, 'GET', '/v1/auth/me')).status, 401);
   // The main port is unchanged: bearer-only, no cookie auth.
   assert.equal((await call(port, 'GET', '/v1/rooms', { cookie: '__Host-sigil_session=abc' })).status, 401);
+
+  const startFrom = (address) => call(publicPort, 'POST', '/v1/auth/oauth/github/start', { origin: 'https://rooms.test', 'cf-connecting-ip': address });
+  const flood = await Promise.all(Array.from({ length: 70 }, () => startFrom('203.0.113.7')));
+  // 20 a minute, or 40 when the flood runs over the end of one.
+  const refused = flood.filter((response) => response.status === 429).length;
+  assert.ok(refused >= 30, `${refused} of 70 refused`);
+  assert.equal((await startFrom('198.51.100.9')).status, 302);
+
+  // Stopping the relay writes the refusals it has counted but not yet recorded.
+  child.send('stop');
+  const audit = new pg.Pool({ connectionString });
+  t.after(() => audit.end());
+  let recorded = 0;
+  for (let i = 0; i < 100 && recorded < refused; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    recorded = (await audit.query(`SELECT coalesce(sum((payload->>'count')::int), 0)::int AS total FROM audit_events WHERE event_type = 'public_listener.refused'`)).rows[0].total;
+  }
+  assert.equal(recorded, refused, out.text);
 });

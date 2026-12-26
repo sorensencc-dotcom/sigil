@@ -1197,6 +1197,10 @@ export class PostgresRepository {
     const count = result.rows[0].count;
     return { count, allowed: count <= limit };
   }
+  async deleteQuotaUsageBefore(cutoff) {
+    const result = await this.pool.query('DELETE FROM quota_usage WHERE window_start < $1', [cutoff.toISOString()]);
+    return result.rowCount;
+  }
   // Federated-inbound shadow registration (design R10). The foreign sender of
   // an accepted federated envelope is not in this relay's humans / endpoints /
   // endpoint_keys, so #insertAcceptedEnvelope's first INSERT
