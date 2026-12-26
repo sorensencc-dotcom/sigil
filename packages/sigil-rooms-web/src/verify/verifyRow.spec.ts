@@ -21,6 +21,31 @@ async function signed(text = 'hi') {
   return { item, relayKey, publicKey };
 }
 
+// Real signers put kind and key_id on the signed sender (LocalOutbox, room-human-signer).
+// roomMessageRow rebuilds the history-row sender from columns as only { endpoint_id, owner_id }.
+async function signedHistoryRow(signedSender: { endpoint_id: string; owner_id: string; key_id: string; kind: string }, servedSender = { endpoint_id: signedSender.endpoint_id, owner_id: signedSender.owner_id }) {
+  const pair = (await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify'])) as CryptoKeyPair;
+  const signedEnvelope = {
+    message_id: 'm1', message_type: 'room.message', sender: signedSender,
+    body: { text: 'hi' }, created_at: '2026-12-26T01:08:01.660Z',
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(signedEnvelope));
+  const signature = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, pair.privateKey, bytes));
+  const publicKey = enc(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)));
+  const item: HistoryItem = {
+    room_seq: '1', message_id: 'm1', canonical_bytes: enc(bytes),
+    envelope: {
+      message_id: signedEnvelope.message_id, message_type: signedEnvelope.message_type, sender: servedSender,
+      body: signedEnvelope.body, created_at: signedEnvelope.created_at,
+      signature: { algorithm: 'Ed25519', key_id: 'key_ep_antigravity', value: enc(signature) },
+    },
+  };
+  const relayKey: RelayKey = { key_id: 'key_ep_antigravity', algorithm: 'Ed25519', public_key: publicKey, status: 'active' };
+  return { item, relayKey, publicKey };
+}
+
+const LIVE_SIGNED_SENDER = { endpoint_id: 'ep_antigravity@rewritelabs.io', owner_id: 'usr_soren', key_id: 'key_ep_antigravity', kind: 'human' };
+
 describe('verifyRow', () => {
   it('matches the relay key when there is no pin', async () => {
     const { item, relayKey } = await signed();
@@ -50,6 +75,29 @@ describe('verifyRow', () => {
   it('fails when the signed bytes do not describe the row shown', async () => {
     const { item, relayKey } = await signed();
     item.envelope.body = { text: 'tampered' };
+    expect(await verifyRow(item, [relayKey], null)).toEqual({ state: 'failed', reason: 'The signed bytes do not match the row shown' });
+  });
+
+  it('matches a fresh history row whose served sender omits signed kind and key_id', async () => {
+    const { item, relayKey } = await signedHistoryRow(LIVE_SIGNED_SENDER);
+    expect(await verifyRow(item, [relayKey], null)).toEqual({ state: 'relay', keyId: 'key_ep_antigravity' });
+  });
+
+  it('fails when the served sender endpoint_id was tampered', async () => {
+    const { item, relayKey } = await signedHistoryRow(LIVE_SIGNED_SENDER, { endpoint_id: 'ep_other@rewritelabs.io', owner_id: 'usr_soren' });
+    expect(await verifyRow(item, [relayKey], null)).toEqual({ state: 'failed', reason: 'The signed bytes do not match the row shown' });
+  });
+
+  it('fails when the served sender owner_id was tampered', async () => {
+    const { item, relayKey } = await signedHistoryRow(LIVE_SIGNED_SENDER, { endpoint_id: LIVE_SIGNED_SENDER.endpoint_id, owner_id: 'usr_other' });
+    expect(await verifyRow(item, [relayKey], null)).toEqual({ state: 'failed', reason: 'The signed bytes do not match the row shown' });
+  });
+
+  it('fails a pre-November renamed-sender row whose signed endpoint_id is the bare id', async () => {
+    const { item, relayKey } = await signedHistoryRow(
+      { endpoint_id: 'ep_antigravity', owner_id: 'usr_soren', key_id: 'key_ep_antigravity', kind: 'human' },
+      { endpoint_id: 'ep_antigravity@rewritelabs.io', owner_id: 'usr_soren' },
+    );
     expect(await verifyRow(item, [relayKey], null)).toEqual({ state: 'failed', reason: 'The signed bytes do not match the row shown' });
   });
 
