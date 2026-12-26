@@ -20,6 +20,7 @@ const LIVE_SUITE_MARKER = 'process.env.SIGIL_TEST_DATABASE_URL';
 const DEFAULT_READINESS_TIMEOUT_MS = 30_000;
 const DEFAULT_READINESS_POLL_MS = 500;
 const DEFAULT_SUITE_TIMEOUT_MS = 120_000;
+const DEFAULT_KILL_GRACE_MS = 5_000;
 
 const EMPTY_SUMMARY = { tests: 0, suites: 0, pass: 0, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
 
@@ -84,11 +85,16 @@ export function nodeTestArgs(file) {
   return ['--test', '--test-concurrency=1', file];
 }
 
-export function defaultRunSuite(file, env, { timeoutMs = Number(env.SIGIL_LIVE_SUITE_TIMEOUT_MS ?? DEFAULT_SUITE_TIMEOUT_MS), bufferOutput = false } = {}) {
+export function defaultRunSuite(file, env, {
+  timeoutMs = Number(env.SIGIL_LIVE_SUITE_TIMEOUT_MS ?? DEFAULT_SUITE_TIMEOUT_MS),
+  killGraceMs = DEFAULT_KILL_GRACE_MS,
+  bufferOutput = false,
+  spawnChild = spawn,
+} = {}) {
   return new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';
-    const child = spawn(process.execPath, nodeTestArgs(file), { env, cwd: sigilRoot });
+    const child = spawnChild(process.execPath, nodeTestArgs(file), { env, cwd: sigilRoot });
     child.stdout.on('data', (chunk) => {
       stdout += chunk;
       if (!bufferOutput) {
@@ -102,26 +108,33 @@ export function defaultRunSuite(file, env, { timeoutMs = Number(env.SIGIL_LIVE_S
         try { process.stderr.write(chunk); } catch (error) { if (error.code !== 'EPIPE') throw error; }
       }
     });
+    // A timed-out suite stays unresolved until its `node --test` process closes.
+    // A per-file child that outlives it can still be connected to the database.
+    let timedOut = false;
+    let killTimer;
     const timer = setTimeout(() => {
+      timedOut = true;
       child.kill();
-      if (bufferOutput) {
-        if (stdout) try { process.stdout.write(stdout); } catch (error) { if (error.code !== 'EPIPE') throw error; }
-        if (stderr) try { process.stderr.write(stderr); } catch (error) { if (error.code !== 'EPIPE') throw error; }
-      }
-      resolve({ file, code: 124, summary: parseSummary(stdout), timeout: true });
+      killTimer = setTimeout(() => {
+        child.kill('SIGKILL');
+        // A surviving grandchild can hold the pipes open, which blocks 'close'.
+        child.stdout.destroy?.();
+        child.stderr.destroy?.();
+      }, killGraceMs);
     }, timeoutMs);
-    timer.unref();
     child.on('error', reject);
     child.on('close', (code) => {
       clearTimeout(timer);
+      clearTimeout(killTimer);
       if (bufferOutput) {
         const rel = path.relative(sigilRoot, file);
         try {
-          process.stdout.write(`\n--- [${rel}] (exit=${code}) ---\n${stdout}`);
+          process.stdout.write(`\n--- [${rel}] (exit=${timedOut ? 'timeout' : code}) ---\n${stdout}`);
           if (stderr) process.stderr.write(stderr);
         } catch (error) { if (error.code !== 'EPIPE') throw error; }
       }
-      resolve({ file, code, summary: parseSummary(stdout) });
+      const result = { file, code: timedOut ? 124 : code, summary: parseSummary(stdout) };
+      resolve(timedOut ? { ...result, timeout: true } : result);
     });
   });
 }
@@ -214,9 +227,7 @@ export async function runSuitesInParallel(files, {
       workerUrls.push(workerUrl);
     }
   } catch (err) {
-    for (const dbName of createdDbs) {
-      await dropWorkerDb(baseConnectionString, dbName).catch(() => {});
-    }
+    await dropWorkerDbs(baseConnectionString, createdDbs, dropWorkerDb);
     console.warn(`Could not provision ${concurrency} worker databases (${err.message}); falling back to sequential execution.`);
     return runSuitesSequentially(files, { runSuite, env });
   }
@@ -224,7 +235,9 @@ export async function runSuitesInParallel(files, {
   const results = new Array(files.length);
   let nextIndex = 0;
   try {
-    await Promise.all(workerUrls.map(async (workerUrl) => {
+    // allSettled, not all: cleanup must not drop databases under workers that
+    // are still running when a sibling rejects.
+    const workers = await Promise.allSettled(workerUrls.map(async (workerUrl) => {
       const workerEnv = { ...env, SIGIL_TEST_DATABASE_URL: workerUrl };
       while (true) {
         const idx = nextIndex++;
@@ -232,11 +245,19 @@ export async function runSuitesInParallel(files, {
         results[idx] = await runSuite(files[idx], workerEnv, { bufferOutput: true });
       }
     }));
+    const rejected = workers.find((worker) => worker.status === 'rejected');
+    if (rejected) throw rejected.reason;
     return results;
   } finally {
-    for (const dbName of createdDbs) {
-      await dropWorkerDb(baseConnectionString, dbName).catch(() => {});
-    }
+    await dropWorkerDbs(baseConnectionString, createdDbs, dropWorkerDb);
+  }
+}
+
+async function dropWorkerDbs(baseConnectionString, dbNames, dropWorkerDb) {
+  for (const dbName of dbNames) {
+    await dropWorkerDb(baseConnectionString, dbName).catch((err) => {
+      console.warn(`Could not drop worker database ${dbName}: ${err.message}`);
+    });
   }
 }
 
