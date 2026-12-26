@@ -79,7 +79,8 @@ export function createRequestLimiter(limits, { now = Date.now, maxVisitors = MAX
     },
     // Call before looking a session cookie up. A lookup is held against the
     // visitor until `settle` says it found a session. Once the shared failure
-    // count is used up, only visitors with no failure of their own get one.
+    // count is used up, a visitor with a finished failure gets no more lookups.
+    // Lookups already in flight can still reach the visitor's own limit.
     startLookup(visitor) {
       roll();
       const { perVisitor, total } = limits.unauthenticated;

@@ -53,7 +53,8 @@ A person or program without an account that can reach the public hostname.
   With it, many addresses together can still reach the limits for the whole
   listener and keep others out for the rest of that minute. 20 visitors at
   their own limit fill the routes that need no session. Each new address can
-  still cost one database read with a made-up cookie. More than 50,000 addresses
+  still cost database reads with made-up cookies, up to 60 if it sends them all
+  at once, even after the shared limit is used up. More than 50,000 addresses
   in one minute lock out every address not yet counted. A home IPv6 connection
   with a /56 has 256 /64 networks, so one person may be enough. Rate rules at the proxy's edge can stop that and
   are not part of Sigil. There is no CAPTCHA.
