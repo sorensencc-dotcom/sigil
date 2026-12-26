@@ -468,6 +468,17 @@ li[data-kind='event'] .ghost { background: var(--color-paper-2); border-color: v
 .gate .provider-list button.provider-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .gate .provider-icon { flex: none; }
 
+/* The welcome page is taller than the other gates, so it starts higher. */
+.gate.welcome { max-width: 30rem; margin-block: 6dvh var(--space-xl); }
+.welcome h2, .welcome h3, .welcome p { margin: 0; }
+.welcome h2 { font-size: var(--text-title); line-height: 1.25; text-wrap: balance; }
+.welcome h3 { font-size: var(--text-md); }
+.welcome section { display: grid; gap: var(--space-sm); }
+.welcome .request-access { border-top: 1px solid var(--color-rule); padding-top: var(--space-lg); }
+.welcome .request-access form { gap: var(--space-sm); }
+.welcome textarea { font-family: var(--font-outlier); font-size: var(--text-sm); resize: vertical; }
+.welcome a { color: inherit; }
+
 @media (max-width: 60rem) {
   .timeline, .composer { padding-inline: var(--space-md); }
   html:not([data-density='compact']) .timeline li:not([data-sender-kind], [data-pending]),

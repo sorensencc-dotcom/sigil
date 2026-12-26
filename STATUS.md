@@ -2,6 +2,14 @@
 
 Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent entries here; move the oldest to the archive when adding a new one.
 
+## Session update: 2026-12-25 Welcome page for signed-out visitors (rooms web)
+
+- **Goal:** Tell signed-out visitors what Sigil Rooms is, let members sign in, and give everyone else a way to request access.
+- **Completed:** On `feat/welcome-login-page`: `LoginPage` is now the welcome page, with new `invite_required` copy. The access-request form shows only when `GET /v1/auth/providers` returns `access_requests: true`; otherwise the page gives info@rewritelabs.io.
+- **Tests:** rooms-web vitest 542/542, typecheck and build pass, `cookie-origin.e2e.ts` passes. Screenshots in `docs/qa/welcome-page/`.
+- **Blockers:** None.
+- **Next action:** Review and merge the PR. The access-request backend must add `POST /v1/access-requests`, the `access_requests` flag, and Turnstile with its CSP entries. Cloudflare Access still sits in front of the site.
+
 ## Session update: 2026-12-25 Admin read API for the operator (slice 2)
 
 - **Goal:** Let the operator see the relay's humans, sign-in identities, sessions, rooms and invites from their browser session.
@@ -81,11 +89,3 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Follow-up fixes:** `vite.config.ts` now stops vitest with a clear error when the working directory has a lowercase drive (`c:\...`), and `AGENTS.md` states the uppercase-drive rule. The e2e check in `rooms.e2e.ts` that expected no copy of a thread reply in the main timeline was stale since `b61f2bb` added reply previews; it now checks that the reply shows only as a preview, never as its own row.
 - **Next action:** Push `feat/issue-257-sender-chips` (worktree `C:\dev\sigil-wt-issue-257`) and open the PR with the proposed "acting for" copy.
 
-## Session update: 2026-11-19 Phase 7 room bots live, Chief and Helix CI retired
-
-- **Goal:** Replace Chief and Helix CI with the Phase 7 room bots (Grok Bot · Elon, First Mate · Orchestrator, Floor Warden), and prove that each one answers in room `room_056dd222-ec61-4426-87a4-9b0f9d143781`.
-- **Completed:** Ran three `agent run --room-bridge floor-warden` daemons (configured in `.sigil/service.json`, which is gitignored). Created per-bot reply tokens. The external Floor Warden routine now answers as the bot that was mentioned, using that bot's token. Ran `sigil bot disable` on Chief (`016f0b34-f0da-49b2-a32f-482d6e635825`) and Helix CI (`28782df8-9cf6-48a8-ad0c-97c510c66e38`). Removed `ep_chief@rewritelabs.io` from the room by setting `conversation_members.removed_at`.
-- **Verified:** Every bot reply reached the room: Floor Warden at seq 70, Grok Bot at seq 79 and 81, and First Mate at seq 80 and 82, about 1.5 to 2 minutes after each post. `/v1/health` ok.
-- **Decision:** Room member removal has no route or CLI command, so it is a soft delete in Postgres, the same UPDATE as `PostgresRepository.removeRoomMember`. To undo it, set `removed_at` back to NULL.
-- **Not committed:** The working-tree `scripts/windows/start-sigil-stack.ps1` is the old full supervisor. `main` already replaced it with a deprecated wrapper around `sigil service start`, so the working copy is held back so that it does not undo that change.
-- **Next action:** Restart the 5 `mcp-stdio-server` connectors. Decide whether the stack should move to `sigil service start` from `.sigil/service.json`. Close #219.
