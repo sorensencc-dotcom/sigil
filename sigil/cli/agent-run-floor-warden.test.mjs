@@ -11,11 +11,12 @@ import os from 'node:os';
 import path from 'node:path';
 import util from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { spawn, spawnSync, execSync } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import { createAgentDaemon } from './agent-daemon.mjs';
 import { createIdentity, saveIdentity } from './identity.mjs';
 import { createFloorWardenBridge } from '../bridges/v1/floor-warden-bridge.mjs';
 import { createRedactingLogger } from './redacting-logger.mjs';
+import { assertReplyUrl } from './reply-url.mjs';
 import { createSessionStore } from '../bridges/v1/session-store.mjs';
 import { RelayClient } from '../connectors/v1/relay-client.mjs';
 
@@ -316,13 +317,16 @@ test('redaction: a forwarded message logs the origin only', async () => {
 
 // Every CLI test spawns its own node process in its own temp dir, so they run
 // side by side; serial spawns on a Windows runner approach the per-file timeout.
+// They share one event loop, so never spawn synchronously here: that stops every
+// test running beside it, and the lost time counts against their timeouts.
 describe('sigil agent run CLI', { concurrency: 4 }, () => {
 
 function runCli(args, { env = {}, cwd = tempDir() } = {}) {
-  const result = spawnSync(process.execPath, [sigilCli, 'agent', 'run', ...args], {
-    cwd, encoding: 'utf8', timeout: 20_000, env: { ...process.env, SIGIL_IDENTITY: '', ...env },
+  return new Promise((resolve) => {
+    execFile(process.execPath, [sigilCli, 'agent', 'run', ...args], {
+      cwd, encoding: 'utf8', timeout: 20_000, env: { ...process.env, SIGIL_IDENTITY: '', ...env },
+    }, (error, stdout, stderr) => resolve({ status: error ? error.code : 0, out: `${stdout}${stderr}` }));
   });
-  return { status: result.status, out: `${result.stdout}${result.stderr}` };
 }
 
 function floorWardenArgs(idFile, omit = [], replyUrl = 'https://relay.example.test') {
@@ -346,11 +350,11 @@ function assertNoValues(out, env) {
 }
 
 for (const flag of ['--floor-warden-url-env', '--floor-warden-key-env', '--floor-warden-reply-url']) {
-  test(`agent run --room-bridge floor-warden without ${flag} fails fast naming it`, () => {
+  test(`agent run --room-bridge floor-warden without ${flag} fails fast naming it`, async () => {
     const dir = tempDir();
     const env = secretEnv();
     const idFile = writeIdentity(dir, receiveOnlyIdentity());
-    const { status, out } = runCli(floorWardenArgs(idFile, [flag]), { env, cwd: dir });
+    const { status, out } = await runCli(floorWardenArgs(idFile, [flag]), { env, cwd: dir });
     assert.notEqual(status, 0);
     assert.ok(out.includes(flag), `error names ${flag}: ${out}`);
     assertNoValues(out, env);
@@ -358,72 +362,72 @@ for (const flag of ['--floor-warden-url-env', '--floor-warden-key-env', '--floor
 }
 
 for (const [name, other] of [['SIGIL_TEST_FW_URL', 'SIGIL_TEST_FW_KEY'], ['SIGIL_TEST_FW_KEY', 'SIGIL_TEST_FW_URL']]) {
-  test(`agent run --room-bridge floor-warden with ${name} unset fails naming the variable, never a value`, () => {
+  test(`agent run --room-bridge floor-warden with ${name} unset fails naming the variable, never a value`, async () => {
     const dir = tempDir();
     const all = secretEnv();
     const env = { [other]: all[other], [name]: '' };
     const idFile = writeIdentity(dir, receiveOnlyIdentity());
-    const { status, out } = runCli(floorWardenArgs(idFile), { env, cwd: dir });
+    const { status, out } = await runCli(floorWardenArgs(idFile), { env, cwd: dir });
     assert.notEqual(status, 0);
     assert.ok(out.includes(name), `error names ${name}: ${out}`);
     assertNoValues(out, { v: all[other] });
   });
 }
 
-test('agent run --room-bridge floor-warden with a URL env that is not http(s) fails without printing it', () => {
+test('agent run --room-bridge floor-warden with a URL env that is not http(s) fails without printing it', async () => {
   const dir = tempDir();
   const env = { SIGIL_TEST_FW_URL: `not a url ${random()}`, SIGIL_TEST_FW_KEY: random() };
   const idFile = writeIdentity(dir, receiveOnlyIdentity());
-  const { status, out } = runCli(floorWardenArgs(idFile), { env, cwd: dir });
+  const { status, out } = await runCli(floorWardenArgs(idFile), { env, cwd: dir });
   assert.notEqual(status, 0);
   assert.match(out, /SIGIL_TEST_FW_URL/);
   assertNoValues(out, env);
 });
 
-test('agent run --room-bridge floor-warden accepts https and loopback http reply URLs', { timeout: 60000 }, async () => {
+test('agent run --room-bridge floor-warden accepts https and loopback http reply URLs', async () => {
   for (const replyUrl of ['https://relay.example.test/replies', 'http://127.0.0.1:8796/replies', 'http://localhost:8796/replies', 'http://[::1]:8796/replies']) {
-    const dir = tempDir();
-    const env = secretEnv();
-    const idFile = writeIdentity(dir, receiveOnlyIdentity());
-    const { status, out } = await spawnUntil(floorWardenArgs(idFile, [], replyUrl), { env, cwd: dir, until: /Room bridge: floor-warden/ });
-    assert.equal(status, undefined, `${replyUrl}: ${out}`);
+    assert.doesNotThrow(() => assertReplyUrl(replyUrl, 'floor-warden-reply-url'), replyUrl);
   }
+  // One CLI start proves the command applies that loopback rule. The tests that
+  // announce the bridge below start it with an https reply URL.
+  const { stdout, stderr, exited } = await announceFloorWarden(receiveOnlyIdentity(), { replyUrl: 'http://[::1]:8796/replies' });
+  assert.ok(!exited, `CLI exited early: ${stdout}${stderr}`);
 });
 
-test('agent run --room-bridge floor-warden refuses public http and malformed reply URLs without echoing values', () => {
+test('agent run --room-bridge floor-warden refuses public http and malformed reply URLs without echoing values', async () => {
   for (const replyUrl of [`http://relay.example.test/${random()}`, `not a url ${random()}`]) {
     const dir = tempDir();
     const env = secretEnv();
     const idFile = writeIdentity(dir, receiveOnlyIdentity());
-    const { status, out } = runCli(floorWardenArgs(idFile, [], replyUrl), { env, cwd: dir });
+    const { status, out } = await runCli(floorWardenArgs(idFile, [], replyUrl), { env, cwd: dir });
     assert.notEqual(status, 0);
     assert.match(out, /--floor-warden-reply-url/);
     assert.ok(!out.includes(replyUrl));
   }
 });
 
-test('agent run --room-bridge floor-warden without a bot id in the identity or a flag fails naming both', () => {
+test('agent run --room-bridge floor-warden without a bot id in the identity or a flag fails naming both', async () => {
   const dir = tempDir();
   const env = secretEnv();
   const idFile = writeIdentity(dir, receiveOnlyIdentity({ botId: null }));
-  const { status, out } = runCli(floorWardenArgs(idFile), { env, cwd: dir });
+  const { status, out } = await runCli(floorWardenArgs(idFile), { env, cwd: dir });
   assert.notEqual(status, 0);
   assert.match(out, /bot_id/);
   assert.match(out, /--floor-warden-bot-id/);
   assertNoValues(out, env);
 });
 
-test('agent run --room-bridge rejects an unknown bridge and lists floor-warden', () => {
+test('agent run --room-bridge rejects an unknown bridge and lists floor-warden', async () => {
   const dir = tempDir();
   const idFile = writeIdentity(dir, receiveOnlyIdentity());
-  const { status, out } = runCli(['--identity', idFile, '--relay-url', 'http://127.0.0.1:1', '--config', path.join(dir, 'none.json'), '--room-bridge', 'bogus'], { cwd: dir });
+  const { status, out } = await runCli(['--identity', idFile, '--relay-url', 'http://127.0.0.1:1', '--config', path.join(dir, 'none.json'), '--room-bridge', 'bogus'], { cwd: dir });
   assert.notEqual(status, 0);
   assert.match(out, /--room-bridge must be claude, codex, copilot, router, floor-warden, or email/);
 });
 
-test('agent run usage text lists floor-warden and its flags', () => {
+test('agent run usage text lists floor-warden and its flags', async () => {
   const dir = tempDir();
-  const { status, out } = runCli(['--room-bridge', 'floor-warden', '--config', path.join(dir, 'none.json')], { cwd: dir });
+  const { status, out } = await runCli(['--room-bridge', 'floor-warden', '--config', path.join(dir, 'none.json')], { cwd: dir });
   assert.notEqual(status, 0);
   assert.match(out, /usage: sigil agent run --identity/);
   assert.match(out, /claude\|codex\|copilot\|router\|floor-warden/);
@@ -432,20 +436,20 @@ test('agent run usage text lists floor-warden and its flags', () => {
   }
 });
 
-test('agent run --room-bridge claude refuses a receive-only identity with a clear message', () => {
+test('agent run --room-bridge claude refuses a receive-only identity with a clear message', async () => {
   const dir = tempDir();
   const idFile = writeIdentity(dir, receiveOnlyIdentity());
-  const { status, out } = runCli(['--identity', idFile, '--relay-url', 'http://127.0.0.1:1', '--config', path.join(dir, 'none.json'), '--room-bridge', 'claude'], { cwd: dir });
+  const { status, out } = await runCli(['--identity', idFile, '--relay-url', 'http://127.0.0.1:1', '--config', path.join(dir, 'none.json'), '--room-bridge', 'claude'], { cwd: dir });
   assert.notEqual(status, 0);
   assert.match(out, /receive-only/);
 });
 
 for (const bad of ['0', 'abc', '-1']) {
-  test(`agent run --room-bridge floor-warden rejects --reply-timeout-ms ${bad}`, () => {
+  test(`agent run --room-bridge floor-warden rejects --reply-timeout-ms ${bad}`, async () => {
     const dir = tempDir();
     const env = secretEnv();
     const idFile = writeIdentity(dir, receiveOnlyIdentity());
-    const { status, out } = runCli([...floorWardenArgs(idFile), `--reply-timeout-ms=${bad}`], { env, cwd: dir });
+    const { status, out } = await runCli([...floorWardenArgs(idFile), `--reply-timeout-ms=${bad}`], { env, cwd: dir });
     assert.notEqual(status, 0);
     assert.match(out, /--reply-timeout-ms must be a positive integer/);
     assertNoValues(out, env);
@@ -453,23 +457,15 @@ for (const bad of ['0', 'abc', '-1']) {
 }
 
 for (const bad of ['abc', '1,,2', '-1', '1.5']) {
-  test(`agent run --room-bridge floor-warden rejects --floor-warden-retry-backoff-ms ${bad}`, () => {
+  test(`agent run --room-bridge floor-warden rejects --floor-warden-retry-backoff-ms ${bad}`, async () => {
     const dir = tempDir();
     const env = secretEnv();
     const idFile = writeIdentity(dir, receiveOnlyIdentity());
-    const { status, out } = runCli([...floorWardenArgs(idFile), `--floor-warden-retry-backoff-ms=${bad}`], { env, cwd: dir });
+    const { status, out } = await runCli([...floorWardenArgs(idFile), `--floor-warden-retry-backoff-ms=${bad}`], { env, cwd: dir });
     assert.notEqual(status, 0);
     assert.match(out, /--floor-warden-retry-backoff-ms must be a comma-separated list of non-negative integers/);
     assertNoValues(out, env);
   });
-}
-
-function killTree(child) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  try {
-    if (process.platform === 'win32' && child.pid) execSync(`taskkill /F /T /PID ${child.pid}`, { stdio: 'ignore' });
-    else child.kill('SIGTERM');
-  } catch { /* already gone */ }
 }
 
 // Spawn the CLI until `until` matches its combined output, then kill it.
@@ -482,7 +478,7 @@ function spawnUntil(args, { env, cwd, until }) {
   let matched = false;
   const exited = new Promise((resolve) => child.once('close', resolve));
   const done = new Promise((resolve) => {
-    const check = () => { if (!matched && until.test(`${stdout}${stderr}`)) { matched = true; killTree(child); resolve(); } };
+    const check = () => { if (!matched && until.test(`${stdout}${stderr}`)) { matched = true; child.kill(); resolve(); } };
     child.stdout.on('data', (d) => { stdout += d; check(); });
     child.stderr.on('data', (d) => { stderr += d; check(); });
     exited.then(resolve);
@@ -580,11 +576,11 @@ for (const kind of ['claude', 'codex']) {
   });
 }
 
-async function announceFloorWarden(identity, extra = []) {
+async function announceFloorWarden(identity, { extra = [], replyUrl } = {}) {
   const dir = tempDir();
   const idFile = writeIdentity(dir, identity);
   const env = secretEnv();
-  const out = await spawnUntil([...floorWardenArgs(idFile), '--room-sessions', path.join(dir, 's.json'), ...extra], { env, cwd: dir, until: /Room bridge: floor-warden.*\n/ });
+  const out = await spawnUntil([...floorWardenArgs(idFile, [], replyUrl), '--room-sessions', path.join(dir, 's.json'), ...extra], { env, cwd: dir, until: /Room bridge: floor-warden.*\n/ });
   assertNoValues(`${out.stdout}${out.stderr}`, env);
   return out;
 }
@@ -596,16 +592,16 @@ test('agent run --room-bridge floor-warden takes the bot id from the identity fi
 });
 
 test('agent run --room-bridge floor-warden falls back to --floor-warden-bot-id when the identity lacks bot_id', async () => {
-  const { stdout, exited } = await announceFloorWarden(receiveOnlyIdentity({ botId: null }), ['--floor-warden-bot-id', 'bot_from_flag']);
+  const { stdout, exited } = await announceFloorWarden(receiveOnlyIdentity({ botId: null }), { extra: ['--floor-warden-bot-id', 'bot_from_flag'] });
   assert.ok(!exited, stdout);
   assert.match(stdout, /Room bridge: floor-warden \(bot bot_from_flag,/);
 });
 
-test('agent run --room-bridge floor-warden refuses a --floor-warden-bot-id that contradicts the identity', () => {
+test('agent run --room-bridge floor-warden refuses a --floor-warden-bot-id that contradicts the identity', async () => {
   const dir = tempDir();
   const env = secretEnv();
   const idFile = writeIdentity(dir, receiveOnlyIdentity({ botId: 'bot_a' }));
-  const { status, out } = runCli([...floorWardenArgs(idFile), '--floor-warden-bot-id', 'bot_b'], { env, cwd: dir });
+  const { status, out } = await runCli([...floorWardenArgs(idFile), '--floor-warden-bot-id', 'bot_b'], { env, cwd: dir });
   assert.notEqual(status, 0);
   assert.match(out, /--floor-warden-bot-id does not match the bot_id in the identity file/);
   assertNoValues(out, env);
