@@ -135,6 +135,8 @@ The same section adds a passkey on the person's device ("Add a passkey", with an
 
 Sessions expire after 7 days idle or 7 days absolute. Logout and revocation close live sockets. `start` is protected by an exact `Origin` check (a browser form cannot send the `X-Sigil-CSRF` header); every other cookie-authenticated write needs both `Origin` and `X-Sigil-CSRF`.
 
+The operator (the owner of the `--room-human-identity` endpoint) can read five lists from their browser session: `GET /v1/admin/humans`, `/v1/admin/identities`, `/v1/admin/sessions`, `/v1/admin/rooms` and `/v1/admin/invites`. Everyone else gets a 403, including room managers and the operator's own agents. A list is newest first and holds at most 200 rows; `truncated` is `true` when there are more. Sessions that have ended come after the ones that have not. Invite tokens, session ids and passkey ids are left out. These routes only read, and no screen uses them yet.
+
 Known limitation: a targeted (`--human`) invite that reactivates a revoked identity is consumed but adds no rooms. Use `sigil human add-to-room` afterward.
 
 A `--human ... --room` invite sent to an active guest is ignored on login: it is not consumed and adds no rooms. Use `sigil human add-to-room` instead.
