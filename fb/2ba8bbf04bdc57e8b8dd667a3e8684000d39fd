@@ -1,0 +1,31 @@
+sigil/scripts/live-db-tests.mjs
+  s_3af891750e02f5::t_345b0b4e79265d 248-249,252-260
+  s_3af891750e02f5::t_ab6d206eb994cc 88-93,97
+  s_3af891750e02f5::t_9f4e45c17d35c1 23
+  s_3af891750e02f5::t_6c5302b475b9d6 113-114,116,118-123,128,132,136-137
+  s_3af891750e02f5::t_e8133e85d45169 111-112
+  s_3af891750e02f5::t_a7139e6263281f 230
+  s_3af891750e02f5::t_09ac35bb4a4ec0 238-240
+sigil/relay/v1/admin-notify.pg.test.mjs
+  s_3af891750e02f5::t_cad199980db0f9 80
+sigil/scripts/live-db-tests.test.mjs
+  s_3af891750e02f5::t_273edcea7a17e1 10-11,13-71
+tests/trm-ACT-20261224-sigil-postgres-parallel-gate-ci.test.mjs
+  s_3af891750e02f5::t_d94bcec34ae3a8 16-17,19-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fb2ba8bbf04bdc57e8b8dd667a3e8684000d39fd",
+  "prompts": {},
+  "sessions": {
+    "s_3af891750e02f5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "80c489d5-ab76-40c2-a968-11ebd00b62bb",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
