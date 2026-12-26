@@ -16,6 +16,16 @@ const TYPES = {
   '.woff2': 'font/woff2',
 };
 const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.map']);
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  // Not no-referrer: the sign-in form would then post `Origin: null`, and the
+  // relay refuses a sign-in that does not come from this site.
+  'referrer-policy': 'same-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=()',
+  'cross-origin-opener-policy': 'same-origin',
+  'x-robots-tag': 'noindex',
+};
 
 export function defaultStreamUrl(relayUrl) {
   const url = new URL(relayUrl);
@@ -50,7 +60,7 @@ export function createWebServer({ distDir, relayUrl, streamUrl, authMode = 'toke
   ].join('; ');
 
   function headers(extra = {}) {
-    return { 'content-security-policy': csp, 'x-content-type-options': 'nosniff', ...extra };
+    return { 'content-security-policy': csp, ...SECURITY_HEADERS, ...extra };
   }
 
   return http.createServer((request, response) => {
@@ -91,7 +101,6 @@ export function createWebServer({ distDir, relayUrl, streamUrl, authMode = 'toke
     const gzip = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(request.headers['accept-encoding'] ?? '');
     if (COMPRESSIBLE.has(ext)) extra.vary = 'accept-encoding';
     if (gzip) extra['content-encoding'] = 'gzip';
-    if (target === path.join(root, 'index.html')) extra['referrer-policy'] = 'same-origin';
     response.writeHead(200, headers(extra));
     if (request.method === 'HEAD') return response.end();
     const stream = fs.createReadStream(target);

@@ -159,16 +159,25 @@ export function verifyAssertion({ credential, challenge, origin, rpId, stored })
 // One-use challenges, process-local like the OAuth flow store. They are not
 // shared between relay instances: run a single relay, or pin a person's
 // sign-in to one instance, until this moves to the database. Keyed by the
-// session (registration) or by a short-lived cookie (sign-in).
-export function createChallengeStore({ now = () => Date.now(), ttlMs = CHALLENGE_TTL_MS, maxEntries = 10_000 } = {}) {
+// session (registration) or by a short-lived cookie (sign-in). `visitor` is a
+// key from visitor-key.mjs, or null when visitors are not known.
+export function createChallengeStore({ now = () => Date.now(), ttlMs = CHALLENGE_TTL_MS, maxEntries = 10_000, maxPerVisitor = Infinity } = {}) {
   const entries = new Map();
-  const sweep = () => { const t = now(); for (const [k, v] of entries) if (v.expiresAt <= t) entries.delete(k); };
+  // Drops expired entries, then says whether this visitor may hold one more.
+  const hasRoomFor = (visitor) => {
+    const t = now(); let held = 0;
+    for (const [k, v] of entries) {
+      if (v.expiresAt <= t) entries.delete(k);
+      else if (visitor && v.visitor === visitor) held += 1;
+    }
+    return held < maxPerVisitor;
+  };
   return {
-    issue(key) {
-      sweep();
-      if (entries.size >= maxEntries) throw Object.assign(new Error('challenge store full'), { code: 'FLOW_CAP' });
+    hasRoomFor,
+    issue(key, visitor = null) {
+      if (!hasRoomFor(visitor) || entries.size >= maxEntries) throw Object.assign(new Error('challenge store full'), { code: 'FLOW_CAP' });
       const challenge = crypto.randomBytes(32).toString('base64url');
-      entries.set(key, { challenge, expiresAt: now() + ttlMs });
+      entries.set(key, { challenge, visitor, expiresAt: now() + ttlMs });
       return challenge;
     },
     take(key) {

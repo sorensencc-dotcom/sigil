@@ -21,6 +21,15 @@ test('relay up --public-origin requires --room-human-identity', () => {
   assert.match(out, /--public-origin requires --room-human-identity/);
 });
 
+test('relay up --trusted-proxy accepts only cloudflare and requires --public-origin', () => {
+  const unknown = run(['--trusted-proxy', 'nginx']);
+  assert.equal(unknown.result.status, 1, unknown.out);
+  assert.match(unknown.out, /--trusted-proxy supports only "cloudflare", got "nginx"/);
+  const alone = run(['--trusted-proxy', 'cloudflare']);
+  assert.equal(alone.result.status, 1, alone.out);
+  assert.match(alone.out, /--trusted-proxy requires --public-origin/);
+});
+
 test('relay up --reconcile-kind rejects a malformed spec', () => {
   const { result, out } = run(['--reconcile-kind', 'ep_a=wizard']);
   assert.equal(result.status, 1, out);

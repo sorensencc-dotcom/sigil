@@ -4,6 +4,9 @@ import { createFlowStore } from './flow-store.mjs';
 import { createCookieAuthenticator } from './session-auth.mjs';
 import { createOAuthRoutes } from './oauth-routes.mjs';
 import { createPublicListener } from './public-listener.mjs';
+import { createVisitorKey } from './visitor-key.mjs';
+import { createRequestLimiter, LIMITS_FOR_EVERYONE, LIMITS_PER_VISITOR } from './public-limits.mjs';
+import { createRefusalLog } from './refusal-log.mjs';
 import { handleRoomRoute } from '../room-routes.mjs';
 import { handleContactsRoute } from '../contacts.mjs';
 import { handleBoardRoute } from '../boards.mjs';
@@ -17,14 +20,23 @@ export function resolvePublicPort({ port, publicPort }) {
   return publicPort ?? (port ? port + 2 : 0);
 }
 
-// Rejects when the body exceeds maxBytes.
+// Rejects when the body exceeds maxBytes, at once if the client declares it.
 export async function readBody(request, maxBytes = 1024 * 1024) {
   const chunks = []; let size = 0;
-  for await (const chunk of request) {
+  let tooLarge = Number(request.headers?.['content-length']) > maxBytes;
+  // Leaving a plain `for await` early destroys the socket, and the client would
+  // see a reset instead of the 413.
+  if (!tooLarge) for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     const b = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
     size += b.length;
-    if (size > maxBytes) throw Object.assign(new Error('Request body too large'), { code: 'REQUEST_TOO_LARGE' });
+    if (size > maxBytes) { tooLarge = true; break; }
     chunks.push(b);
+  }
+  if (tooLarge) {
+    // Discard the rest, so the client finishes sending and reads the answer.
+    // The listener's time limit on arriving requests bounds this.
+    request.resume();
+    throw Object.assign(new Error('Request body too large'), { code: 'REQUEST_TOO_LARGE' });
   }
   return Buffer.concat(chunks, size).toString('utf8');
 }
@@ -97,11 +109,13 @@ export function buildOAuthProviders({ env = process.env, enableMockOAuth = false
   return providers;
 }
 
-export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHumanId, ticketStore, stream, roomRouteContext, env = process.env, enableMockOAuth = false, logger = null, providers = buildOAuthProviders({ env, enableMockOAuth }) }) {
-  const flowStore = createFlowStore();
+export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHumanId, ticketStore, stream, roomRouteContext, env = process.env, enableMockOAuth = false, trustedProxy = null, metrics = null, logger = null, providers = buildOAuthProviders({ env, enableMockOAuth }) }) {
+  const limits = trustedProxy ? LIMITS_PER_VISITOR : LIMITS_FOR_EVERYONE;
+  const refusals = createRefusalLog({ repository, metrics, logger });
+  const flowStore = createFlowStore({ maxPerVisitor: limits.heldPerVisitor });
   // completeLoginImpl is deliberately not passed: it is a test-only seam.
   const authenticateCookie = createCookieAuthenticator({ repository });
-  const routes = createOAuthRoutes({ repository, providers, flowStore, ticketStore, stream, publicOrigin, wrapKey, operatorHumanId, readBody, logger, authenticateCookie });
+  const routes = createOAuthRoutes({ repository, providers, flowStore, ticketStore, stream, publicOrigin, wrapKey, operatorHumanId, readBody, logger, authenticateCookie, limits, refusals });
   const handleConnectorAuthorizeRoute = repository?.pool
     ? createConnectorAuthorizeRoute({ store: createConnectorOAuthStore(repository), providers, publicOrigin, operatorHumanId, readBody, repository, logger })
     : null;
@@ -124,7 +138,10 @@ export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHum
         isAgent: async (principal) => (await lookupTrustedEntry(repository, context.registry, principal.endpoint_id))?.kind === 'agent',
       };
     },
+    visitorKey: createVisitorKey({ trustedProxy, secret: wrapKey, logger }),
+    limiter: limits.requests && createRequestLimiter(limits.requests),
+    refusals,
     logger,
   });
-  return { listener, providers, flowStore };
+  return { listener, providers, flowStore, refusals };
 }

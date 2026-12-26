@@ -207,3 +207,72 @@ test('contacts require a cookie and dispatch to the contacts handler', async () 
     assert.deepEqual(received.repository, {});
   } finally { await t.close(); }
 });
+
+const CSRF = { origin: O, 'x-sigil-csrf': '1', cookie: 'c=1' };
+
+test('every answer forbids caching and content sniffing, unless the route says otherwise', async () => {
+  const t = await start({
+    handleContactsRoute: async () => { throw new Error('boom'); },
+    handleBoardRoute: async ({ response }) => { response.writeHead(200, { 'cache-control': 'private, max-age=60' }); response.end(); return true; },
+    limiter: { refuse: (kind, visitor) => (visitor === 'ip:flood' ? 'visitor' : null) },
+    visitorKey: (request) => request.headers['x-test-visitor'] ?? null,
+  });
+  try {
+    const answers = [
+      [200, await t.send('GET', '/v1/rooms', CSRF)],
+      [303, await t.send('GET', '/v1/auth/oauth/github/start')],
+      [403, await t.send('POST', '/v1/rooms', { cookie: 'c=1' })],
+      [404, await t.send('GET', '/v1/health')],
+      [429, await t.send('GET', '/v1/rooms', { 'x-test-visitor': 'ip:flood' })],
+      [500, await t.send('GET', '/v1/me/contacts', CSRF)],
+    ];
+    t.auth.principal = null;
+    answers.push([401, await t.send('GET', '/v1/rooms')]);
+    for (const [status, res] of answers) {
+      assert.equal(res.status, status);
+      assert.equal(res.headers['cache-control'], 'no-store', String(status));
+      assert.equal(res.headers['x-content-type-options'], 'nosniff', String(status));
+    }
+    t.auth.principal = { endpoint_id: 'e1' };
+    assert.equal((await t.send('GET', '/v1/boards', CSRF)).headers['cache-control'], 'private, max-age=60');
+  } finally { await t.close(); }
+});
+
+test('a refused request is answered 429 before its body is read and before any database work', async () => {
+  const refused = [];
+  const t = await start({
+    visitorKey: () => 'ip:a', limiter: { refuse: () => 'visitor' },
+    refusals: { rateLimited: (visitor, limit) => refused.push([visitor, limit]) },
+  });
+  try {
+    for (const [method, path] of [['POST', '/v1/auth/oauth/github/start'], ['GET', '/v1/auth/oauth/github/start'], ['GET', '/v1/connector-oauth/authorize'], ['GET', '/v1/rooms']]) {
+      const res = await t.send(method, path, CSRF);
+      assert.equal(res.status, 429, path);
+      assert.equal(res.headers['retry-after'], '60');
+      assert.equal(JSON.parse(res.body).code, 'RATE_LIMITED');
+    }
+    assert.deepEqual(t.calls, []);
+    assert.deepEqual(t.auth.calls, []);
+    assert.deepEqual(refused, Array(4).fill(['ip:a', 'visitor']));
+  } finally { await t.close(); }
+});
+
+test('routes that need no session are limited apart from the rest, and an unknown path is not counted', async () => {
+  const kinds = [];
+  const t = await start({ visitorKey: () => 'ip:a', limiter: { refuse: (kind, visitor) => { kinds.push([kind, visitor]); return null; } } });
+  try {
+    const open = [
+      ['GET', '/v1/auth/providers'], ['POST', '/v1/auth/oauth/github/start'], ['GET', '/v1/auth/oauth/github/start'], ['GET', '/v1/auth/oauth/github/callback'],
+      ['POST', '/v1/auth/passkey/options'], ['POST', '/v1/auth/passkey/verify'], ['GET', '/v1/connector-oauth/authorize'],
+    ];
+    for (const [method, path] of open) await t.send(method, path, CSRF);
+    assert.deepEqual(kinds, open.map(() => ['open', 'ip:a']));
+    kinds.length = 0;
+    const session = [['GET', '/v1/auth/me'], ['POST', '/v1/auth/passkeys/register'], ['GET', '/v1/rooms'], ['GET', '/v1/me/contacts'], ['GET', '/v1/boards']];
+    for (const [method, path] of session) await t.send(method, path, CSRF);
+    assert.deepEqual(kinds, session.map(() => ['session', 'ip:a']));
+    kinds.length = 0;
+    await t.send('GET', '/v1/health');
+    assert.deepEqual(kinds, []);
+  } finally { await t.close(); }
+});
