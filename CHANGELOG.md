@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Login replay key for ID tokens without `jti` (#480).** The key now hashes the token's signed header and payload instead of its signature, since one signature has several spellings that all verify. A `jti`-less token used before the relay restarts on this code can be replayed once until it expires.
 
 ### Fixed
+- **`npm run test:live:local` hung on Windows before any test ran.** The PostgreSQL server kept the start command's output pipes open, so the script waited until the server stopped. The script no longer pipes that output. It also looks for, and suggests, the `@embedded-postgres/windows-x64` package.
 - **Refused streams back off.** The relay rejects a bad stream only after the socket opens, so agents, `sigil inbox --wait --loop` and the web app reconnected about four times a second. The delay now resets only after a stream stays open for 30 seconds.
 - **The room router reads only the newest messages.** It fetched the whole room on each unmentioned message to keep 12.
 - **A malformed request no longer stops the relay (#480).** The relay, reply ingress, connector and rooms MCP listeners go through one guard: a request target or Host that cannot be parsed answers `400` `INVALID_REQUEST`, and any other thrown error answers `500` `INTERNAL_ERROR`, where before the process exited. The connector no longer leaks a capacity slot on an unknown route. A running relay stays affected until it restarts.
