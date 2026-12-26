@@ -1,0 +1,55 @@
+.trail/learnings/2026-12-26-charge-the-shared-signed-in-limit-chris.md
+  s_8466c7e34e307b::t_e3a0ff802ec41d 1-29
+CHANGELOG.md
+  s_8466c7e34e307b::t_755efc44255b5e 9-11
+STATUS.md
+  s_8466c7e34e307b::t_c54a52c0f7e2cc 5-12
+docs/service-config.md
+  s_8466c7e34e307b::t_487767b2b39be9 81
+docs/threat-model.md
+  s_8466c7e34e307b::t_0838b2844afdd7 45-50,55-58
+sigil/cli/service-config.mjs
+  s_8466c7e34e307b::t_d4f028e7fe267e 99-105,333
+sigil/cli/service-config.test.mjs
+  s_8466c7e34e307b::t_d380a355c1c406 350-358
+sigil/cli/sigil.mjs
+  s_8466c7e34e307b::t_472e199fea9c48 507
+sigil/relay/v1/http-server.mjs
+  s_8466c7e34e307b::t_b60f72f0e90a15 57-58,318-319,321-323
+sigil/relay/v1/http-server.test.mjs
+  s_8466c7e34e307b::t_42f31ad0c0fd14 81-98
+sigil/relay/v1/metrics.mjs
+  s_8466c7e34e307b::t_4318802791083d 21-22
+sigil/relay/v1/oauth/public-limits.mjs
+  s_8466c7e34e307b::t_4cf33c978fd628 23,25-29,38-45,49-60,64-65,67,71-101
+sigil/relay/v1/oauth/public-limits.test.mjs
+  s_8466c7e34e307b::t_5c73f24a9a5a94 5,39-74
+sigil/relay/v1/oauth/public-listener.mjs
+  s_8466c7e34e307b::t_302492eb116436 6,94-95,97-99,119-129,131-132
+sigil/relay/v1/oauth/public-listener.test.mjs
+  s_8466c7e34e307b::t_4467bf3a62ca23 5-6,219,281-305
+sigil/relay/v1/oauth/wiring.mjs
+  s_8466c7e34e307b::t_5b267cd67bfe11 123-132,153-154,158
+sigil/relay/v1/oauth/wiring.test.mjs
+  s_8466c7e34e307b::t_d0911fdd4b5553 194-204
+sigil/relay/v1/stream-server.mjs
+  s_8466c7e34e307b::t_493d58f595518a 36,41-48
+sigil/relay/v1/stream-server.test.mjs
+  s_8466c7e34e307b::t_72f07c8a875ba3 407-427
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "858bcda3e1da4a745dccd681c7e181e50216b473",
+  "prompts": {},
+  "sessions": {
+    "s_8466c7e34e307b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "33a5d225-b325-4f4e-ade4-b628e9706316",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
