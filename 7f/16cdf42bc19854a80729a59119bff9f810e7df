@@ -1,0 +1,23 @@
+STATUS.md
+  s_017e8452d4bc0b::t_f7bafce869f16b 23-27
+  s_017e8452d4bc0b::t_1056430ffff040 28
+  s_017e8452d4bc0b::t_53d42bdc2486a8 21-22,29
+  s_017e8452d4bc0b::t_67ea7fc9bee375 30-32
+  s_017e8452d4bc0b::t_b5e6bd0005a13c 33-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7f16cdf42bc19854a80729a59119bff9f810e7df",
+  "prompts": {},
+  "sessions": {
+    "s_017e8452d4bc0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5872aa40-7b4b-40e3-bf7a-42405cfa81fc",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
