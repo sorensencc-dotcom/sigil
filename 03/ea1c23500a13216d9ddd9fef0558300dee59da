@@ -1,0 +1,19 @@
+STATUS.md
+  s_200e33cd214f56::t_ca00ac4ad50ef0 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "03ea1c23500a13216d9ddd9fef0558300dee59da",
+  "prompts": {},
+  "sessions": {
+    "s_200e33cd214f56": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1a85856a-01c0-48b8-999a-2c1b3735013b",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
