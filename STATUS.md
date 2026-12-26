@@ -8,7 +8,7 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Completed:** On `feat/admin-read-api`: an `admin` route class on the cookie listener with five GET lists under `/v1/admin/` (`sigil/relay/v1/oauth/admin-routes.mjs`). No writes, no screen, no migration.
 - **Decisions:** One check runs before any route is looked up: the session's human must be the operator and its endpoint a human one. With no operator configured everyone is refused. A list stops at 200 rows and says `truncated`; there is no paging. The sessions list has no id in it, because a session's id is the hash of its cookie. A later route that ends one session needs another way to name it.
 - **Tests:** Live Postgres 16 gate on Windows: 492 of 494 pass, 0 fail, 2 skipped. `npm test`: 3,166 of 3,618 pass, 0 fail, 451 skipped, and one Floor Warden CLI test (`accepts https and loopback http reply URLs`) ran past its 60 s limit in both full runs. Alone, its file passes 36 of 36.
-- **Integration:** Rebased onto main after #485 and #486 merged. The test counts above precede the rebase.
+- **Integration:** Rebased onto main after #485 and #486 merged. The test counts above precede the rebase. After it, the live gate passed: 493 of 495, 0 fail, 2 skipped (Postgres 16, started with the runner fix from #490).
 - **Next action:** Review the draft PR.
 
 ## Session update: 2026-12-25 Browser listener hardening before public access
