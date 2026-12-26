@@ -7,8 +7,68 @@ import {
   summarizeResults,
   parseSummary,
   clearLiveTestEnv,
-  nodeTestArgs
+  nodeTestArgs,
+  defaultRunSuite
 } from './live-db-tests.mjs';
+import { EventEmitter } from 'node:events';
+
+const PASS = { tests: 1, suites: 0, pass: 1, fail: 0, cancelled: 0, skipped: 0, todo: 0 };
+
+test('a timed-out suite does not resolve until its process has closed, and escalates to SIGKILL', async () => {
+  const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+  const signals = [];
+  child.kill = (signal = 'SIGTERM') => { signals.push(signal); };
+  let settled = false;
+  const run = defaultRunSuite('slow.test.mjs', {}, { timeoutMs: 5, killGraceMs: 5, bufferOutput: true, spawnChild: () => child })
+    .then((result) => { settled = true; return result; });
+
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
+  assert.equal(settled, false, 'the worker could reuse its database while the old suite was still alive');
+
+  child.emit('close', null);
+  const result = await run;
+  assert.equal(result.code, 124);
+  assert.equal(result.timeout, true);
+});
+
+test('runSuitesInParallel drops databases only after every worker has stopped, even when one rejects', async () => {
+  const events = [];
+  const run = runSuitesInParallel(['boom.test.mjs', 'slow.test.mjs'], {
+    concurrency: 2,
+    baseConnectionString: 'postgres://localhost:5432/sigil_test',
+    createWorkerDb: async () => {},
+    dropWorkerDb: async (_base, dbName) => { events.push(`drop ${dbName}`); },
+    runSuite: async (file) => {
+      if (file === 'boom.test.mjs') throw new Error('spawn failed');
+      await new Promise((r) => setTimeout(r, 30));
+      events.push('slow finished');
+      return { file, code: 0, summary: PASS };
+    },
+  });
+
+  await assert.rejects(run, /spawn failed/);
+  assert.deepEqual(events, ['slow finished', 'drop sigil_w0_test', 'drop sigil_w1_test']);
+});
+
+test('runSuitesInParallel reports a worker database it could not drop and still drops the rest', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const dropped = [];
+  await runSuitesInParallel(['a.test.mjs', 'b.test.mjs'], {
+    concurrency: 2,
+    baseConnectionString: 'postgres://localhost:5432/sigil_test',
+    createWorkerDb: async () => {},
+    dropWorkerDb: async (_base, dbName) => {
+      if (dbName === 'sigil_w0_test') throw new Error('database is being accessed');
+      dropped.push(dbName);
+    },
+    runSuite: async (file) => ({ file, code: 0, summary: PASS }),
+  });
+
+  assert.deepEqual(dropped, ['sigil_w1_test']);
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(warn.mock.calls[0].arguments[0], /sigil_w0_test: database is being accessed/);
+});
 
 test('live suite child uses flags supported by Node 22', () => {
   assert.deepEqual(nodeTestArgs('suite.test.mjs'), ['--test', '--test-concurrency=1', 'suite.test.mjs']);

@@ -13,7 +13,28 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { assertPassingGates } from '../sigil/scripts/autonomous-pr-policy.mjs';
+import { runSuitesInParallel, workerConnectionString } from '../sigil/scripts/live-db-tests.mjs';
 
-test("TRM Contract: ACT-20261224-sigil-postgres-parallel-gate-ci - Triage Linux Node 22/24 and Autonomous PR policy CI failures on sigil PR 06c81dd (parallelize live PostgreSQL gate).", async () => {
-  assert.fail('TRM contract scaffold unimplemented — author real assertions');
+test('a failed Linux job alone fails the Autonomous PR policy gate', () => {
+  assert.throws(
+    () => assertPassingGates({ 'secret-scan': 'success', 'test-linux': 'failure', 'test-windows': 'success' }),
+    /AUTONOMOUS_PR_CI_GATE_FAILED: test-linux=failure$/,
+  );
+});
+
+test('every suite runs against a worker database, never the base database', async () => {
+  const base = 'postgres://localhost:5432/sigil_test';
+  const seen = new Set();
+  await runSuitesInParallel(['a.test.mjs', 'b.test.mjs'], {
+    concurrency: 2,
+    baseConnectionString: base,
+    createWorkerDb: async () => {},
+    dropWorkerDb: async () => {},
+    runSuite: async (file, env) => {
+      seen.add(env.SIGIL_TEST_DATABASE_URL);
+      return { file, code: 0 };
+    },
+  });
+  assert.deepEqual([...seen].sort(), [workerConnectionString(base, 0), workerConnectionString(base, 1)]);
 });
