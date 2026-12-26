@@ -1,0 +1,25 @@
+.trail/learnings/2026-12-26-the-local-live-database-command-runs-chris.md
+  s_ba202bb5dc5db5::t_2ced43acf5a706 1-26
+CHANGELOG.md
+  s_ba202bb5dc5db5::t_a915ac2d4f79fd 30
+sigil/scripts/live-db-local.mjs
+  s_ba202bb5dc5db5::t_3765e7d671806c 9-13,59,75-77,79,82,113,217
+sigil/scripts/live-db-local.test.mjs
+  s_ba202bb5dc5db5::t_e497d8e9ac93a1 4,11,302-338
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dfdc5ac45271f0a8bbb22d01551df0bf1be72440",
+  "prompts": {},
+  "sessions": {
+    "s_ba202bb5dc5db5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "77e6a20e-2701-4a1f-970f-091c4b385260",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
