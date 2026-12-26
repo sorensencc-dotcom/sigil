@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-26-choose-a-board-s-room-when-chris.md
+  s_017e8452d4bc0b::t_05a721a2de4f96 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "78f46a2150c0f91a6acf022cd6568db0d3956712",
+  "prompts": {},
+  "sessions": {
+    "s_017e8452d4bc0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5872aa40-7b4b-40e3-bf7a-42405cfa81fc",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
