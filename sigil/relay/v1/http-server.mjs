@@ -54,6 +54,8 @@ function normalizeIssuerOrRespond(rawIssuer, response, requestId) {
 const loggedRelayRequestFreshness = new Set();
 // Room messages in an AG-UI MESSAGES_SNAPSHOT: the newest this many.
 const AG_UI_HISTORY_LIMIT = 500;
+// The public listener's counters that /v1/health shows to this host.
+const PUBLIC_COUNTER = /^sigil_(public_rate_limited|sign_in)_total\{/;
 function logRelayRequestFreshnessOnce(freshnessMs, federationMode) {
   if (!federationMode || loggedRelayRequestFreshness.has(freshnessMs)) return;
   loggedRelayRequestFreshness.add(freshnessMs);
@@ -313,8 +315,12 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       if (typeof registryRefreshAvailable === 'function') health.registry_refresh = Boolean(registryRefreshAvailable());
       // For `sigil health check` on this host (#435). Behind a local tunnel the
       // remote address is loopback too, so the Host the caller asked for decides.
-      const streams = request.headers.host && isExactLoopbackHost(parsedUrl.hostname) ? stream?.disconnectStats?.() : undefined;
+      const local = Boolean(request.headers.host) && isExactLoopbackHost(parsedUrl.hostname);
+      const streams = local ? stream?.disconnectStats?.() : undefined;
       if (streams) health.streams = streams;
+      // Counts since the relay started, for the operator on this host (#487).
+      const publicCounters = local ? Object.entries(resendMetrics?.counters?.() ?? {}).filter(([key]) => PUBLIC_COUNTER.test(key)) : [];
+      if (publicCounters.length) health.public_listener = Object.fromEntries(publicCounters);
       if (typeof repository?.query === 'function') {
         try {
           await Promise.race([

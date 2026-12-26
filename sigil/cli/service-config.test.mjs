@@ -347,3 +347,12 @@ test('supervisor start_at_startup and start_when_available are opt-in booleans',
     assert.ok(bad.issues.some((i) => i.code === 'SUPERVISOR_FLAG_INVALID' && i.path === `supervisor.${key}`), key);
   }
 });
+
+test('relay.trusted_proxy is passed to relay up, and is refused when wrong or without public_origin', () => {
+  const relayArgs = (relay) => buildServicePlan({ version: 1, relay: { port: 8791, ...relay } }, { platform: 'win32', nodePath: 'node.exe' }).components.find((c) => c.name === 'relay').command.join(' ');
+  assert.match(relayArgs({ public_origin: 'https://rooms.example.com', trusted_proxy: 'cloudflare' }), /--trusted-proxy cloudflare/);
+  assert.doesNotMatch(relayArgs({ public_origin: 'https://rooms.example.com' }), /--trusted-proxy/);
+  const codes = (relay) => validateServiceConfig({ version: 1, relay: { port: 8791, ...relay } }, { checkFiles: false }).issues.map((i) => i.code);
+  assert.deepEqual(codes({ public_origin: 'https://rooms.example.com', trusted_proxy: 'nginx' }), ['TRUSTED_PROXY_INVALID']);
+  assert.deepEqual(codes({ trusted_proxy: 'cloudflare' }), ['TRUSTED_PROXY_WITHOUT_PUBLIC_ORIGIN']);
+});

@@ -18,6 +18,8 @@ export function createRelayMetrics() {
       observations.set(metricKey, series);
     },
     set(name, value, labels = {}) { values.set(key(name, labels), value); },
+    // Without the observation lists, which grow for as long as the relay runs.
+    counters() { return Object.fromEntries(values); },
     snapshot() {
       return {
         counters: Object.fromEntries(values),

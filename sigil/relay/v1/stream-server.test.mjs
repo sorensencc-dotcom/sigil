@@ -404,3 +404,24 @@ test('closing the stream lets its server close while a client is still connected
   await stream.close();
   await new Promise((resolve) => httpServer.close(resolve));
 });
+
+test('a refused public stream upgrade gets 429 and spends no ticket', async (t) => {
+  const publicServer = http.createServer();
+  const server = http.createServer();
+  let redeemed = 0;
+  const stream = createStreamServer({
+    server, publicServer, publicOrigin: 'https://rooms.example.com',
+    ticketStore: { redeem: () => { redeemed += 1; return null; } },
+    admitPublicStream: () => false,
+  });
+  await new Promise((resolve) => publicServer.listen(0, '127.0.0.1', resolve));
+  t.after(async () => { await stream.close(); publicServer.close(); });
+  const socket = new WebSocket(`ws://127.0.0.1:${publicServer.address().port}/v1/stream?ticket=x`);
+  const status = await new Promise((resolve) => {
+    socket.on('unexpected-response', (_request, response) => { response.resume(); resolve(response.statusCode); });
+    socket.on('open', () => resolve('open'));
+    socket.on('error', () => {});
+  });
+  assert.equal(status, 429);
+  assert.equal(redeemed, 0);
+});

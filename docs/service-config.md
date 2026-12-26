@@ -78,6 +78,7 @@ Store configuration at `.sigil/service.json` by default. Override the path by pa
    - `identities` (object, optional): Paths to identities (`federation`, `room_system`, `room_human`).
    - `secrets` (object, optional): Environment variable references for key wrapping and reply tokens.
    - `public_origin` (string, optional): Canonical public URL.
+   - `trusted_proxy` (string, optional): Only `cloudflare`. Passed as `--trusted-proxy`, so the public listener limits each visitor by `CF-Connecting-IP`. Needs `public_origin`.
    - `browser_origins` (array of strings, optional): Allowed browser CORS origins.
    - `approval_origins` (array of strings, optional): Exact origins whose pages may complete a WebAuthn approval. Unset, only the relay's own origin. When you set it, list the relay's own origin too if its `/approve` page should keep working.
    - `rp_id` (string, optional): WebAuthn rpId that approvals are signed for. Unset, the relay's hostname.
