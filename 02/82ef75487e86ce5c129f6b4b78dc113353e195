@@ -1,0 +1,47 @@
+.trail/learnings/2026-12-26-the-local-live-database-command-runs-chris.md
+  s_7aedb6c612391e::t_d78fdbc4117756 1-26
+.trail/learnings/2026-12-26-the-local-live-database-test-no-chris.md
+  s_7aedb6c612391e::t_85601708f262ab 1-24
+CHANGELOG.md
+  s_7aedb6c612391e::t_9314986ac5ec95 12,31
+README.md
+  s_7aedb6c612391e::t_cbf03c7d829368 138-139
+docs/threat-model.md
+  s_7aedb6c612391e::t_316e4e37b03e61 20
+packages/sigil-rooms-web/src/verify/verifyRow.spec.ts
+  s_7aedb6c612391e::t_965ff055611bbc 24-48,81-103
+packages/sigil-rooms-web/src/verify/verifyRow.ts
+  s_7aedb6c612391e::t_b9196d056f1d02 43-54,61
+sigil/relay/v1/oauth/admin-routes.mjs
+  s_7aedb6c612391e::t_ad73196f938a10 1-91
+sigil/relay/v1/oauth/admin-routes.pg.test.mjs
+  s_7aedb6c612391e::t_c0196e44973428 1-190
+sigil/relay/v1/oauth/admin-routes.test.mjs
+  s_7aedb6c612391e::t_87ed7703380800 1-95
+sigil/relay/v1/oauth/invites.mjs
+  s_7aedb6c612391e::t_6e4431161bc07f 50-51,56
+sigil/relay/v1/oauth/public-listener.mjs
+  s_7aedb6c612391e::t_714a6177a6768f 5,70,80,121
+sigil/relay/v1/oauth/wiring.mjs
+  s_7aedb6c612391e::t_e0c0c2fda9a4f4 13,131
+sigil/scripts/live-db-local.mjs
+  s_7aedb6c612391e::t_1837fefd2c6c8d 9-13,59,75-77,79,82,113,217
+sigil/scripts/live-db-local.test.mjs
+  s_7aedb6c612391e::t_66f50c781315eb 4,11,302-338
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0282ef75487e86ce5c129f6b4b78dc113353e195",
+  "prompts": {},
+  "sessions": {
+    "s_7aedb6c612391e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7fe2a432-23c6-46ef-8adf-37f8d33718e5",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
