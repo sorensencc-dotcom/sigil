@@ -10,6 +10,7 @@ import { createRefusalLog } from './refusal-log.mjs';
 import { handleRoomRoute } from '../room-routes.mjs';
 import { handleContactsRoute } from '../contacts.mjs';
 import { handleBoardRoute } from '../boards.mjs';
+import { handleAdminRoute } from './admin-routes.mjs';
 import { createBoardWakeDispatcher } from '../board-wakes.mjs';
 import { lookupTrustedEntry } from '../trusted-endpoint.mjs';
 import { createConnectorAuthorizeRoute } from '../connector-oauth.mjs';
@@ -127,6 +128,7 @@ export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHum
     handleRoomRoute,
     handleContactsRoute,
     handleBoardRoute: (context) => handleBoardRoute({ ...context, dispatchWake: createBoardWakeDispatcher(context), via: 'browser' }),
+    handleAdminRoute: (context) => handleAdminRoute({ ...context, operatorHumanId }),
     handleConnectorAuthorizeRoute,
     roomRouteContext: () => {
       const context = roomRouteContext();

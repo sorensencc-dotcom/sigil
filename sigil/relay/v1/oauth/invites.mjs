@@ -47,12 +47,13 @@ export async function createInvite(client, { name, createdByHumanId, rooms = [],
   return { invite_id: inviteId, token };
 }
 
-export async function listInvites(client, { now = new Date() } = {}) {
+// A null limit lists them all, as `sigil relay invite list` does.
+export async function listInvites(client, { now = new Date(), limit = null } = {}) {
   const { rows } = await client.query(
     `SELECT i.invite_id, i.name, i.expires_at, i.consumed_at, i.consumed_by_human_id, i.revoked_at,
             COALESCE(json_agg(json_build_object('room_id', r.room_id, 'role', r.role)) FILTER (WHERE r.room_id IS NOT NULL), '[]') AS rooms
        FROM room_invites i LEFT JOIN room_invite_rooms r ON r.invite_id = i.invite_id
-      GROUP BY i.invite_id ORDER BY i.created_at DESC`);
+      GROUP BY i.invite_id ORDER BY i.created_at DESC, i.invite_id LIMIT $1`, [limit]);
   return rows.map((row) => ({
     invite_id: row.invite_id, name: row.name, rooms: row.rooms, expires_at: row.expires_at, consumed_by_human_id: row.consumed_by_human_id,
     state: inviteState(row, now),
