@@ -191,3 +191,14 @@ test('validateOAuthConfig refuses Google when its issuer is in the OIDC allowlis
   const providers = Object.values(buildOAuthProviders({ env: { GOOGLE_OAUTH_CLIENT_ID: 'g', GOOGLE_OAUTH_CLIENT_SECRET: 'gs' } }));
   assert.throws(() => validateOAuthConfig({ ...GOOD, providers, oidcIssuerAllowlist: new Set(['https://accounts.google.com']) }), /accounts\.google\.com.*allowlist/);
 });
+
+test('admitStream limits upgrades per visitor only when a trusted proxy names the visitor', () => {
+  const env = { GITHUB_OAUTH_CLIENT_ID: 'i', GITHUB_OAUTH_CLIENT_SECRET: 's' };
+  const request = { headers: { 'cf-connecting-ip': '203.0.113.7' }, socket: { remoteAddress: '127.0.0.1' } };
+  const admitted = (trustedProxy) => {
+    const { admitStream } = buildOAuthStack({ repository: {}, publicOrigin: 'https://rooms.example.com', wrapKey: Buffer.alloc(32), env, trustedProxy });
+    return Array.from({ length: 61 }, () => admitStream(request)).filter(Boolean).length;
+  };
+  assert.equal(admitted('cloudflare'), 60);
+  assert.equal(admitted(null), 61);
+});

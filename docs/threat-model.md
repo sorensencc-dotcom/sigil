@@ -42,15 +42,21 @@ A person or program without an account that can reach the public hostname.
   most 16 KiB. Requests must arrive within 30 seconds, or 5 minutes for a
   signed-in attachment upload. Refusals are audited as
   `public_listener.refused`, one row per visitor, reason and minute, under a
-  keyed hash of the address; the address itself is not stored.
+  keyed hash of the address; the address itself is not stored. The shared limit
+  for signed-in routes counts only requests whose session checks out. Session
+  cookies that name no live session have their own limits, and once the shared
+  one is used up, only an address with no such failure in that minute gets a
+  cookie looked up. `/v1/stream` upgrades are limited per visitor.
+  `GET /v1/health` on this host shows the refusal and sign-in counts.
 - **Gaps:** without `--trusted-proxy` the relay cannot tell visitors apart, so
   one person can use up the 60 sign-in starts a minute that everyone shares.
   With it, many addresses together can still reach the limits for the whole
   listener and keep others out for the rest of that minute. 20 visitors at
-  their own limit fill the routes that need no session. 25 fill the routes that
-  need one, signed-in people included, because a request is counted before its
-  session is checked. A home IPv6 connection with a /56 has 256 /64 networks,
-  so one person may be enough. Rate rules at the proxy's edge can stop that and
+  their own limit fill the routes that need no session. Each new address can
+  still cost database reads with made-up cookies, up to 60 if it sends them all
+  at once, even after the shared limit is used up. More than 50,000 addresses
+  in one minute lock out every address not yet counted. A home IPv6 connection
+  with a /56 has 256 /64 networks, so one person may be enough. Rate rules at the proxy's edge can stop that and
   are not part of Sigil. There is no CAPTCHA.
 
 ### An invited guest

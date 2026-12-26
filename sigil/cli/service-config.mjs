@@ -96,6 +96,13 @@ export function validateServiceConfig(config, { checkFiles = false, basePath = p
     if (relay.public_port !== undefined) {
       recordPort(relay.public_port, 'relay.public_port');
     }
+    if (relay.trusted_proxy !== undefined) {
+      if (relay.trusted_proxy !== 'cloudflare') {
+        issues.push({ code: 'TRUSTED_PROXY_INVALID', path: 'relay.trusted_proxy', message: 'relay.trusted_proxy supports only "cloudflare"' });
+      } else if (!relay.public_origin) {
+        issues.push({ code: 'TRUSTED_PROXY_WITHOUT_PUBLIC_ORIGIN', path: 'relay.trusted_proxy', message: 'relay.trusted_proxy requires relay.public_origin' });
+      }
+    }
 
     if (checkFiles && relay.registry) {
       const regPath = path.resolve(basePath, relay.registry);
@@ -323,6 +330,7 @@ export function buildServicePlan(config, {
     if (ingressPort !== undefined) relayArgs.push('--ingress-port', String(ingressPort));
     if (relay.public_origin) relayArgs.push('--public-origin', relay.public_origin);
     if (publicPort !== undefined) relayArgs.push('--public-port', String(publicPort));
+    if (relay.trusted_proxy) relayArgs.push('--trusted-proxy', relay.trusted_proxy);
 
     if (Array.isArray(relay.browser_origins)) {
       for (const origin of relay.browser_origins) {
