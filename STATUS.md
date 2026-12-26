@@ -18,6 +18,28 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Blockers:** None.
 - **Next action:** Review and merge the PR. Edge rate rules and a real-browser check behind Cloudflare are still open.
 
+## Session update: 2026-12-26 Board notify email test
+
+- **Completed:** One IDs-only test email each to Torque and Grok Bot for test card `card_f21c143934c176afd69b5bfc0db0af89`. Grok Bot's works (Chris confirmed).
+- **Mail delivery works for both:** The wake and a later plain-text test both reached Torque's Muse Mail (10:13 and 11:17 AM ET). They showed up a few minutes after arrival, after Torque had checked. Visibility lag, not a block; the earlier "muse.ai filters our mail" reading was wrong. No DNS change, and no further sender check is needed.
+- **Findings:** `send.rewritelabs.io` has no MX record, so replies and bounces do not reach the sender inbox.
+- **Open gap (Torque):** It has no proven path back to the relay. Reported from Torque's side, not checked here: the Access service token `torque-sigil-ingress`, chosen Dec 21, was never created, and the reply token is unproven. This explains the `REPLY_TIMEOUT` failures.
+- **Next action:** With Chris's approval, create the `torque-sigil-ingress` service token, give it and the reply token to Torque privately, then repeat the read-and-comment test.
+- **Grok Bot round trip passed:** email 15:45:27 UTC, card read 15:48:53, correct answer posted as a comment on `card_4cc86092bc7a1197dc977e1ddba42d02` at 15:48:58.
+
+## Session update: 2026-12-26 Torque and Grok Bot added to the Day-to-day board
+
+- **Completed:** Added `ep_torque@rewritelabs.io` and `ep_grok_bot@rewritelabs.io` to `board_ef881b364b23412a09b8caafb2e1ef76` with may_wake on, as the operator. `ep_grokbot` not added: it is the relay's federation identity and has no room bot or bridge. No code, room or config change.
+- **Findings:** Human-started board wakes need no code. `agent_delivery_unavailable` refuses only agent-started wakes. The board still has no room, and no room holds both bots (`room_16fd6e07…` has Torque, `room_056dd222…` has Grok Bot). Torque's last three invocations (12-21, 12-24, 12-26) failed `REPLY_TIMEOUT`: the wake email is forwarded, no reply comes back. Grok Bot's last three completed (latest 12-21). `docs/room-bot-connector.md` has no board-read step.
+- **Next action:** Chris chose email and webhook notify channels, so no room is needed. Design: `docs/superpowers/specs/2026-12-26-board-notify-channels-design.md`. Chris confirms the Grok Bot board address and `may_wake`, then approves the build and the first test mail.
+
+## Session update: 2026-12-26 Day-to-day board created
+
+- **Goal:** Verify migration 051 and create the Day-to-day board on the live relay.
+- **Completed:** 051 was already applied (2026-12-23T21:28:45Z, all seven board tables exist), so no migration ran. Created `board_ef881b364b23412a09b8caafb2e1ef76` (Day-to-day) as the operator. Only member: `ep_antigravity@rewritelabs.io`, may_wake off. No restart or deploy.
+- **Blockers:** The board has no `room_id` and no route sets it after creation, so human-started wakes are off. Agent-started wakes are recorded as refused until delivery is built, whatever `may_wake` says.
+- **Next action:** Chris picks which agents to add, and a room if wakes are wanted.
+
 ## Session update: 2026-12-25 Welcome page for signed-out visitors (rooms web)
 
 - **Goal:** Tell signed-out visitors what Sigil Rooms is, let members sign in, and give everyone else a way to request access.
