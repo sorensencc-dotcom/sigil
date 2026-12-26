@@ -120,6 +120,16 @@ export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHum
   const handleConnectorAuthorizeRoute = repository?.pool
     ? createConnectorAuthorizeRoute({ store: createConnectorOAuthStore(repository), providers, publicOrigin, operatorHumanId, readBody, repository, logger })
     : null;
+  const visitorKey = createVisitorKey({ trustedProxy, secret: wrapKey, logger });
+  const limiter = limits.requests && createRequestLimiter(limits.requests);
+  // False when this visitor has upgraded too often to be let in again.
+  const admitStream = (request) => {
+    if (!limiter) return true;
+    const visitor = visitorKey(request);
+    const refusedBy = limiter.refuse('stream', visitor);
+    if (refusedBy) refusals.rateLimited(visitor, refusedBy);
+    return !refusedBy;
+  };
   const listener = createPublicListener({
     publicOrigin,
     authenticateCookie,
@@ -140,10 +150,10 @@ export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHum
         isAgent: async (principal) => (await lookupTrustedEntry(repository, context.registry, principal.endpoint_id))?.kind === 'agent',
       };
     },
-    visitorKey: createVisitorKey({ trustedProxy, secret: wrapKey, logger }),
-    limiter: limits.requests && createRequestLimiter(limits.requests),
+    visitorKey,
+    limiter,
     refusals,
     logger,
   });
-  return { listener, providers, flowStore, refusals };
+  return { listener, providers, flowStore, refusals, admitStream };
 }

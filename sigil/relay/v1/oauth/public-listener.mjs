@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { checkCookieCsrf } from './csrf.mjs';
 import { matchBoardRoute } from '../boards.mjs';
 import { matchAdminRoute } from './admin-routes.mjs';
+import { parseCookies, SESSION_COOKIE } from './cookies.mjs';
 
 export const json = (response, status, body) => {
   response.writeHead(status, { 'content-type': 'application/json' });
@@ -90,11 +91,12 @@ export function createPublicListener({ publicOrigin, authenticateCookie, handleO
       if (!route) return notFound(response);
       // Before the body is read and before any database work.
       const visitor = visitorKey(request);
-      const refusedBy = limiter?.refuse(OPEN_ROUTES.has(route) ? 'open' : 'session', visitor);
-      if (refusedBy) {
-        refusals?.rateLimited(visitor, refusedBy);
+      const refused = (limit) => {
+        refusals?.rateLimited(visitor, limit);
         return tooManyRequests(response);
-      }
+      };
+      const refusedBy = limiter?.refuse(OPEN_ROUTES.has(route) ? 'open' : 'session', visitor);
+      if (refusedBy) return refused(refusedBy);
       // Start is a form POST. A login gateway in front of the relay (Cloudflare
       // Access) replays it as a GET after its own sign-in, which lost the POST.
       // Send the browser back to the sign-in page so one more click works.
@@ -114,8 +116,20 @@ export function createPublicListener({ publicOrigin, authenticateCookie, handleO
         if (handleConnectorAuthorizeRoute && await handleConnectorAuthorizeRoute({ request, response, parsedUrl, principal: await authenticateCookie(request) })) return;
         return notFound(response);
       }
-      const principal = await authenticateCookie(request);
+      // With no session cookie there is nothing to look up, so nothing to count.
+      const lookup = parseCookies(request.headers.cookie)[SESSION_COOKIE] ? limiter?.startLookup(visitor) : null;
+      if (lookup?.refusedBy) return refused(lookup.refusedBy);
+      let found = null;
+      let principal;
+      try {
+        principal = await authenticateCookie(request);
+        found = Boolean(principal);
+      } finally {
+        lookup?.settle(found);
+      }
       if (!principal) return json(response, 401, { code: 'UNAUTHENTICATED', message: 'Authentication required', details: {} });
+      const fullBy = limiter?.admitSession();
+      if (fullBy) return refused(fullBy);
       if (!checkCookieCsrf(request, publicOrigin)) return json(response, 403, { code: 'CSRF_REJECTED', message: 'Forbidden', details: {} });
       if (request.method === 'POST' && UPLOAD_PATH.test(parsedUrl.pathname)) liftArrivalLimit();
       const handler = route === 'oauth_session' ? handleOAuthSessionRoute : route === 'contacts' ? handleContactsRoute : route === 'boards' ? handleBoardRoute : route === 'admin' ? handleAdminRoute : handleRoomRoute;

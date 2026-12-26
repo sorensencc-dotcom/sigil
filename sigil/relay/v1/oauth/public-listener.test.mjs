@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createPublicListener, matchPublicRoute } from './public-listener.mjs';
+import { createRequestLimiter } from './public-limits.mjs';
+import { SESSION_COOKIE } from './cookies.mjs';
 
 const O = 'https://rooms.example.com';
 
@@ -214,7 +216,7 @@ test('every answer forbids caching and content sniffing, unless the route says o
   const t = await start({
     handleContactsRoute: async () => { throw new Error('boom'); },
     handleBoardRoute: async ({ response }) => { response.writeHead(200, { 'cache-control': 'private, max-age=60' }); response.end(); return true; },
-    limiter: { refuse: (kind, visitor) => (visitor === 'ip:flood' ? 'visitor' : null) },
+    limiter: { refuse: (kind, visitor) => (visitor === 'ip:flood' ? 'visitor' : null), admitSession: () => null },
     visitorKey: (request) => request.headers['x-test-visitor'] ?? null,
   });
   try {
@@ -274,5 +276,30 @@ test('routes that need no session are limited apart from the rest, and an unknow
     kinds.length = 0;
     await t.send('GET', '/v1/health');
     assert.deepEqual(kinds, []);
+  } finally { await t.close(); }
+});
+
+test('made-up session cookies cannot lock out a signed-in visitor, and cost a bounded number of lookups', async () => {
+  const limiter = createRequestLimiter({
+    open: { perVisitor: 100, total: 100 }, session: { perVisitor: 100, total: 3 }, unauthenticated: { perVisitor: 2, total: 4 },
+  }, { now: () => 0 });
+  const lookups = [];
+  const t = await start({
+    limiter,
+    visitorKey: (request) => request.headers['x-test-visitor'],
+    authenticateCookie: async (request) => {
+      lookups.push(request.headers.cookie);
+      return request.headers.cookie?.includes('=good') ? { endpoint_id: 'e1' } : null;
+    },
+  });
+  const me = (visitor, cookie) => t.send('GET', '/v1/auth/me', { 'x-test-visitor': visitor, ...(cookie ? { cookie: `${SESSION_COOKIE}=${cookie}` } : {}) });
+  try {
+    for (let i = 0; i < 10; i += 1) await me(`ip:anon${i}`);
+    lookups.length = 0;
+    for (const visitor of ['ip:a', 'ip:b']) for (let i = 0; i < 5; i += 1) await me(visitor, 'forged');
+    assert.equal(lookups.length, 4);
+    assert.equal((await me('ip:a', 'forged')).status, 429);
+    for (let i = 0; i < 3; i += 1) assert.equal((await me('ip:signed-in', 'good')).status, 200);
+    assert.equal((await me('ip:signed-in', 'good')).status, 429);
   } finally { await t.close(); }
 });

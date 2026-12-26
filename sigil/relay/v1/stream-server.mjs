@@ -33,12 +33,19 @@ export const REVOKED_CLOSE_CODE = 4401;
 // Normal, going away, and no status (what a bare close() sends).
 const CLEAN_CLOSE_CODES = new Set([1000, 1001, 1005]);
 
-export function createStreamServer({ server, authenticate, tokenHashes, ticketStore = null, allowedOrigins = [], logger = null, repository = null, livenessIntervalMs = 60_000, publicServer = null, publicOrigin = null } = {}) {
+export function createStreamServer({ server, authenticate, tokenHashes, ticketStore = null, allowedOrigins = [], logger = null, repository = null, livenessIntervalMs = 60_000, publicServer = null, publicOrigin = null, admitPublicStream = null } = {}) {
   const authenticateRequest = authenticate ?? (tokenHashes ? createBearerAuthenticator(tokenHashes) : () => null);
   const wss = new WebSocketServer({ server, path: '/v1/stream' });
   // The public (cookie-login) listener is ticket-only. It shares every socket
   // index below, so frames reach its sockets exactly like loopback ones.
-  const publicWss = publicServer ? new WebSocketServer({ server: publicServer, path: '/v1/stream' }) : null;
+  const publicWss = publicServer ? new WebSocketServer({
+    server: publicServer,
+    path: '/v1/stream',
+    // Refused before the handshake, so before any ticket or database work.
+    verifyClient: ({ req }, done) => (!admitPublicStream || admitPublicStream(req)
+      ? done(true)
+      : done(false, 429, 'Too Many Requests', { 'retry-after': '60' })),
+  }) : null;
   // endpoint_id -> Set<socket>, in connection order. A closing socket removes
   // only itself, so a listener connected earlier keeps working.
   const clients = new Map();

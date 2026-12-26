@@ -504,7 +504,7 @@ async function cmdRelayUp(argv) {
   } else if (enableMockOAuth) {
     throw new Error('sigil relay up: --enable-mock-oauth requires --public-origin');
   }
-  const stream = createStreamServer({ server: streamHttpServer, authenticate: bearerAuth, ticketStore, allowedOrigins, logger: relayLogger, repository, publicServer, publicOrigin: publicOrigin ?? null });
+  const stream = createStreamServer({ server: streamHttpServer, authenticate: bearerAuth, ticketStore, allowedOrigins, logger: relayLogger, repository, publicServer, publicOrigin: publicOrigin ?? null, admitPublicStream: publicStack?.admitStream ?? null });
   registryRefresh = startRegistryRefresh({
     registryPath,
     registry,

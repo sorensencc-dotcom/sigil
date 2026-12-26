@@ -10,6 +10,14 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Blockers:** None.
 - **Next action:** Review and merge the PR, then close #276 if nothing else is wanted.
 
+## Session update: 2026-12-26 Browser listener gaps (#487)
+
+- **Goal:** Close the four gaps listed in #487 before Cloudflare Access is removed.
+- **Completed:** On `fix/487-listener-gaps`: signed-in shared limit counts only checked sessions, made-up cookies have their own limits, `/v1/stream` upgrades are limited per visitor, `relay.trusted_proxy` in the service config, counts in loopback `GET /v1/health`.
+- **Tests:** Focused suites pass. Live Postgres gate: one failure, the sign-in end-to-end test, which passed after building the web client.
+- **Blockers:** None.
+- **Next action:** Review and merge the PR. Edge rate rules and a real-browser check behind Cloudflare are still open.
+
 ## Session update: 2026-12-25 Welcome page for signed-out visitors (rooms web)
 
 - **Goal:** Tell signed-out visitors what Sigil Rooms is, let members sign in, and give everyone else a way to request access.

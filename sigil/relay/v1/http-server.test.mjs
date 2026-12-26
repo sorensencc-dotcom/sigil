@@ -78,6 +78,24 @@ test('GET /v1/health shows stream drop counts to a loopback Host only, even whil
   for (const result of proxied) assert.deepEqual(result, { status: 503, body: { status: 'degraded', db: 'unavailable' } });
 });
 
+test('GET /v1/health shows the public listener counts to a loopback Host only', async () => {
+  const counters = { 'sigil_public_rate_limited_total{limit=visitor}': 2, 'sigil_sign_in_total{method=passkey,outcome=ok}': 1, 'sigil_other_total{}': 9 };
+  const server = createRelayServer({ registry: new Map(), resendMetrics: { counters: () => counters } });
+  await new Promise((resolve) => server.listen(0, resolve));
+  const { port } = server.address();
+  const health = (host) => new Promise((resolve, reject) => {
+    http.get({ port, path: '/v1/health', headers: { host } }, (response) => {
+      let body = ''; response.on('data', (chunk) => { body += chunk; }); response.on('end', () => resolve(JSON.parse(body)));
+    }).on('error', reject);
+  });
+  const local = await health(`127.0.0.1:${port}`);
+  const proxied = await health('relay.example.test');
+  await new Promise((resolve) => server.close(resolve));
+  const { 'sigil_other_total{}': _, ...shown } = counters;
+  assert.deepEqual(local.public_listener, shown);
+  assert.equal(proxied.public_listener, undefined);
+});
+
 test('HTTP relay accepts signed envelope and returns request ID', async () => {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
   const envelope = JSON.parse(fs.readFileSync(new URL('../../contracts/v1/envelope.example.json', import.meta.url)));
