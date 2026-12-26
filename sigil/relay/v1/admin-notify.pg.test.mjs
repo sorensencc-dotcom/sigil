@@ -77,7 +77,7 @@ test('listener reconnects after its backend is terminated and calls onReconnect'
   const listener = await startAdminListener({ pool, onMessage: received.push, onReconnect: () => { reconnects += 1; }, logger: null, backoffMs: 100 });
   t.after(() => listener.close());
 
-  const { rows } = await pool.query('SELECT pid FROM pg_stat_activity WHERE application_name = $1 ORDER BY backend_start DESC LIMIT 1', [ADMIN_LISTENER_APPLICATION_NAME]);
+  const { rows } = await pool.query('SELECT pid FROM pg_stat_activity WHERE application_name = $1 AND datname = current_database() ORDER BY backend_start DESC LIMIT 1', [ADMIN_LISTENER_APPLICATION_NAME]);
   assert.equal(rows.length, 1);
   await pool.query('SELECT pg_terminate_backend($1)', [rows[0].pid]);
   const deadline = Date.now() + 5000;
