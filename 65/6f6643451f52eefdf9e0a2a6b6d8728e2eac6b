@@ -1,0 +1,57 @@
+.trail/learnings/2026-12-26-charge-the-shared-signed-in-limit-chris-2.md
+  s_8466c7e34e307b::t_9003f2ed18af6f 1-22
+.trail/learnings/2026-12-26-charge-the-shared-signed-in-limit-chris.md
+  s_8466c7e34e307b::t_cc457cb8444b07 1-29
+CHANGELOG.md
+  s_8466c7e34e307b::t_ee0856e1f9bc70 9-11
+STATUS.md
+  s_8466c7e34e307b::t_b99d108b74e716 13-20
+docs/service-config.md
+  s_8466c7e34e307b::t_edd0b6e5628549 81
+docs/threat-model.md
+  s_8466c7e34e307b::t_a91c5c5ce22206 45-50,55-59
+sigil/cli/service-config.mjs
+  s_8466c7e34e307b::t_ba4fce59797844 99-105,333
+sigil/cli/service-config.test.mjs
+  s_8466c7e34e307b::t_c6b1dc964b9920 350-358
+sigil/cli/sigil.mjs
+  s_8466c7e34e307b::t_90fa26c265c326 507
+sigil/relay/v1/http-server.mjs
+  s_8466c7e34e307b::t_2646d28ed75d5e 57-58,318-319,321-323
+sigil/relay/v1/http-server.test.mjs
+  s_8466c7e34e307b::t_c1a845834d41a1 81-98
+sigil/relay/v1/metrics.mjs
+  s_8466c7e34e307b::t_98f095a3b48a37 21-22
+sigil/relay/v1/oauth/public-limits.mjs
+  s_8466c7e34e307b::t_3bdd129b1980d8 23,25-29,38-45,49-60,64-65,67,71-102
+sigil/relay/v1/oauth/public-limits.test.mjs
+  s_8466c7e34e307b::t_8cb04853c1c78c 5,39-74
+sigil/relay/v1/oauth/public-listener.mjs
+  s_8466c7e34e307b::t_3ede2717af9850 6,94-95,97-99,119-129,131-132
+sigil/relay/v1/oauth/public-listener.test.mjs
+  s_8466c7e34e307b::t_08016448c553f1 5-6,219,281-305
+sigil/relay/v1/oauth/wiring.mjs
+  s_8466c7e34e307b::t_4f7b171ae2b431 123-132,153-154,158
+sigil/relay/v1/oauth/wiring.test.mjs
+  s_8466c7e34e307b::t_2641c547c09b83 194-204
+sigil/relay/v1/stream-server.mjs
+  s_8466c7e34e307b::t_8e6ae53cfa9519 36,41-48
+sigil/relay/v1/stream-server.test.mjs
+  s_8466c7e34e307b::t_d98ebac5fe0901 407-427
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "656f6643451f52eefdf9e0a2a6b6d8728e2eac6b",
+  "prompts": {},
+  "sessions": {
+    "s_8466c7e34e307b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "33a5d225-b325-4f4e-ade4-b628e9706316",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
