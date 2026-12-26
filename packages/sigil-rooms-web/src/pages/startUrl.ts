@@ -29,3 +29,8 @@ export function parseProviders(body: unknown): SignInProvider[] {
 export function parsePasskeys(body: unknown): boolean {
   return (body as { passkeys?: unknown } | null)?.passkeys === true;
 }
+
+/** True only when the relay says it takes POST /v1/access-requests. */
+export function parseAccessRequests(body: unknown): boolean {
+  return (body as { access_requests?: unknown } | null)?.access_requests === true;
+}

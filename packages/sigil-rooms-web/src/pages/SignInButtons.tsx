@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import { parsePasskeys, parseProviders, startUrl, FALLBACK_PROVIDERS, type SignInProvider } from './startUrl';
+import { parseAccessRequests, parsePasskeys, parseProviders, startUrl, FALLBACK_PROVIDERS, type SignInProvider } from './startUrl';
 import { PasskeyError, passkeysAvailable, signInWithPasskey } from '../auth/passkey';
 
 export interface SignInOptions {
   providers: SignInProvider[];
   /** The relay takes passkeys. The page still checks the browser can use them. */
   passkeys: boolean;
+  /** The relay takes access requests from signed-out visitors. */
+  accessRequests: boolean;
 }
 
 /** Reads which sign-in methods the relay offers. Null until known. */
@@ -14,12 +16,12 @@ export function useSignInProviders(): SignInOptions | null {
   useEffect(() => {
     let live = true;
     (async () => {
-      let next: SignInOptions = { providers: FALLBACK_PROVIDERS, passkeys: false };
+      let next: SignInOptions = { providers: FALLBACK_PROVIDERS, passkeys: false, accessRequests: false };
       try {
         const response = await fetch('/v1/auth/providers', { credentials: 'same-origin', headers: { accept: 'application/json' } });
         if (response.ok) {
           const body: unknown = await response.json();
-          next = { providers: parseProviders(body), passkeys: parsePasskeys(body) };
+          next = { providers: parseProviders(body), passkeys: parsePasskeys(body), accessRequests: parseAccessRequests(body) };
         }
       } catch {
         // An older relay, or the relay is unreachable: offer GitHub as before.
@@ -103,7 +105,11 @@ function ProviderIcon({ name }: { name: string }) {
  * along as a hidden field and never touches the URL.
  */
 export function SignInButtons({ invite }: { invite?: string }) {
-  const options = useSignInProviders();
+  return <SignInList options={useSignInProviders()} invite={invite} />;
+}
+
+/** The same buttons for a page that has already read the sign-in options. */
+export function SignInList({ options, invite }: { options: SignInOptions | null; invite?: string }) {
   if (!options) return <div className="provider-list" aria-busy="true" />;
   // An invite is redeemed through a provider; a passkey belongs to someone already in.
   const showPasskey = options.passkeys && invite === undefined && passkeysAvailable();
