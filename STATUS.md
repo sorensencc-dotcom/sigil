@@ -2,6 +2,14 @@
 
 Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent entries here; move the oldest to the archive when adding a new one.
 
+## Session update: 2026-12-27 Pre-push gate and passkey review follow-ups
+
+- **Goal:** Stop pushes from stalling on low memory, long Postgres suites and constant rebasing, then review the passkey sign-in branch.
+- **Completed:** Tiered pre-push gate (#306): tracked `.githooks/`, `sigil/scripts/prepush-tier.mjs`, and the TLA+ model `verify/pre-push-gate` with eight configs. The model found that a CI path filter must take the union of gates over every touched area; `ci-changes.mjs` and the model check in CI are on main. Reviewed passkey sign-in (#440, merged, CI green) and merged the three follow-ups in #453: reject a registration credential whose type is not `public-key`, plus two code comments (always-zero counters give no clone signal; the challenge store is per relay instance).
+- **Tests:** Passkey and OAuth route suites: 41 pass. Full `npm test` through the pre-push gate: 3054 pass, 0 fail, 443 skipped.
+- **Open:** The low-RAM preflight message in `sigil/scripts/prepush-preflight.mjs` does not name the node process janitor (`C:\dev\utilities\node-process-janitor.ps1 -Apply`, documented in the toolforge `AGENTS.md`) or the `llama-server` suspend tip. Not changed.
+- **Next action:** Optional: name the janitor in the preflight message and add a sigil learning for it. This file holds more than six entries; the oldest still need moving to `docs/status-archive/`.
+
 ## Session update: 2026-12-26 Torque signs in with its Access service token alone
 
 - **Goal:** Let Torque read a board card and comment, and answer room invocations, through `sigil-ingress.rewritelabs.io`. Its test card `card_ed0cdea6c82c2c2bfca40e28fa04b622` got no comment.
