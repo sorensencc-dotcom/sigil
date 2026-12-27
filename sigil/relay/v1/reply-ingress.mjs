@@ -72,7 +72,8 @@ export function createReplyIngress({ gate, readGate = null, boardGate = null, ma
     const bearer = typeof bearerHeader === 'string' && bearerHeader.startsWith('Bearer ') ? bearerHeader.slice(7) : '';
     let tokenMatch = null;
     if (typeof tokenMatcher === 'function') {
-      try { tokenMatch = await tokenMatcher(bearer); } catch (error) {
+      // The request goes along for the Cloudflare Access path (access-identity.mjs).
+      try { tokenMatch = await tokenMatcher(bearer, request); } catch (error) {
         logger?.error?.({ event: 'reply_ingress_auth_failed', code: error?.code ?? null });
         response.writeHead(503, { 'content-type': 'application/json' });
         return response.end(JSON.stringify({ code: 'DATABASE_UNAVAILABLE', message: 'Rooms temporarily unavailable', details: {} }));

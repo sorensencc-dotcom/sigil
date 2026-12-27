@@ -8,10 +8,10 @@ import { spawnSync, execFileSync, execSync, spawn } from 'node:child_process';
 
 const sigilCli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'sigil.mjs');
 
-function run(args) {
+function run(args, env = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sigil-relay-flags-test-'));
   execFileSync(process.execPath, [sigilCli, 'init', 'alice'], { cwd, encoding: 'utf8' });
-  const result = spawnSync(process.execPath, [sigilCli, 'relay', 'up', '--port', '0', ...args], { cwd, encoding: 'utf8', timeout: 20_000 });
+  const result = spawnSync(process.execPath, [sigilCli, 'relay', 'up', '--port', '0', ...args], { cwd, encoding: 'utf8', timeout: 20_000, env: { ...process.env, ...env } });
   return { result, out: `${result.stderr}${result.stdout}` };
 }
 
@@ -28,6 +28,15 @@ test('relay up --trusted-proxy accepts only cloudflare and requires --public-ori
   const alone = run(['--trusted-proxy', 'cloudflare']);
   assert.equal(alone.result.status, 1, alone.out);
   assert.match(alone.out, /--trusted-proxy requires --public-origin/);
+});
+
+test('relay up refuses partial Cloudflare Access ingress config, and Access config without the ingress', () => {
+  const partial = run([], { SIGIL_INGRESS_ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com', SIGIL_INGRESS_ACCESS_AUD: '', SIGIL_INGRESS_ACCESS_BOTS: '' });
+  assert.equal(partial.result.status, 1, partial.out);
+  assert.match(partial.out, /SIGIL_INGRESS_ACCESS_TEAM_DOMAIN, SIGIL_INGRESS_ACCESS_AUD, SIGIL_INGRESS_ACCESS_BOTS must all be set, or none/);
+  const stray = run([], { SIGIL_INGRESS_ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com', SIGIL_INGRESS_ACCESS_AUD: 'a'.repeat(64), SIGIL_INGRESS_ACCESS_BOTS: 'client.access=torque' });
+  assert.equal(stray.result.status, 1, stray.out);
+  assert.match(stray.out, /SIGIL_INGRESS_ACCESS_\* is set but --ingress-origin is not/);
 });
 
 test('relay up --reconcile-kind rejects a malformed spec', () => {

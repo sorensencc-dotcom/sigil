@@ -113,14 +113,27 @@ Cloudflare Tunnel and Access).
   write, two invocation-scoped reads, and the board routes for boards the bot
   belongs to, never a whole room, a decision pick or a member change; the main bearer
   port and the stream port bind to loopback and are never tunneled; no route
-  trusts a forwarded header to decide who may sign in or what they may do.
+  trusts a forwarded header to decide who may sign in or what they may do. The
+  one exception is signed: for a bot listed in `SIGIL_INGRESS_ACCESS_BOTS`, the
+  reply ingress accepts Cloudflare Access's `Cf-Access-Jwt-Assertion` in place
+  of a reply token, after checking its RS256 signature against the team's keys
+  and its issuer, audience, expiry and service-token client ID. It never reads
+  the raw `CF-Access-Client-Id`. This is independent of `--trusted-proxy`, which
+  only reads `CF-Connecting-IP` on the cookie listener: a local process can set
+  any header on a loopback listener, but cannot sign an assertion.
   With `--trusted-proxy cloudflare` the cookie listener reads the visitor's
   address from `CF-Connecting-IP`, only to limit and count requests, and only
   while it listens on 127.0.0.1.
 - **Gaps:** this is a trusted party. Pick a provider you are willing to trust
   with room content, and do not log `/v1/stream` URLs. With `--trusted-proxy`
   on, anything on this host that connects to the cookie listener can claim any
-  visitor address, so let only `cloudflared` connect to it.
+  visitor address, so let only `cloudflared` connect to it. A bot that signs in
+  with its Access service token alone is only as safe as that token and the
+  Access policy: Cloudflare, not the relay, checks the secret. Anyone who can
+  read a valid assertion off the tunnel can replay it until its `exp`, as with
+  a stolen reply token. Disabling the bot (`sigil bot disable`) ends it at once;
+  deleting the service token in Cloudflare does not end assertions already
+  issued.
 
 ### Malware or another person on the host
 

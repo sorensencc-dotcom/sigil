@@ -51,6 +51,7 @@ import { createFloorWardenReadHandler } from '../relay/v1/floor-warden-reads.mjs
 import { createBoardIngressGate } from '../relay/v1/boards.mjs';
 import { createBoardWakeDispatcher } from '../relay/v1/board-wakes.mjs';
 import { createReplyTokenMatcher } from '../relay/v1/reply-token.mjs';
+import { createAccessMatcher, createAccessVerifier, createIngressMatcher, loadIngressAccessConfig } from '../relay/v1/access-identity.mjs';
 import { createFloorWardenGate } from '../relay/v1/floor-warden-gate.mjs';
 import { createFloorWardenReplyHandler } from '../relay/v1/floor-warden-replies.mjs';
 import { cmdBotAdd, cmdBotDisable, cmdBotToken } from './bot-commands.mjs';
@@ -88,7 +89,7 @@ Commands:
                                                             Run the agent daemon; --room-bridge answers room.message deliveries via a local CLI (claude, codex, or copilot), or via a local Ollama router (--router-* flags: model, Ollama URL, timeout, context messages, sole-agent fallback on|off, default on), or forwards them to the Floor Warden webhook (--room-bridge floor-warden: webhook URL and key read from the named environment variables; a receive-only identity from sigil bot add is enough), or sends a wake email that carries ids only (--room-bridge email: API key, sender and recipient read from the named environment variables)
   agentmail provision --identity path --installation-id id [--registry path] [--audit-output path]
                                                             Explicitly provision non-mailbox ep_ingress; creates no grants or inbox mapping
-  relay up [--registry path] [--port N] [--enable-mock-oidc] [--oidc-issuer-refresh-interval-ms N] [--domain domain] [--federation-mode sync|queue] [--federation-identity path] [--relay-request-freshness-ms N] [--room-system-identity path] [--browser-origin origin]... [--approval-origin origin]... [--rp-id host] [--room-human-identity path] [--public-origin origin] [--public-port N] [--trusted-proxy cloudflare] [--enable-mock-oauth] [--room-key-wrap-key env_var] [--floor-warden-reply-token-env env_var [--floor-warden-reply-token-next-env env_var]] [--room-bot-key-wrap-key env_var] [--ingress-origin https_origin] [--ingress-port N] [--ingress-rate-per-minute N] [--ingress-allow-global-token] [--reconcile-kind endpoint_id=kind]... [--p2p [--p2p-identity path] [--p2p-listen multiaddr] [--p2p-no-mdns]] Run a local relay; --room-system-identity is a dedicated identity file (endpoint ep_relay_system, owner relay_system) that signs room.event envelopes, without it rooms emit no events and the router route answers 503 --browser-origin is an exact origin a browser may call from (repeatable; default none); --approval-origin is an exact origin whose page may complete a WebAuthn approval (repeatable, or SIGIL_APPROVAL_ORIGINS comma-separated; default the relay's own origin; a set list replaces that default, so list the relay's origin too if /approve should keep working);--rp-id is the WebAuthn rpId approvals are signed for (or SIGIL_RP_ID; default the relay's hostname);--room-human-identity is the human identity file the relay signs POST /v1/rooms/{id}/messages with (its key must match the registry key; without it the route answers 503); --public-origin requires --room-human-identity; --room-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps provisioned humans' signing keys (pass the same name to "human add"); --floor-warden-reply-token-env names the environment variable holding the Floor Warden reply token (at least 32 characters; the reply route POST /v1/rooms/{id}/replies exists only when this is set; --floor-warden-reply-token-next-env names a second variable accepted during rotation); --room-bot-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps room bots' signing keys; --ingress-origin enables the loopback reply ingress; --ingress-port overrides the relay port plus 5; --ingress-rate-per-minute defaults to 120; --ingress-allow-global-token enables the legacy global token on the ingress; --reconcile-kind sets one endpoint's Postgres kind to the registry file's kind after a REGISTRY_CONFLICT. If you front the relay with a proxy, do not log request URLs for /v1/stream: they carry single-use tickets (blocks; Ctrl+C to stop; set SIGIL_STREAM_SEQ_ENABLED=1 to stamp stream sequences)
+  relay up [--registry path] [--port N] [--enable-mock-oidc] [--oidc-issuer-refresh-interval-ms N] [--domain domain] [--federation-mode sync|queue] [--federation-identity path] [--relay-request-freshness-ms N] [--room-system-identity path] [--browser-origin origin]... [--approval-origin origin]... [--rp-id host] [--room-human-identity path] [--public-origin origin] [--public-port N] [--trusted-proxy cloudflare] [--enable-mock-oauth] [--room-key-wrap-key env_var] [--floor-warden-reply-token-env env_var [--floor-warden-reply-token-next-env env_var]] [--room-bot-key-wrap-key env_var] [--ingress-origin https_origin] [--ingress-port N] [--ingress-rate-per-minute N] [--ingress-allow-global-token] [--reconcile-kind endpoint_id=kind]... [--p2p [--p2p-identity path] [--p2p-listen multiaddr] [--p2p-no-mdns]] Run a local relay; --room-system-identity is a dedicated identity file (endpoint ep_relay_system, owner relay_system) that signs room.event envelopes, without it rooms emit no events and the router route answers 503 --browser-origin is an exact origin a browser may call from (repeatable; default none); --approval-origin is an exact origin whose page may complete a WebAuthn approval (repeatable, or SIGIL_APPROVAL_ORIGINS comma-separated; default the relay's own origin; a set list replaces that default, so list the relay's origin too if /approve should keep working);--rp-id is the WebAuthn rpId approvals are signed for (or SIGIL_RP_ID; default the relay's hostname);--room-human-identity is the human identity file the relay signs POST /v1/rooms/{id}/messages with (its key must match the registry key; without it the route answers 503); --public-origin requires --room-human-identity; --room-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps provisioned humans' signing keys (pass the same name to "human add"); --floor-warden-reply-token-env names the environment variable holding the Floor Warden reply token (at least 32 characters; the reply route POST /v1/rooms/{id}/replies exists only when this is set; --floor-warden-reply-token-next-env names a second variable accepted during rotation); --room-bot-key-wrap-key names the environment variable holding the 32-byte base64 key that unwraps room bots' signing keys; --ingress-origin enables the loopback reply ingress; --ingress-port overrides the relay port plus 5; --ingress-rate-per-minute defaults to 120; --ingress-allow-global-token enables the legacy global token on the ingress; SIGIL_INGRESS_ACCESS_TEAM_DOMAIN, SIGIL_INGRESS_ACCESS_AUD and SIGIL_INGRESS_ACCESS_BOTS (<access_client_id>=<bot_id>,...) together let those bots call the ingress with a verified Cloudflare Access service-token assertion and no reply token; --reconcile-kind sets one endpoint's Postgres kind to the registry file's kind after a REGISTRY_CONFLICT. If you front the relay with a proxy, do not log request URLs for /v1/stream: they carry single-use tickets (blocks; Ctrl+C to stop; set SIGIL_STREAM_SEQ_ENABLED=1 to stamp stream sequences)
   relay well-known generate --identity path --domain domain --endpoint url [--ws-endpoint url] [--sign [--ttl seconds]] [--output path]
                                                             Emit this relay's .well-known/sigil discovery document from a designated endpoint identity
   oidc-issuer add <issuer> --client-id id [--label text] [--assurance level] [--database-url url]
@@ -296,6 +297,8 @@ async function cmdRelayUp(argv) {
   const databaseUrl = opt(args, ['database-url']) ?? process.env.SIGIL_DATABASE_URL;
   const ingressOrigin = opt(args, ['ingress-origin']);
   const ingressAllowGlobalToken = Boolean(args.values['ingress-allow-global-token']);
+  const ingressAccess = loadIngressAccessConfig(process.env);
+  if (ingressAccess && ingressOrigin === undefined) throw new Error('sigil relay up: SIGIL_INGRESS_ACCESS_* is set but --ingress-origin is not');
   const ingressRateRaw = opt(args, ['ingress-rate-per-minute']);
   const ingressRatePerMinute = ingressRateRaw === undefined ? 120 : Number(ingressRateRaw);
   const ingressPortRaw = opt(args, ['ingress-port']);
@@ -582,15 +585,20 @@ async function cmdRelayUp(argv) {
   let ingressListener = null;
   let ingressAddress = null;
   if (ingressOrigin) {
-    const ingressMatch = createReplyTokenMatcher({ repository, globalTokens: floorWardenReplies?.tokens, allowGlobal: ingressAllowGlobalToken, logger: relayLogger });
+    const replyTokenMatch = createReplyTokenMatcher({ repository, globalTokens: floorWardenReplies?.tokens, allowGlobal: ingressAllowGlobalToken, logger: relayLogger });
+    // Bots listed in SIGIL_INGRESS_ACCESS_BOTS may authenticate with their
+    // Cloudflare Access service token alone; every other caller needs a reply token.
+    const ingressMatch = ingressAccess
+      ? createIngressMatcher({ replyToken: replyTokenMatch, access: createAccessMatcher({ verify: createAccessVerifier(ingressAccess), bots: ingressAccess.bots, logger: relayLogger }) })
+      : replyTokenMatch;
     const ingressGate = createFloorWardenGate({
-      match: ingressMatch,
+      match: replyTokenMatch,
       handler: createFloorWardenReplyHandler({ repository, botSigner, buildAcceptOptions }),
       distinguishEndpointPrincipal: false,
       logger: relayLogger,
     });
     const ingressReadGate = createFloorWardenGate({
-      match: ingressMatch,
+      match: replyTokenMatch,
       handler: createFloorWardenReadHandler({ repository }),
       distinguishEndpointPrincipal: false,
       logger: relayLogger,
@@ -732,6 +740,7 @@ async function cmdRelayUp(argv) {
   if (ingressAddress) {
     console.log(`Reply ingress origin: ${ingressOrigin}`);
     console.log(`Reply ingress listener: 127.0.0.1:${ingressAddress.port}`);
+    if (ingressAccess) console.log(`Reply ingress accepts Cloudflare Access service tokens alone for ${ingressAccess.bots.size} bot(s): ${[...ingressAccess.bots.values()].join(', ')}`);
   }
   if (publicAddress) {
     console.log(`Public origin: ${publicOrigin}`);

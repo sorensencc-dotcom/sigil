@@ -36,14 +36,14 @@ The listener binds `127.0.0.1` only. The relay listener, the stream listener, an
 |---|---|
 | Default ingress port | `8796`, which is the relay port plus 5 at relay port `8791` |
 | Override flag | `--ingress-port` |
-| Credential | A per-bot reply token. Each token works for one `bot_id`. |
+| Credential | A per-bot reply token. Each token works for one `bot_id`. A bot listed in `SIGIL_INGRESS_ACCESS_BOTS` may instead send only its Cloudflare Access service token; see [Cloudflare Access service tokens alone](#cloudflare-access-service-tokens-alone). |
 | Global token | Refused unless you pass `--ingress-allow-global-token`, and always refused for reads. The relay prints a startup warning when you do. |
 | Ingress-wide limit | 120 requests per minute for all callers. Override with `--ingress-rate-per-minute`. |
 | Board routes | `/v1/boards` is served with the bot's own token, for boards the bot belongs to. It has its own ingress-wide count and a limit of 60 calls a minute per bot, apart from replies. See `docs/boards.md`. |
 | Per-bot limit | 30 requests per minute for each bot, reads and replies together. This is a constant. |
 | Limit response | `429 RATE_LIMITED` with `Retry-After: 60` |
 
-The relay refuses to start unless the relay, stream, public, and ingress ports are four distinct values. The ingress also answers `401 UNAUTHENTICATED` for every token that does not match. It never reads `X-Forwarded-For` or any provider identity header.
+The relay refuses to start unless the relay, stream, public, and ingress ports are four distinct values. The ingress also answers `401 UNAUTHENTICATED` for every token that does not match. It never reads `X-Forwarded-For` or an unsigned provider identity header. The one provider header it reads is the signed `Cf-Access-Jwt-Assertion`, and only for bots listed in `SIGIL_INGRESS_ACCESS_BOTS`, after checking its signature.
 
 The 120 requests per minute limit is one shared bucket, so a flood can lock out the real caller. Add the Cloudflare WAF rule below to control floods.
 
@@ -118,6 +118,31 @@ Optionally add `--expires-in-days <n>`. Put the token in the Grok bot's secret s
 ```powershell
 sigil bot token list --bot-id <bot-id>
 ```
+
+## Cloudflare Access service tokens alone
+
+Some bot hosts can send only one secret to a hostname. Muse is one: its egress proxy refuses a request that matches two vault secrets for the same host. Torque runs on Muse, so it sends its Access service token and no reply token. For a bot listed here, a verified Access assertion is enough.
+
+Set all three variables in the relay's environment, or none. A partial or malformed set stops `sigil relay up` at startup. With `sigil service`, put them in a file listed in `secrets.env_files` (for example `floor-warden.env`), or in Doppler (`sigil/dev`). None is a secret: they are identifiers. The service token's client secret never goes here.
+
+| Variable | Value |
+|---|---|
+| `SIGIL_INGRESS_ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com`, with no trailing slash. Zero Trust, Settings, Custom Pages shows the team name. |
+| `SIGIL_INGRESS_ACCESS_AUD` | The **Application Audience (AUD) Tag** of the Access application in front of the ingress hostname. Zero Trust, Access, Applications, the app, Additional settings. |
+| `SIGIL_INGRESS_ACCESS_BOTS` | `<client_id>=<bot_id>`, comma-separated. The client ID is the service token's `CF-Access-Client-Id` (it ends in `.access`). The bot ID is the bot's `bot_id` in `floor_warden_bots`. |
+
+At startup the relay prints `Reply ingress accepts Cloudflare Access service tokens alone for N bot(s): <bot ids>`.
+
+What the relay checks, on every call with no `Authorization` header:
+
+- `Cf-Access-Jwt-Assertion` is an RS256 JWT signed by a key from `<team domain>/cdn-cgi/access/certs`. The keys are cached for an hour, and an unknown key id refetches them at most once a minute. If the keys cannot be fetched, the call gets `503`, never a pass.
+- `iss` is exactly the team domain, `aud` contains the AUD tag, `exp` is in the future, and `type` is `app`.
+- `sub` is empty and `common_name` is set, as for a service token. A person's Access login is refused.
+- `common_name` is a client ID in `SIGIL_INGRESS_ACCESS_BOTS`. The call then acts as that bot, and only that bot.
+
+Anything else is `401 UNAUTHENTICATED`, logged as `reply_ingress_access_refused` with a reason and no token or client ID. The relay never reads `CF-Access-Client-Id` or `CF-Access-Client-Secret` itself. A call with an `Authorization` header always takes the reply-token path, so a bad reply token never falls back to Access.
+
+To cut a bot off at once, run `sigil bot disable --bot-id <bot-id>`. Removing its line from `SIGIL_INGRESS_ACCESS_BOTS` and restarting the relay also works. Deleting or rotating the service token in Cloudflare stops new assertions, but one Cloudflare has already issued stays valid until its `exp`.
 
 ## Plant a canary token
 
