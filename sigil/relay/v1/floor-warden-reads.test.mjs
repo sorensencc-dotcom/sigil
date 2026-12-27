@@ -292,3 +292,24 @@ test('an Access assertion alone reads as its bot, with the same limit and audit 
   assert.deepEqual(reads.map((e) => [e.subjectId, e.payload.view, e.outcome, e.reason]), [['bot', 'thread', 'accepted', null], ['other', 'state', 'refused', 'INVOCATION_NOT_FOUND']]);
   assert.equal(JSON.stringify([reads, w.logs]).includes('secret plan'), false);
 });
+
+test('with an Access assertion alone, a disabled bot, a revoked endpoint and leaving the room still end access', async (t) => {
+  const w = await world(t, { access: accessMatcher() });
+  const row = await w.invoke(BOT);
+  const read = async (path) => {
+    const res = await fetch(`${w.ingressUrl}${path}`, { headers: { 'cf-access-jwt-assertion': accessAssertion('client-bot.access') } });
+    return codes({ status: res.status, body: await res.json() });
+  };
+  assert.equal((await read(statePath(row)))[0], 200);
+  const original = w.registry.get(BOT);
+  w.registry.set(BOT, { ...original, status: 'revoked' });
+  assert.deepEqual(await read(threadPath(row)), [403, 'ENDPOINT_REVOKED']);
+  w.registry.set(BOT, original);
+  const member = w.repository.lookupRoomMember;
+  w.repository.lookupRoomMember = async () => null;
+  assert.deepEqual(await read(statePath(row)), [404, 'ROOM_NOT_FOUND']);
+  w.repository.lookupRoomMember = member;
+  // sigil bot disable sets this status; the Access path has no token to revoke.
+  w.repository.lookupFloorWardenBot = async () => ({ bot_id: 'bot', endpoint_id: BOT, status: 'disabled' });
+  assert.deepEqual(await read(statePath(row)), [403, 'BOT_NOT_ON_ROSTER']);
+});
