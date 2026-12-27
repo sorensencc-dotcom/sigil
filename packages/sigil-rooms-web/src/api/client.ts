@@ -1,5 +1,6 @@
 import type { RelayKey } from '../verify/verifyRow';
 import type { Board, BoardMember, BoardWake, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
+import type { AdminHuman, AdminIdentity, AdminInvite, AdminList, AdminRoom, AdminRoomMember, AdminSession, NewAdminInvite } from './types';
 import type { AckResult, ReadCursor,AgentRoomInvite, Contact, CreatedAgentRoomInvite, CreatedRoomInvite, GrantableRole, JoinRequest, JoinRequestQueue, OwnJoinRequest, RoomInvite, Session, HistoryPage, Invocation, InvokableBy, Member, MentionPage, ResponseMode, Room, RoomSearchPage, SendResult, StopResult, TicketResult } from './types';
 
 export class ApiError extends Error {
@@ -74,7 +75,28 @@ export interface BoardApi {
   pickDecision(boardId: string, cardId: string, optionId: string, version: number): Promise<CardWrite>;
 }
 
-export interface ApiClient extends BoardApi {
+// The operator's lists and writes (README, "Sign in with Google or GitHub"). Cookie mode only. The relay
+// refuses everyone else, and refuses a write with PASSKEY_REQUIRED unless a passkey signed this session
+// in less than five minutes ago.
+export interface AdminApi {
+  adminHumans(): Promise<AdminList<AdminHuman>>;
+  adminIdentities(): Promise<AdminList<AdminIdentity>>;
+  adminSessions(): Promise<AdminList<AdminSession>>;
+  adminRooms(): Promise<AdminList<AdminRoom>>;
+  adminRoomMembers(roomId: string): Promise<AdminList<AdminRoomMember>>;
+  adminInvites(): Promise<AdminList<AdminInvite>>;
+  createAdminInvite(invite: NewAdminInvite): Promise<{ invite_id: string; token: string }>;
+  /** `revoked` is false when the invite was already used or revoked: nothing changed. */
+  revokeAdminInvite(inviteId: string): Promise<{ revoked: boolean }>;
+  revokeAdminIdentity(issuer: string, subject: string): Promise<void>;
+  suspendHuman(humanId: string): Promise<void>;
+  unsuspendHuman(humanId: string): Promise<void>;
+  /** Ends every session the person has. Answers with how many. */
+  endHumanSessions(humanId: string): Promise<number>;
+  removeRoomMember(roomId: string, endpointId: string): Promise<void>;
+}
+
+export interface ApiClient extends BoardApi, AdminApi {
   listRooms(): Promise<Room[]>;
   createRoom(name: string, description?: string): Promise<Room>;
   history(roomId: string, afterSeq: string, limit?: number): Promise<HistoryPage>;
@@ -223,6 +245,46 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
     },
     pickDecision(boardId, cardId, optionId, version) {
       return request('POST', `${cardPath(boardId, cardId)}/decision/pick`, { option_id: optionId, version });
+    },
+    adminHumans() {
+      return request('GET', '/v1/admin/humans');
+    },
+    adminIdentities() {
+      return request('GET', '/v1/admin/identities');
+    },
+    adminSessions() {
+      return request('GET', '/v1/admin/sessions');
+    },
+    adminRooms() {
+      return request('GET', '/v1/admin/rooms');
+    },
+    adminRoomMembers(roomId) {
+      return request('GET', `/v1/admin/rooms/members?room_id=${encodeURIComponent(roomId)}`);
+    },
+    adminInvites() {
+      return request('GET', '/v1/admin/invites');
+    },
+    createAdminInvite({ name, rooms, email }) {
+      // A blank address still goes out as a pin, so the relay refuses it. It never turns into an open link.
+      return request('POST', '/v1/admin/invites', { name, rooms, ...(email !== undefined ? { email, provider: 'google' } : {}) });
+    },
+    revokeAdminInvite(inviteId) {
+      return request('POST', '/v1/admin/invites/revoke', { invite_id: inviteId });
+    },
+    async revokeAdminIdentity(issuer, subject) {
+      await request<unknown>('POST', '/v1/admin/identities/revoke', { issuer, subject });
+    },
+    async suspendHuman(humanId) {
+      await request<unknown>('POST', '/v1/admin/humans/suspend', { human_id: humanId });
+    },
+    async unsuspendHuman(humanId) {
+      await request<unknown>('POST', '/v1/admin/humans/unsuspend', { human_id: humanId });
+    },
+    async endHumanSessions(humanId) {
+      return (await request<{ sessions: number }>('POST', '/v1/admin/sessions/revoke', { human_id: humanId })).sessions;
+    },
+    async removeRoomMember(roomId, endpointId) {
+      await request<unknown>('POST', '/v1/admin/rooms/remove-member', { room_id: roomId, endpoint_id: endpointId });
     },
     async listRooms() {
       return (await request<{ items: Room[] }>('GET', '/v1/rooms')).items;
