@@ -1,0 +1,28 @@
+docs/reply-ingress-runbook.md
+  s_1a6c70a831d2a8::t_5f768a79c0ab3c 126,130
+sigil/relay/v1/reply-ingress.pg.test.mjs
+  s_1a6c70a831d2a8::t_931ca7d8531ffd 28,156-157,173-188
+  s_1a6c70a831d2a8::t_fc8dc269cece44 189-190
+sigil/cli/sigil.mjs
+  s_1a6c70a831d2a8::t_632746798270ef 300-302,313
+sigil/cli/relay-up-flags.test.mjs
+  s_1a6c70a831d2a8::t_08b8509b5c1063 33-34,37-42
+STATUS.md
+  s_1a6c70a831d2a8::t_c47f7ee57db58f 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e8be165ba1d4bfcd181787e555deecf816d91ad5",
+  "prompts": {},
+  "sessions": {
+    "s_1a6c70a831d2a8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2c8bdb7d-ee5c-415f-8cc2-e5cd4d9ec720",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
