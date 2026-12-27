@@ -8,10 +8,10 @@ import { spawnSync, execFileSync, execSync, spawn } from 'node:child_process';
 
 const sigilCli = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'sigil.mjs');
 
-function run(args) {
+function run(args, env = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sigil-relay-flags-test-'));
   execFileSync(process.execPath, [sigilCli, 'init', 'alice'], { cwd, encoding: 'utf8' });
-  const result = spawnSync(process.execPath, [sigilCli, 'relay', 'up', '--port', '0', ...args], { cwd, encoding: 'utf8', timeout: 20_000 });
+  const result = spawnSync(process.execPath, [sigilCli, 'relay', 'up', '--port', '0', ...args], { cwd, encoding: 'utf8', timeout: 20_000, env: { ...process.env, ...env } });
   return { result, out: `${result.stderr}${result.stdout}` };
 }
 
@@ -28,6 +28,18 @@ test('relay up --trusted-proxy accepts only cloudflare and requires --public-ori
   const alone = run(['--trusted-proxy', 'cloudflare']);
   assert.equal(alone.result.status, 1, alone.out);
   assert.match(alone.out, /--trusted-proxy requires --public-origin/);
+});
+
+test('relay up refuses partial Cloudflare Access ingress config, and ignores it with the ingress off', () => {
+  const partial = run(['--ingress-origin', 'https://ingress.example'], { SIGIL_INGRESS_ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com', SIGIL_INGRESS_ACCESS_AUD: '', SIGIL_INGRESS_ACCESS_BOTS: '' });
+  assert.equal(partial.result.status, 1, partial.out);
+  assert.match(partial.out, /SIGIL_INGRESS_ACCESS_TEAM_DOMAIN, SIGIL_INGRESS_ACCESS_AUD, SIGIL_INGRESS_ACCESS_BOTS must all be set, or none/);
+  // The kill switch: without --ingress-origin the variables are not read, so the
+  // relay gets as far as a later, unrelated check.
+  const off = run(['--oidc-issuer-refresh-interval-ms', '0'], { SIGIL_INGRESS_ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com', SIGIL_INGRESS_ACCESS_AUD: '', SIGIL_INGRESS_ACCESS_BOTS: '' });
+  assert.equal(off.result.status, 1, off.out);
+  assert.match(off.out, /--oidc-issuer-refresh-interval-ms must be a positive integer/);
+  assert.doesNotMatch(off.out, /SIGIL_INGRESS_ACCESS/);
 });
 
 test('relay up --reconcile-kind rejects a malformed spec', () => {

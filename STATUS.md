@@ -2,6 +2,14 @@
 
 Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent entries here; move the oldest to the archive when adding a new one.
 
+## Session update: 2026-12-26 Torque signs in with its Access service token alone
+
+- **Goal:** Let Torque read a board card and comment, and answer room invocations, through `sigil-ingress.rewritelabs.io`. Its test card `card_ed0cdea6c82c2c2bfca40e28fa04b622` got no comment.
+- **Cause:** Muse's egress proxy sends at most one vault secret to a host (`403 credential_ambiguity` with two). With Access only, the relay answered `401`; with the reply token only, Access answered `403`. Chris chose this fix over bypassing Access on `/v1/*` (10:19 PM ET).
+- **Completed:** For a client ID listed in `SIGIL_INGRESS_ACCESS_BOTS`, the reply ingress accepts a verified `Cf-Access-Jwt-Assertion` in place of a reply token: RS256 against the team certs, exact issuer, AUD, expiry, `type: app`, empty `sub`. The call then acts as the mapped bot with the same gates, per-bot limits and audit rows. Any `Authorization` header keeps the reply-token path. Grokbot is unchanged. Docs: `docs/room-bot-connector.md` (Torque sends Access headers only and a browser-style `User-Agent`, because Cloudflare 1010-blocks `Python-urllib`), `docs/reply-ingress-runbook.md`, `docs/threat-model.md`.
+- **Not in scope:** The wake mail reached Muse Mail about 7 s after sending, but as intake-review mail, and nothing woke Torque. That is a separate gap. No polling was built.
+- **Next action:** Chris reviews and merges. Before pulling in `C:\dev\sigil-repo`, resolve its unmerged `STATUS.md` from the board thread. Confirm Torque's `bot_id` (docs say `torque-muse`), set the three `SIGIL_INGRESS_ACCESS_*` variables, restart `SigilStack_relay`, and have Torque repeat the card test with Access headers only.
+
 ## Session update: 2026-12-26 Relay restarted with trusted proxy (#487)
 
 - **Completed:** The owner restarted `SigilStack_relay` at 2:55 PM. It runs `e3f1425` with `relay.trusted_proxy: cloudflare` set in `.sigil/service.json`. Health is ok, `public_listener.visitor_address_missing` was not logged, and the owner confirmed sign-in works.

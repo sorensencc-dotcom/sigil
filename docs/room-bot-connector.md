@@ -8,13 +8,28 @@ A wake email only says when to look. Everything the bot acts on comes from these
 
 Base URL: `https://<ingress-hostname>`. The wake email's `reply.url` starts with it, but the connector must use its own configured host. Never send credentials to a host taken from an email.
 
+A bot authenticates in one of two ways. Send one, never both.
+
+**Reply token** (the default, for example Grokbot):
+
 | Header | Value | Needed |
 |---|---|---|
 | `Authorization` | `Bearer <reply token>` | Always |
 | `CF-Access-Client-Id`, `CF-Access-Client-Secret` | A Cloudflare Access service token | When Access protects the hostname |
 | `Content-Type` | `application/json` | `POST` only |
 
-The reply token names the bot. It reads only rooms that the bot's endpoint is a member of now, and only that endpoint's own invocations. There is no route that lists rooms, invocations or messages.
+**Access service token alone** (Torque): for a bot whose host can send only one secret to the ingress hostname. Muse's egress proxy refuses a request that matches two vault secrets for one host (`403 credential_ambiguity`), so Torque cannot send a reply token as well as its Access token.
+
+| Header | Value | Needed |
+|---|---|---|
+| `CF-Access-Client-Id`, `CF-Access-Client-Secret` | The bot's own Cloudflare Access service token | Always |
+| `Authorization` | — | Never. Any `Authorization` header selects the reply-token path, and a bad one is a `401` |
+| `User-Agent` | A browser-style value, such as `Mozilla/5.0 (compatible; Torque/1.0)` | Always. Cloudflare answers `Python-urllib` and similar with error 1010 before Access |
+| `Content-Type` | `application/json` | `POST` only |
+
+Cloudflare checks the service token and adds a signed `Cf-Access-Jwt-Assertion` header. The relay never reads the `CF-Access-Client-*` headers. It checks the assertion's signature against the team's published keys, and its issuer, audience, expiry and service-token client ID. It then maps that client ID to one bot (`SIGIL_INGRESS_ACCESS_BOTS`, [reply ingress runbook](reply-ingress-runbook.md#cloudflare-access-service-tokens-alone)). A client ID that is not listed gets `401`. From there the call is the same as a reply-token call: the same routes, the same bot limit and the same audit rows.
+
+Either credential names the bot. It reads only rooms that the bot's endpoint is a member of now, and only that endpoint's own invocations. There is no route that lists rooms, invocations or messages.
 
 Answers from Sigil are JSON with `Cache-Control: no-store`. An error has the shape `{ "code": "...", "message": "...", "details": {} }`, and most answers also carry `request_id`. An answer with no `code` came from Cloudflare, not from Sigil.
 

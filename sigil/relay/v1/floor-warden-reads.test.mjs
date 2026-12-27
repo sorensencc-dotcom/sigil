@@ -7,6 +7,7 @@ import { createReplyIngress } from './reply-ingress.mjs';
 import { createFloorWardenGate } from './floor-warden-gate.mjs';
 import { createFloorWardenReadHandler } from './floor-warden-reads.mjs';
 import { createReplyTokenMatcher, generateReplyToken } from './reply-token.mjs';
+import { createAccessMatcher, createAccessVerifier, createIngressMatcher } from './access-identity.mjs';
 import { createRoomHumanSigner } from './room-human-signer.mjs';
 import { entryFromRegistryRow } from './trusted-endpoint.mjs';
 import { createMemoryRepository } from '../../cli/memory-repository.mjs';
@@ -19,7 +20,7 @@ const GLOBAL = `fwr_${crypto.randomBytes(32).toString('base64url')}`;
 const withKeys = (row) => ({ ...row, keys: entryFromRegistryRow(row).keys });
 const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${server.address().port}`)));
 
-async function world(t, { perBotLimiter = async () => ({ allowed: true }) } = {}) {
+async function world(t, { perBotLimiter = async () => ({ allowed: true }), access = null } = {}) {
   const human = createIdentity({ ownerId: 'usr_op', endpointId: 'ep_web', kind: 'human' });
   const agent = (id) => withKeys({ owner_id: 'usr_op', status: 'active', kind: 'agent', key_id: `key_${id}`, public_key: crypto.generateKeyPairSync('ed25519').publicKey });
   const registry = new Map([
@@ -48,7 +49,7 @@ async function world(t, { perBotLimiter = async () => ({ allowed: true }) } = {}
   const log = (...args) => { logs.push(args); };
   const match = createReplyTokenMatcher({ repository, now: () => NOW, allowGlobal: true, globalTokens: { matches: (bearer) => bearer === GLOBAL } });
   const ingress = createReplyIngress({
-    match, repository, perBotLimiter, now: () => NOW, logger: { warn: log, error: log },
+    match: access ? createIngressMatcher({ replyToken: match, access }) : match, repository, perBotLimiter, now: () => NOW, logger: { warn: log, error: log },
     gate: async () => { throw new Error('a read reached the reply gate'); },
     readGate: createFloorWardenGate({ match, handler: createFloorWardenReadHandler({ repository }), distinguishEndpointPrincipal: false, logger: { error: log } }),
   });
@@ -70,7 +71,7 @@ async function world(t, { perBotLimiter = async () => ({ allowed: true }) } = {}
     const res = await fetch(ingressUrl + path, { ...init, headers: token ? { authorization: `Bearer ${token}` } : {} });
     return { status: res.status, headers: res.headers, body: await res.json() };
   };
-  return { repository, registry, audits, logs, tokens, relayUrl, say, invoke, get };
+  return { repository, registry, audits, logs, tokens, relayUrl, ingressUrl, say, invoke, get };
 }
 
 async function addToken(repository, botId, extra = {}) {
@@ -250,4 +251,44 @@ test('every read is audited without text or token, and a database fault is a 503
   ]);
   const written = JSON.stringify([reads, w.logs]);
   assert.equal(written.includes('secret plan') || written.includes(w.tokens.bot), false);
+});
+
+// A bot whose host can send only its Cloudflare Access service token.
+const ACCESS_TEAM = 'https://acme.cloudflareaccess.com';
+const ACCESS_AUD = 'c'.repeat(64);
+const accessKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+function accessAssertion(commonName, claims = {}) {
+  const part = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const head = part({ alg: 'RS256', kid: 'k1' });
+  const body = part({ type: 'app', aud: [ACCESS_AUD], iss: ACCESS_TEAM, exp: Math.floor(NOW.getTime() / 1000) + 600, sub: '', common_name: commonName, ...claims });
+  return `${head}.${body}.${crypto.sign('RSA-SHA256', Buffer.from(`${head}.${body}`), accessKey.privateKey).toString('base64url')}`;
+}
+const accessMatcher = () => createAccessMatcher({
+  bots: new Map([['client-bot.access', 'bot'], ['client-other.access', 'other']]),
+  verify: createAccessVerifier({
+    teamDomain: ACCESS_TEAM, audience: ACCESS_AUD, now: () => NOW,
+    jwksCache: { getKey: async (url, kid) => (url === `${ACCESS_TEAM}/cdn-cgi/access/certs` && kid === 'k1' ? { ...accessKey.publicKey.export({ format: 'jwk' }), kid } : null) },
+  }),
+});
+
+test('an Access assertion alone reads as its bot, with the same limit and audit rows', async (t) => {
+  const seen = [];
+  const w = await world(t, { access: accessMatcher(), perBotLimiter: async ({ botId }) => { seen.push(botId); return { allowed: true }; } });
+  const row = await w.invoke(BOT, { text: 'secret plan' });
+  const read = async (path, assertion) => {
+    const res = await fetch(`${w.ingressUrl}${path}`, { headers: assertion ? { 'cf-access-jwt-assertion': assertion } : {} });
+    return { status: res.status, body: await res.json() };
+  };
+  const thread = await read(threadPath(row), accessAssertion('client-bot.access'));
+  assert.equal(thread.status, 200, JSON.stringify(thread.body));
+  assert.equal(thread.body.invocation.invocation_id, row.invocation_id);
+  // Mapped to the other bot: that bot's answer for an invocation it does not own.
+  assert.deepEqual(codes(await read(statePath(row), accessAssertion('client-other.access'))), [404, 'INVOCATION_NOT_FOUND']);
+  for (const bad of [accessAssertion('client-bot.access', { exp: 1 }), accessAssertion('client-bot.access', { aud: ['d'.repeat(64)] }), accessAssertion('unlisted.access'), null]) {
+    assert.deepEqual(codes(await read(statePath(row), bad)), [401, 'UNAUTHENTICATED']);
+  }
+  assert.deepEqual(seen, ['bot', 'other']);
+  const reads = w.audits.filter((event) => event.eventType === 'room.floor_warden_read');
+  assert.deepEqual(reads.map((e) => [e.subjectId, e.payload.view, e.outcome, e.reason]), [['bot', 'thread', 'accepted', null], ['other', 'state', 'refused', 'INVOCATION_NOT_FOUND']]);
+  assert.equal(JSON.stringify([reads, w.logs]).includes('secret plan'), false);
 });

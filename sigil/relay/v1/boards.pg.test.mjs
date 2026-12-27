@@ -10,6 +10,8 @@ import { createRelayServer } from './http-server.mjs';
 import { createReplyIngress } from './reply-ingress.mjs';
 import { createBoardIngressGate, AGENT_WAKE_LIMIT, BOARD_CALLS_PER_MINUTE } from './boards.mjs';
 import { createReplyTokenMatcher, generateReplyToken } from './reply-token.mjs';
+import { createAccessMatcher, createAccessVerifier, createIngressMatcher } from './access-identity.mjs';
+import { createJwksCache } from './oidc-client.mjs';
 import { createRoomHumanSigner } from './room-human-signer.mjs';
 import { buildOAuthStack } from './oauth/wiring.mjs';
 import { hashCookie, SESSION_COOKIE } from './oauth/cookies.mjs';
@@ -34,6 +36,18 @@ const PRINCIPALS = {
 };
 let clock = new Date();
 let humanSigner; let pool; let repository; let relay; let ingress; let relayUrl; let ingressUrl;
+// Cloudflare Access: a team signing key, and service-token client IDs for bots a and out.
+const ACCESS_TEAM = 'https://acme.cloudflareaccess.com';
+const ACCESS_AUD = 'f'.repeat(64);
+const accessKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const ACCESS_CLIENTS = { a: 'client-a.access', out: 'client-out.access' };
+const b64json = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+function accessAssertion(who, claims = {}, key = accessKey.privateKey) {
+  const head = b64json({ alg: 'RS256', kid: 'k1' });
+  const nowSeconds = Math.floor(clock.getTime() / 1000);
+  const body = b64json({ type: 'app', aud: [ACCESS_AUD], iss: ACCESS_TEAM, exp: nowSeconds + 600, iat: nowSeconds, sub: '', common_name: ACCESS_CLIENTS[who] ?? who, ...claims });
+  return `${head}.${body}.${crypto.sign('RSA-SHA256', Buffer.from(`${head}.${body}`), key).toString('base64url')}`;
+}
 const tokens = { global: GLOBAL };
 const dispatched = [];
 
@@ -71,7 +85,16 @@ before(async () => {
   const dispatchWake = async ({ wake, roomId }) => { dispatched.push({ target: wake.target_endpoint_id, roomId }); return { status: 'sent', messageId: 'msg_fake' }; };
   ingress = createReplyIngress({
     gate: async () => { throw new Error('a board call reached the reply gate'); }, repository, now: () => clock, logger: quiet, ratePerMinute: 10_000,
-    match: createReplyTokenMatcher({ repository, now: () => clock, allowGlobal: true, globalTokens: { matches: (bearer) => bearer === GLOBAL } }),
+    match: createIngressMatcher({
+      replyToken: createReplyTokenMatcher({ repository, now: () => clock, allowGlobal: true, globalTokens: { matches: (bearer) => bearer === GLOBAL } }),
+      access: createAccessMatcher({
+        bots: new Map(Object.entries(ACCESS_CLIENTS).map(([bot, client]) => [client, bot])),
+        verify: createAccessVerifier({
+          teamDomain: ACCESS_TEAM, audience: ACCESS_AUD, now: () => clock,
+          jwksCache: createJwksCache({ fetchImpl: async () => ({ ok: true, json: async () => ({ keys: [{ ...accessKey.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256' }] }) }) }),
+        }),
+      }),
+    }),
     boardGate: createBoardIngressGate({ repository, logger: quiet, dispatchWake }),
   }).server;
   ingressUrl = await listen(ingress);
@@ -368,4 +391,56 @@ test('each endpoint has its own board call limit', { skip }, async () => {
   for (let i = 0; i < BOARD_CALLS_PER_MINUTE.agent; i += 1) await repository.reserveRateLimit('board_api', 'ep_a', minute, BOARD_CALLS_PER_MINUTE.agent);
   assert.deepEqual(code(await call('a', 'GET', '')), [429, 'RATE_LIMITED']);
   assert.equal((await call('b', 'GET', '')).status, 200);
+});
+
+// Some bot hosts can send only one secret to the ingress hostname, so a bot
+// listed in the Access config authenticates with its Access service token alone.
+async function accessCall(assertion, method, path, body) {
+  const res = await fetch(`${ingressUrl}/v1/boards${path}`, {
+    method, headers: { ...(assertion ? { 'cf-access-jwt-assertion': assertion } : {}), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+}
+
+test('an Access service token alone reads a card and comments as its bot, with the same audit rows', { skip }, async () => {
+  const c = await card(await board());
+  const read = await accessCall(accessAssertion('a'), 'GET', c.path);
+  assert.equal(read.status, 200, JSON.stringify(read.body));
+  assert.equal(read.body.card.card_id, c.card.card_id);
+  const posted = await accessCall(accessAssertion('a'), 'POST', `${c.path}/comments`, { body: 'ACCESSTEXT' });
+  assert.equal(posted.status, 201, JSON.stringify(posted.body));
+  assert.equal(posted.body.comment.created_by_endpoint_id, 'ep_a');
+  const { rows } = await pool.query(`SELECT event_type, subject_id, endpoint_id, outcome, payload->>'via' AS via, to_jsonb(a)::text AS raw FROM audit_events a WHERE object_id = $1 AND event_type = 'board.card_comment'`, [c.card.card_id]);
+  assert.deepEqual(rows.map((row) => [row.event_type, row.subject_id, row.endpoint_id, row.outcome, row.via]), [['board.card_comment', 'ep_a', 'ep_a', 'accepted', 'ingress']]);
+  assert.ok(!rows[0].raw.includes('ACCESSTEXT'));
+  assert.ok(!rows[0].raw.includes(ACCESS_CLIENTS.a));
+});
+
+test('an Access token is refused when bad, and acts only as the bot it is mapped to', { skip }, async () => {
+  const c = await card(await board());
+  // The out bot is not on this board: the same answer as a missing board.
+  assert.deepEqual(code(await accessCall(accessAssertion('out'), 'GET', c.path)), [404, 'BOARD_NOT_FOUND']);
+  assert.deepEqual(code(await accessCall(accessAssertion('out'), 'POST', `${c.path}/comments`, { body: 'x' })), [404, 'BOARD_NOT_FOUND']);
+  const nowSeconds = Math.floor(clock.getTime() / 1000);
+  for (const assertion of [
+    null,
+    accessAssertion('a', { exp: nowSeconds - 1 }),
+    accessAssertion('a', { aud: ['0'.repeat(64)] }),
+    accessAssertion('a', { iss: 'https://other.cloudflareaccess.com' }),
+    accessAssertion('a', {}, crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey),
+    accessAssertion('unlisted.access'),
+    accessAssertion('a', { sub: 'person', email: 'someone@example.com' }),
+  ]) {
+    assert.deepEqual(code(await accessCall(assertion, 'GET', c.path)), [401, 'UNAUTHENTICATED']);
+    assert.deepEqual(code(await accessCall(assertion, 'POST', `${c.path}/comments`, { body: 'x' })), [401, 'UNAUTHENTICATED']);
+  }
+  const { rows } = await pool.query(`SELECT count(*)::int AS n FROM board_card_comments WHERE card_id = $1`, [c.card.card_id]);
+  assert.equal(rows[0].n, 0);
+});
+
+test('an Access call counts against its bot endpoint board limit, like its reply token', { skip }, async () => {
+  const minute = new Date(Math.floor(clock.getTime() / 60_000) * 60_000).toISOString();
+  for (let i = 0; i < BOARD_CALLS_PER_MINUTE.agent; i += 1) await repository.reserveRateLimit('board_api', 'ep_a', minute, BOARD_CALLS_PER_MINUTE.agent);
+  assert.deepEqual(code(await accessCall(accessAssertion('a'), 'GET', '')), [429, 'RATE_LIMITED']);
+  assert.equal((await accessCall(accessAssertion('out'), 'GET', '')).status, 200);
 });
