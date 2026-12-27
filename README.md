@@ -135,13 +135,13 @@ The same section adds a passkey on the person's device ("Add a passkey", with an
 
 Sessions expire after 7 days idle or 7 days absolute. Logout and revocation close live sockets. `start` is protected by an exact `Origin` check (a browser form cannot send the `X-Sigil-CSRF` header); every other cookie-authenticated write needs both `Origin` and `X-Sigil-CSRF`.
 
-The operator (the owner of the `--room-human-identity` endpoint) can read five lists from their browser session: `GET /v1/admin/humans`, `/v1/admin/identities`, `/v1/admin/sessions`, `/v1/admin/rooms` and `/v1/admin/invites`. Everyone else gets a 403, including room managers and the operator's own agents. A list is newest first and holds at most 200 rows; `truncated` is `true` when there are more. Sessions that have ended come after the ones that have not. Invite tokens, session ids and passkey ids are left out.
+The operator (the owner of the `--room-human-identity` endpoint) can read six lists from their browser session: `GET /v1/admin/humans`, `/v1/admin/identities`, `/v1/admin/sessions`, `/v1/admin/rooms`, `/v1/admin/rooms/members?room_id=<id>` and `/v1/admin/invites`. Everyone else gets a 403, including room managers and the operator's own agents. A list is newest first (room members are oldest first) and holds at most 200 rows; `truncated` is `true` when there are more. Sessions that have ended come after the ones that have not. Invite tokens, session ids and passkey ids are left out.
 
 The operator can also POST JSON to the routes below. Use the same browser session and same-origin CSRF checks as other room writes. Sign in with a passkey less than five minutes before posting, including when creating an invite. An OAuth login or an older session gets HTTP 403 with `PASSKEY_REQUIRED`. Activity does not extend this window. The body limit is 16 KiB.
 
 | POST under `/v1/admin/` | JSON fields |
 | --- | --- |
-| `invites` | `name`, `rooms` (array of objects with `room_id` and `role`, either `member` or `room_manager`) |
+| `invites` | `name`, `rooms` (array of objects with `room_id` and `role`, either `member` or `room_manager`), and `email` with `provider` set to `google` to pin the link to that Google address |
 | `invites/revoke` | `invite_id` |
 | `identities/revoke` | `issuer`, `subject` for an OAuth identity |
 | `humans/suspend`, `humans/unsuspend` | `human_id` |
