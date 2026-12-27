@@ -58,6 +58,11 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
   return json as T;
 }
 
+/** The signed-in person's own sign-ins. Cookie mode only. */
+export function useSignInIdentities() {
+  return useQuery({ queryKey: identitiesKey, queryFn: async () => normalize(await call<unknown>('GET', '/v1/auth/identities')) });
+}
+
 // What came back from a provider round trip (the relay redirects to /settings?accounts=<code>).
 const OUTCOMES: Record<string, { text: string; good: boolean }> = {
   linked: { text: 'Sign-in method added.', good: true },
@@ -104,7 +109,7 @@ export function SignInMethods() {
   const outcome = useOutcome();
   const outcomeInfo = outcome ? OUTCOMES[outcome] : undefined;
   const now = useNow(15_000);
-  const identities = useQuery({ queryKey: identitiesKey, queryFn: async () => normalize(await call<unknown>('GET', '/v1/auth/identities')) });
+  const identities = useSignInIdentities();
   const [passkeyName, setPasskeyName] = useState('');
   const [passkeyNote, setPasskeyNote] = useState<string | null>(null);
   const passkeyMessage = (error: unknown) => (error instanceof PasskeyError && error.code === 'cancelled' ? null : (error as Error).message);

@@ -148,7 +148,9 @@ The operator can also POST JSON to the routes below. Use the same browser sessio
 | `sessions/revoke` | `human_id` (ends all sessions for that person) |
 | `rooms/remove-member` | `room_id`, `endpoint_id` |
 
-Keep the invite token private. It appears only in the creation response. The admin screen is a separate change.
+Keep the invite token private. It appears only in the creation response.
+
+The rooms web client has all of this on its Admin page, at `/admin`. Only the operator sees it. When a change needs the passkey sign-in, the page asks for the passkey and then for the change again.
 
 Known limitation: a targeted (`--human`) invite that reactivates a revoked identity is consumed but adds no rooms. Use `sigil human add-to-room` afterward.
 

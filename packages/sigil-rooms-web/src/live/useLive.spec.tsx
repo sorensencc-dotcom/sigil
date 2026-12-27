@@ -6,13 +6,13 @@ import type { ApiClient } from '../api/client';
 import { TestAuthProvider } from '../auth/AuthContext';
 
 const sockets = vi.hoisted(
-  () => [] as Array<{ onFrame: (f: unknown) => void; onStatus: (s: 'live' | 'off') => void; onReconnect: () => void }>,
+  () => [] as Array<{ onFrame: (f: unknown) => void; onStatus: (s: 'live' | 'off') => void; onReconnect: () => void; resume?: boolean; stopped?: boolean }>,
 );
 vi.mock('./socket', () => ({
   LiveSocket: class {
-    constructor(options: (typeof sockets)[number]) { sockets.push(options); }
+    constructor(private options: (typeof sockets)[number]) { sockets.push(options); }
     start() {}
-    stop() {}
+    stop() { this.options.stopped = true; }
   },
 }));
 
@@ -95,6 +95,22 @@ describe('useLive', () => {
     expect(spy).toHaveBeenCalledWith({ queryKey: ['rooms'] });
     expect(spy).not.toHaveBeenCalledWith({ queryKey: ['room', 'room_1', 'messages'] });
     expect(spy).not.toHaveBeenCalledWith({ queryKey: ['room', 'room_1', 'members'] });
+  });
+
+  it('opens a new stream for a new session, and has it catch up on what it missed', async () => {
+    const queryClient = new QueryClient();
+    let sessionEpoch = 0;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <TestAuthProvider client={fakeClient} sessionEpoch={sessionEpoch}>{children}</TestAuthProvider>
+      </QueryClientProvider>
+    );
+    const { rerender } = renderHook(() => useLive(), { wrapper });
+    rerender();
+    expect(sockets.map(({ resume, stopped }) => ({ resume, stopped }))).toEqual([{ resume: false, stopped: undefined }]);
+    sessionEpoch = 1;
+    rerender();
+    expect(sockets.map(({ resume, stopped }) => ({ resume, stopped }))).toEqual([{ resume: false, stopped: true }, { resume: true, stopped: undefined }]);
   });
 
   it('invalidates everything after a reconnect and reports status', async () => {

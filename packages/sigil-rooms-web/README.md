@@ -23,6 +23,8 @@ Paste-token login, room list, timeline, send, ack, live updates through `room.up
 
 Threads open from a message's Reply button. Replies stay out of the main timeline, and the client acknowledges only the rows it has shown, so an unread reply holds back read receipts for later messages until its thread is opened. Stop cancels the room's queued and running invocations. Room managers (owner and room manager) can rename the room and change an agent's response mode. The client learns its own endpoint ID from its first successful send, so rename and the mode controls appear after the first message.
 
+With cookie sign-in, the relay's operator also gets an Admin page at `/admin`: people, sign-ins, sessions, rooms with their members, and invites. The routes behind it are in the root README, "Sign in with Google or GitHub".
+
 ## Security notes
 
 - The token lives in `sessionStorage`: it survives a reload and clears when the tab closes. Never in `localStorage` or a URL.

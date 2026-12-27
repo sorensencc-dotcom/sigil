@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AdminPage } from './admin/AdminPage';
 import { ApiError } from './api/client';
 import type { HistoryItem } from './api/types';
 import { AuthProvider, useAuth, useSelfEndpoint } from './auth/AuthContext';
@@ -117,6 +118,9 @@ function Shell({ theme, onThemeChange }: { theme: string; onThemeChange: (next: 
   const { mode, session, isLoggedIn, loading, login, signOut, rejected } = useAuth();
   const identity = session?.display_name || (mode === 'token' ? getSender() : null);
   const [pathname, setPathname] = useState(() => window.location.pathname);
+  // Only decides what to show: the relay checks on every admin call. For anyone else /admin is the rooms page.
+  const isOperator = mode === 'cookie' && session?.is_operator === true;
+  const onAdmin = isOperator && pathname === '/admin';
   const [roomId, setRoomId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('room'));
   // The message to bring into view when a room opens from Mentions.
   const [focus, setFocus] = useState<Pick<Mention, 'message_id' | 'room_seq'> | null>(null);
@@ -183,10 +187,11 @@ function Shell({ theme, onThemeChange }: { theme: string; onThemeChange: (next: 
           </span>
         </strong>
         <nav className="top-nav" aria-label="Main navigation">
-          <button type="button" className="ghost" aria-current={pathname !== '/settings' && pathname !== '/mentions' && pathname !== '/boards' ? 'page' : undefined} onClick={() => navigate('/')}>Rooms</button>
+          <button type="button" className="ghost" aria-current={pathname !== '/settings' && pathname !== '/mentions' && pathname !== '/boards' && !onAdmin ? 'page' : undefined} onClick={() => navigate('/')}>Rooms</button>
           <button type="button" className="ghost" aria-current={pathname === '/boards' ? 'page' : undefined} onClick={() => { if (pathname !== '/boards') navigate('/boards'); }}>Boards</button>
           <button type="button" className="ghost" aria-current={pathname === '/mentions' ? 'page' : undefined} onClick={() => navigate('/mentions')}>Mentions</button>
           <button type="button" className="ghost" aria-current={pathname === '/settings' ? 'page' : undefined} onClick={() => navigate('/settings')}>Settings</button>
+          {isOperator ? <button type="button" className="ghost" aria-current={onAdmin ? 'page' : undefined} onClick={() => navigate('/admin')}>Admin</button> : null}
         </nav>
         <span className="chip" data-live={live === 'live' ? 'true' : 'false'}>{live === 'live' ? 'Live' : 'Live: off'}</span>
         <DensityToggle />
@@ -199,6 +204,8 @@ function Shell({ theme, onThemeChange }: { theme: string; onThemeChange: (next: 
         <MentionsView onOpen={openMention} />
       ) : pathname === '/boards' ? (
         <BoardsPage />
+      ) : onAdmin ? (
+        <AdminPage onOpenSettings={() => navigate('/settings')} />
       ) : (
         <div className="body">
           <aside className="sidebar" id="rooms-drawer">
