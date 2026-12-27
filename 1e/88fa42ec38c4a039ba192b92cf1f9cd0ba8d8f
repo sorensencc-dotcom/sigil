@@ -1,0 +1,28 @@
+README.md
+  s_1268a12f91ea79::t_8e47e17af24d58 138,144
+docs/threat-model.md
+  s_1268a12f91ea79::t_8e47e17af24d58 20
+sigil/relay/v1/oauth/admin-routes.pg.test.mjs
+  s_1268a12f91ea79::t_07373795020e61 34,39-40,128-130,171-192,217-219,222-224,227,296-297
+sigil/relay/v1/oauth/admin-routes.test.mjs
+  s_1268a12f91ea79::t_efdc3f000c0c33 54,56,95-100
+  s_1268a12f91ea79::t_e95c9e2b8d1908 101-103
+sigil/relay/v1/oauth/admin-routes.mjs
+  s_1268a12f91ea79::t_efdc3f000c0c33 65-78,101-105,111,164,166,193-195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1e88fa42ec38c4a039ba192b92cf1f9cd0ba8d8f",
+  "prompts": {},
+  "sessions": {
+    "s_1268a12f91ea79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4be588a7-f646-4e05-ad5d-ef4054af3d05",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
