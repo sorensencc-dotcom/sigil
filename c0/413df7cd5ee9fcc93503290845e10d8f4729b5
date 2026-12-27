@@ -1,0 +1,37 @@
+sigil/migrations/052_invite_new_guest_email_pin.sql
+  s_1268a12f91ea79::t_f568a035b5a370 1-12
+sigil/relay/v1/oauth/login-tx.mjs
+  s_1268a12f91ea79::t_f568a035b5a370 147-151,189,196-198,211
+CHANGELOG.md
+  s_1268a12f91ea79::t_2a0feb4e10af6b 10
+sigil/relay/v1/oauth/admin-actions.mjs
+  s_1268a12f91ea79::t_f568a035b5a370 6,11,13-14
+sigil/relay/v1/oauth/admin-routes.pg.test.mjs
+  s_1268a12f91ea79::t_d7c69120fcbf19 34
+sigil/relay/v1/oauth/admin-routes.mjs
+  s_1268a12f91ea79::t_f568a035b5a370 69-70,72-76,81-82,133
+sigil/relay/v1/oauth/admin-routes.test.mjs
+  s_1268a12f91ea79::t_d7c69120fcbf19 137-138
+sigil/relay/v1/oauth/invites.mjs
+  s_1268a12f91ea79::t_f568a035b5a370 23-26,56,62
+docs/threat-model.md
+  s_1268a12f91ea79::t_2a0feb4e10af6b 37-39
+sigil/relay/v1/oauth/google-invitee.pg.test.mjs
+  s_1268a12f91ea79::t_a9fcdce40f0e67 21,130-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c0413df7cd5ee9fcc93503290845e10d8f4729b5",
+  "prompts": {},
+  "sessions": {
+    "s_1268a12f91ea79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4be588a7-f646-4e05-ad5d-ef4054af3d05",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
