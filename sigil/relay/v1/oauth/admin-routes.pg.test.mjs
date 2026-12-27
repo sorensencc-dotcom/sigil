@@ -31,10 +31,13 @@ const FIELDS = {
   identities: ['issuer', 'subject', 'human_id', 'endpoint_id', 'status', 'verified_via', 'created_at'],
   sessions: ['human_id', 'endpoint_id', 'authentication_method', 'assurance', 'identity_issuer', 'issued_at', 'last_seen_at', 'expires_at', 'revoked_at'],
   rooms: ['conversation_id', 'name', 'created_by_human_id', 'created_at', 'archived_at', 'member_count'],
-  invites: ['invite_id', 'name', 'rooms', 'expires_at', 'consumed_by_human_id', 'state'],
+  members: ['endpoint_id', 'display_name', 'kind', 'owner_human_id', 'role', 'added_at'],
+  invites: ['invite_id', 'name', 'rooms', 'expires_at', 'consumed_by_human_id', 'state', 'email'],
 };
 const lists = ADMIN_ROUTES.filter(({ method }) => method === 'GET');
 const nameOf = (path) => path.split('/').pop();
+// The member list is the one that needs a parameter.
+const addressOf = ({ path, query }, roomId) => (query ? `${path}?room_id=${roomId}` : path);
 const ended = (session) => Boolean(session.revoked_at) || new Date(session.expires_at) <= now;
 
 let pool; let repository; let operator; let manager;
@@ -122,9 +125,9 @@ test('the operator reads every list, with the stated fields and no hash or crede
   const { rows: secrets } = await pool.query(
     `SELECT token_hash AS value FROM room_invites UNION ALL SELECT session_id FROM human_sessions UNION ALL SELECT credential_id FROM sign_in_passkeys`);
   assert.equal(secrets.length, 5 + 6 + 1);
-  for (const { path } of lists) {
-    const name = nameOf(path);
-    const { status, body } = await get(path, operator.cookie);
+  for (const route of lists) {
+    const name = nameOf(route.path);
+    const { status, body } = await get(addressOf(route, 'room_a'), operator.cookie);
     assert.deepEqual([status, body.code, body.truncated], [200, 'OK', false], name);
     assert.ok(body.items.length > 0, `${name} is empty`);
     for (const item of body.items) assert.deepEqual(Object.keys(item).sort(), [...(FIELDS[name] ?? [])].sort(), name);
@@ -165,6 +168,28 @@ test('each list shows what the database holds', { skip }, async () => {
   assert.deepEqual(invites.open.rooms, [{ room_id: 'room_a', role: 'member' }]);
 });
 
+test('the member list shows who is in one room now, with the kind and owner that decide who may be removed', { skip }, async () => {
+  const get = await listen(operator.human_id);
+  const members = async (roomId) => (await get(`/v1/admin/rooms/members?room_id=${roomId}`, operator.cookie)).body.items;
+  const people = [
+    { endpoint_id: operator.endpoint_id, display_name: 'Operator', kind: 'human', owner_human_id: operator.human_id, role: 'owner', added_at: now.toISOString() },
+    { endpoint_id: manager.endpoint_id, display_name: 'manager', kind: 'human', owner_human_id: manager.human_id, role: 'room_manager', added_at: now.toISOString() },
+  ];
+  const byId = (rows) => [...rows].sort((a, b) => a.endpoint_id.localeCompare(b.endpoint_id));
+  // ep_agent has left the room, so only the two people are in it.
+  assert.deepEqual(byId(await members('room_a')), byId(people));
+
+  // A response mode makes an agent of any endpoint, as it does for the removal itself.
+  const added = [['ep_agent', operator.human_id], ['ep_manager_second', manager.human_id]];
+  for (const [endpointId] of added) await repository.addRoomMember({ conversationId: 'room_a', endpointId, role: 'member', responseMode: 'joins', addedByHumanId: operator.human_id, now: from(MINUTE) });
+  assert.deepEqual((await members('room_a')).slice(2), added.map(([endpointId, ownerId]) => (
+    { endpoint_id: endpointId, display_name: endpointId, kind: 'agent', owner_human_id: ownerId, role: 'member', added_at: from(MINUTE).toISOString() })));
+  for (const [endpointId] of added) await repository.removeRoomMember({ conversationId: 'room_a', endpointId, now });
+
+  assert.deepEqual(byId(await members('room_a')), byId(people));
+  assert.deepEqual(await members('room_unknown'), []);
+});
+
 test('on every admin route a room manager gets 403, no cookie gets 401, and a relay without an operator refuses everyone', { skip }, async () => {
   const get = await listen(operator.human_id);
   const getWithoutOperator = await listen(undefined);
@@ -189,13 +214,17 @@ test('every list stops at its limit, and a cut session list keeps the live ones'
   await bulk(`INSERT INTO rooms (conversation_id, workspace_id, name, created_at) SELECT 'room_' || i, 'ws_a', 'Room ' || i, NOW()`);
   await bulk(`INSERT INTO room_invites (invite_id, token_hash, name, created_by_human_id, created_at, expires_at)
     SELECT 'inv_' || i, 'hash_' || i, 'bulk', $2, NOW(), NOW() + interval '1 hour'`, operator.human_id);
+  await bulk(`INSERT INTO endpoints (endpoint_id, owner_id, runtime, kind, installation_id, display_name, status, created_at)
+    SELECT 'ep_' || i, 'usr_' || i, 'test', 'human', 'ep_' || i, 'Member ' || i, 'active', NOW()`);
+  await bulk(`INSERT INTO conversation_members (conversation_id, endpoint_id, role, added_by, added_at) SELECT 'room_1', 'ep_' || i, 'member', $2, NOW()`, operator.human_id);
 
   const get = await listen(operator.human_id);
-  for (const { path, list } of lists) {
-    const { body } = await get(path, operator.cookie);
+  for (const route of lists) {
+    const { path, list } = route;
+    const { body } = await get(addressOf(route, 'room_1'), operator.cookie);
     assert.deepEqual([body.items.length, body.truncated], [ADMIN_LIST_MAX, true], path);
     // The query itself is bounded, not only the answer.
-    assert.equal((await list(pool, { now, limit: 3 })).length, 3, path);
+    assert.equal((await list(pool, { now, limit: 3, roomId: 'room_1' })).length, 3, path);
     if (nameOf(path) === 'sessions') assert.deepEqual(body.items.slice(0, 5).map(ended), [false, false, false, false, true]);
   }
 });
@@ -264,6 +293,8 @@ test('all admin writes require CSRF and a recent passkey, even on an active sess
   await write('rooms/remove-member');
   const member = await pool.query("SELECT removed_at FROM conversation_members WHERE conversation_id = 'room_a' AND endpoint_id = $1", [manager.endpoint_id]);
   assert.ok(member.rows[0].removed_at);
+  const left = await request('/v1/admin/rooms/members?room_id=room_a', fresh);
+  assert.deepEqual(left.body.items.map((m) => m.endpoint_id), [operator.endpoint_id]);
 
   const sessions = async () => (await pool.query('SELECT revoked_at FROM human_sessions WHERE human_id = $1 AND revoked_at IS NULL', [manager.human_id])).rowCount;
   assert.equal(await sessions(), 2);

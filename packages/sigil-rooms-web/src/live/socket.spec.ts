@@ -31,12 +31,13 @@ describe('LiveSocket', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it('opens the stream with the ticket and reports live', async () => {
-    const { socket, onStatus } = make();
+    const { socket, onStatus, onReconnect } = make();
     socket.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(FakeSocket.instances[0]!.url).toBe('ws://stream.test/v1/stream?ticket=t1');
     FakeSocket.instances[0]!.open();
     expect(onStatus).toHaveBeenLastCalledWith('live');
+    expect(onReconnect).not.toHaveBeenCalled();
   });
 
   it('forwards room.updated frames and ignores everything else', async () => {
@@ -63,6 +64,15 @@ describe('LiveSocket', () => {
     expect(getTicket).toHaveBeenCalledTimes(2);
     expect(FakeSocket.instances[1]!.url).toBe('ws://stream.test/v1/stream?ticket=t2');
     FakeSocket.instances[1]!.open();
+    expect(onReconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts its first open as a reconnect when it takes over from an earlier socket', async () => {
+    const { socket, onReconnect } = make({ resume: true });
+    socket.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onReconnect).not.toHaveBeenCalled();
+    FakeSocket.instances[0]!.open();
     expect(onReconnect).toHaveBeenCalledTimes(1);
   });
 

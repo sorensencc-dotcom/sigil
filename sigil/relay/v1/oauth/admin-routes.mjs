@@ -62,26 +62,53 @@ async function listRooms(client, { limit }) {
   return rows;
 }
 
+// One room's current members, oldest first; an unknown room has none. `kind`
+// follows room-policy.mjs, which removeAdminMember asks: a response mode means
+// an agent, whatever the endpoint's own kind says.
+async function listRoomMembers(client, { roomId, limit }) {
+  const { rows } = await client.query(
+    `SELECT m.endpoint_id, COALESCE(NULLIF(e.display_name, ''), m.endpoint_id) AS display_name,
+            CASE WHEN m.response_mode IS NOT NULL THEN 'agent' ELSE e.kind END AS kind,
+            e.owner_id AS owner_human_id, m.role, m.added_at
+       FROM conversation_members m LEFT JOIN endpoints e ON e.endpoint_id = m.endpoint_id
+      WHERE m.conversation_id = $1 AND m.removed_at IS NULL
+      ORDER BY m.added_at, m.endpoint_id LIMIT $2`, [roomId, limit]);
+  return rows;
+}
+
 const text = (value) => typeof value === 'string' && value.length > 0 && value.trim() === value && !value.includes('\0');
 const only = (body, ...keys) => body && typeof body === 'object' && !Array.isArray(body)
   && Object.keys(body).every((key) => keys.includes(key));
 
+const EMAIL = /^[^\s@]+@[^\s@]+$/;
+
 function inviteInput(body) {
-  if (!only(body, 'name', 'rooms') || !text(body.name)) return null;
+  if (!only(body, 'name', 'rooms', 'email', 'provider') || !text(body.name)) return null;
+  // Only Google tells the relay an email address is verified, so only Google
+  // can be pinned by one.
+  const pinned = body.email !== undefined || body.provider !== undefined;
+  if (pinned && !(body.provider === 'google' && text(body.email) && body.email.length <= 254 && EMAIL.test(body.email))) return null;
   const rooms = body.rooms === undefined ? [] : body.rooms;
   if (!Array.isArray(rooms) || !rooms.every((r) => only(r, 'room_id', 'role') && text(r.room_id)
     && ['member', 'room_manager'].includes(r.role))) return null;
   if (new Set(rooms.map((r) => r.room_id)).size !== rooms.length) return null;
-  return { name: body.name, rooms: rooms.map(({ room_id, role }) => ({ roomId: room_id, role })) };
+  return { name: body.name, rooms: rooms.map(({ room_id, role }) => ({ roomId: room_id, role })),
+    ...(pinned && { email: body.email.toLowerCase() }) };
 }
 
 const humanInput = (body) => only(body, 'human_id') && text(body.human_id) && { humanId: body.human_id };
 
+// Exactly one room_id and nothing else.
+const roomQuery = (params) => [...params.keys()].join() === 'room_id' && text(params.get('room_id')) && { roomId: params.get('room_id') };
+
+// A list that needs parameters reads them from the query string with `query`,
+// as an action reads its body with `input`. The other lists ignore theirs.
 export const ADMIN_ROUTES = [
   { method: 'GET', path: '/v1/admin/humans', list: listHumans },
   { method: 'GET', path: '/v1/admin/identities', list: listIdentities },
   { method: 'GET', path: '/v1/admin/sessions', list: listSessions },
   { method: 'GET', path: '/v1/admin/rooms', list: listRooms },
+  { method: 'GET', path: '/v1/admin/rooms/members', list: listRoomMembers, query: roomQuery },
   { method: 'GET', path: '/v1/admin/invites', list: listInvites },
   { method: 'POST', path: '/v1/admin/invites', action: createAdminInvite, input: inviteInput,
     output: ({ invite_id, token }) => ({ invite_id, token }) },
@@ -123,7 +150,7 @@ async function hasRecentPasskey(repository, principal, now) {
 }
 
 const actionErrors = new Map([
-  ['INVALID_REQUEST', 400], ['NOT_FOUND', 404], ['CONFLICT', 409], ['ROUTE_NOT_AUTHORIZED', 403],
+  ['INVALID_REQUEST', 400], ['INVALID_INVITE', 400], ['INVALID_TARGET', 400], ['INVALID_ROLE', 400], ['NOT_FOUND', 404], ['CONFLICT', 409], ['ROUTE_NOT_AUTHORIZED', 403],
   ['HUMAN_REVOKED', 409], ['HUMAN_NOT_FOUND', 404], ['HUMAN_ALREADY_SUSPENDED', 409], ['HUMAN_NOT_SUSPENDED', 409],
 ]);
 
@@ -134,13 +161,13 @@ export async function handleAdminRoute({ readBody, systemIdentity, stream, inbox
     response.end(JSON.stringify({ request_id: requestId, ...body }));
     return true;
   };
+  const fail = (status, code, message) => send(status, { code, message, details: {} });
   if (!(await isOperator({ operatorHumanId, principal, repository, registry }))) {
-    return send(403, { code: 'ROUTE_NOT_AUTHORIZED', message: 'Only the relay operator can use admin routes', details: {} });
+    return fail(403, 'ROUTE_NOT_AUTHORIZED', 'Only the relay operator can use admin routes');
   }
   const route = matchAdminRoute(request.method, parsedUrl.pathname);
   if (!route) return false;
   if (route.method === 'POST') {
-    const fail = (status, code, message) => send(status, { code, message, details: {} });
     if (!(await hasRecentPasskey(repository, principal, now))) {
       return fail(403, 'PASSKEY_REQUIRED', 'Sign in again with a passkey to make admin changes');
     }
@@ -163,6 +190,8 @@ export async function handleAdminRoute({ readBody, systemIdentity, stream, inbox
       return fail(status, error.code, 'Admin action refused');
     }
   }
-  const rows = await route.list(repository.pool, { now, limit: ADMIN_LIST_MAX + 1 });
+  const params = route.query ? route.query(parsedUrl.searchParams) : {};
+  if (!params) return fail(400, 'INVALID_REQUEST', 'Invalid admin list parameters');
+  const rows = await route.list(repository.pool, { ...params, now, limit: ADMIN_LIST_MAX + 1 });
   return send(200, { code: 'OK', items: rows.slice(0, ADMIN_LIST_MAX), truncated: rows.length > ADMIN_LIST_MAX });
 }

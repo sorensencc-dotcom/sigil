@@ -18,6 +18,7 @@ import { createCookieAuthenticator } from './session-auth.mjs';
 import { createGoogleProvider, GOOGLE_ISSUER } from './providers/google.mjs';
 import { FLOW_COOKIE, SESSION_COOKIE } from './cookies.mjs';
 import { assertDisposableTestDatabase } from '../../../scripts/assert-disposable-test-db.mjs';
+import { createAdminInvite } from './admin-actions.mjs';
 import { applyMigrations } from '../../../scripts/apply-migrations.mjs';
 
 const connectionString = process.env.SIGIL_TEST_DATABASE_URL;
@@ -125,4 +126,50 @@ test('a guest with only a Google account accepts a room invite, lands in that ro
     headers: { origin: O, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ invite: token }).toString(),
   });
   assert.equal(reused.headers.location, '/login?error=invite_expired');
+});
+
+// Admin invites pin a new guest's email address. The login fixture signs each
+// account in with `<sub>@example.com`.
+const state = async (ctx, inviteId) => (await ctx.pool.query(
+  `SELECT consumed_at, created_at, expires_at FROM room_invites WHERE invite_id = $1`, [inviteId])).rows[0];
+const emailInvite = (ctx, email, name = 'Pinned') => createAdminInvite(new PostgresRepository({ pool: ctx.pool }), {
+  name, rooms: [{ roomId: 'room_invited', role: 'member' }], actorHumanId: ctx.operator.human_id, email,
+});
+
+test('an email-pinned invite refuses every other account without using it up, then admits the right one', { skip }, async (t) => {
+  const ctx = await setup(t);
+  // A person who already has an account, from an unpinned invite.
+  const open = await withTransaction(ctx.pool, (c) => createInvite(c, {
+    name: 'Member', createdByHumanId: ctx.operator.human_id, ttlMs: 3600_000,
+  }));
+  assert.equal((await login(ctx, { token: open.token, sub: 'member' })).location, '/');
+
+  // Stored lower case; the account's address differs only in case.
+  const { invite_id, token } = await emailInvite(ctx, 'Guest@example.com'.toLowerCase());
+  const row = await state(ctx, invite_id);
+  assert.equal(new Date(row.expires_at) - new Date(row.created_at), 7 * 24 * 3600_000);
+
+  for (const sub of ['stranger', 'member']) {
+    assert.deepEqual(await login(ctx, { token, sub }), { location: '/login?error=denied', session: null }, sub);
+    assert.equal((await state(ctx, invite_id)).consumed_at, null, sub);
+  }
+  assert.equal((await ctx.pool.query(`SELECT 1 FROM oidc_identities WHERE subject = 'stranger'`)).rowCount, 0);
+
+  const first = await login(ctx, { token, sub: 'GUEST' });
+  assert.equal(first.location, '/');
+  assert.notEqual((await state(ctx, invite_id)).consumed_at, null);
+});
+
+test('an email-pinned invite redeems for an existing account with that address', { skip }, async (t) => {
+  const ctx = await setup(t);
+  const open = await withTransaction(ctx.pool, (c) => createInvite(c, {
+    name: 'Member', createdByHumanId: ctx.operator.human_id, ttlMs: 3600_000,
+  }));
+  assert.equal((await login(ctx, { token: open.token, sub: 'member' })).location, '/');
+  const { invite_id, token } = await emailInvite(ctx, 'member@example.com');
+  assert.equal((await login(ctx, { token, sub: 'member' })).location, '/');
+  assert.notEqual((await state(ctx, invite_id)).consumed_at, null);
+  const rooms = await ctx.pool.query(
+    `SELECT m.conversation_id FROM conversation_members m JOIN oidc_identities i ON i.endpoint_id = m.endpoint_id WHERE i.subject = 'member'`);
+  assert.deepEqual(rooms.rows, [{ conversation_id: 'room_invited' }]);
 });

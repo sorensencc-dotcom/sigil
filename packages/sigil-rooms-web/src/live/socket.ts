@@ -6,6 +6,8 @@ export interface LiveSocketOptions {
   onFrame: (frame: RoomUpdatedFrame) => void;
   onStatus: (status: 'live' | 'off') => void;
   onReconnect: () => void;
+  /** Takes over from an earlier socket: its first open counts as a reconnect, because frames in between were missed. */
+  resume?: boolean;
   WebSocketImpl?: typeof WebSocket;
   backoffMs?: (attempt: number) => number;
 }
@@ -20,10 +22,11 @@ export class LiveSocket {
   private attempt = 0;
   private stable: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
-  private dropped = false;
+  private dropped: boolean;
 
   constructor(options: LiveSocketOptions) {
     this.options = options;
+    this.dropped = options.resume ?? false;
   }
 
   start(): void {

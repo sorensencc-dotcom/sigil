@@ -143,8 +143,8 @@ describe('cookie auth mode', () => {
     expect(csp).not.toContain('127.0.0.1');
   });
 
-  it('serves index.html for /login and /invite with same-origin referrer policy', async () => {
-    for (const route of ['/', '/login', '/invite', '/index.html']) {
+  it('serves index.html for /login, /invite and /admin with same-origin referrer policy', async () => {
+    for (const route of ['/', '/login', '/invite', '/admin', '/index.html']) {
       const res = await fetch(`${cookieBase}${route}`);
       expect(await res.text()).toContain('<title>x</title>');
       expect(res.headers.get('referrer-policy')).toBe('same-origin');

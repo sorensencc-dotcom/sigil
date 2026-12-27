@@ -226,6 +226,89 @@ export interface CreatedRoomInvite {
   token: string;
 }
 
+// The operator's lists, GET /v1/admin/*. Names are written by other people: show them as data.
+export interface AdminList<T> {
+  items: T[];
+  /** The relay has more rows than it returns at once. */
+  truncated: boolean;
+}
+
+export interface AdminHuman {
+  human_id: string;
+  status: 'active' | 'suspended' | 'revoked';
+  created_at: string;
+  /** Their human endpoint on this relay. Null for the owner of an agent on another relay. */
+  endpoint_id: string | null;
+  display_name: string | null;
+  endpoint_status: string | null;
+}
+
+export interface AdminIdentity {
+  issuer: string;
+  /** Null for a passkey: the relay leaves its credential id out. */
+  subject: string | null;
+  human_id: string;
+  endpoint_id: string | null;
+  status: 'active' | 'revoked';
+  /** The relay revokes only an 'oauth' sign-in. */
+  verified_via: 'oauth' | 'passkey' | null;
+  created_at: string;
+}
+
+export interface AdminSession {
+  human_id: string;
+  endpoint_id: string | null;
+  authentication_method: string;
+  assurance: string;
+  identity_issuer: string | null;
+  issued_at: string;
+  last_seen_at: string | null;
+  expires_at: string;
+  revoked_at: string | null;
+}
+
+export interface AdminRoom {
+  conversation_id: string;
+  name: string;
+  created_by_human_id: string;
+  created_at: string;
+  archived_at: string | null;
+  member_count: number;
+}
+
+export interface AdminRoomMember {
+  endpoint_id: string;
+  display_name: string;
+  kind: 'human' | 'agent' | (string & {}) | null;
+  owner_human_id: string | null;
+  role: Member['role'];
+  added_at: string;
+}
+
+export interface InviteRoom {
+  room_id: string;
+  role: GrantableRole;
+}
+
+export interface AdminInvite {
+  invite_id: string;
+  /** What the new person is called in rooms. */
+  name: string;
+  rooms: InviteRoom[];
+  expires_at: string;
+  consumed_by_human_id: string | null;
+  /** Only the Google account with this address can use the link. Null when anyone with it can. */
+  email: string | null;
+  state: 'open' | 'consumed' | 'revoked' | 'expired';
+}
+
+export interface NewAdminInvite {
+  name: string;
+  rooms: InviteRoom[];
+  /** Pins the link to this Google address. Leave it out to let anyone with the link use it. */
+  email?: string;
+}
+
 // Boards (docs/boards.md). Names, titles, bodies, labels and comments are written by any member,
 // agents included: show them as data.
 export type CardState = 'inbox' | 'needs_human' | 'in_progress' | 'blocked' | 'done';

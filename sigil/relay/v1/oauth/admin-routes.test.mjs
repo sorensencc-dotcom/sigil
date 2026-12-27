@@ -51,9 +51,9 @@ async function assertEveryRouteAnswers(t, setup, status, code) {
   assert.deepEqual(queries, [], 'a refused request must not reach a query');
 }
 
-test('the operator reads the humans, identities, sessions, rooms and invites lists', async (t) => {
+test('the operator reads the humans, identities, sessions, rooms, room members and invites lists', async (t) => {
   const { send } = await start(t, { principal: OPERATOR, operatorHumanId: OP });
-  for (const name of ['humans', 'identities', 'sessions', 'rooms', 'invites']) {
+  for (const name of ['humans', 'identities', 'sessions', 'rooms', 'rooms/members?room_id=room_a', 'invites']) {
     const res = await send('GET', `/v1/admin/${name}`);
     assert.deepEqual([res.status, res.body.code, res.body.items?.length, res.body.truncated], [200, 'OK', 1, false], name);
     assert.equal(res.headers.get('cache-control'), 'no-store');
@@ -89,6 +89,15 @@ test('unregistered writes and unknown admin paths are 404, for the operator too'
     ['GET', '/v1/admin'], ['GET', '/v1/admin/'], ['GET', '/v1/admin/keys'], ['GET', '/v1/admin/humans/'], ['GET', '/v1/admin/humans/usr_op'],
   ];
   for (const [method, path] of cases) assert.equal((await send(method, path)).status, 404, `${method} ${path}`);
+  assert.deepEqual(queries, []);
+});
+
+test('the member list takes exactly one well-formed room_id, checked before any query', async (t) => {
+  const { queries, send } = await start(t, { principal: OPERATOR, operatorHumanId: OP });
+  for (const query of ['', '?', '?room_id=', '?room_id=%20room_a', '?room_id=room_a%00', '?room_id=room_a&room_id=room_b', '?room_id=room_a&limit=1000', '?room=room_a']) {
+    const res = await send('GET', `/v1/admin/rooms/members${query}`);
+    assert.deepEqual([res.status, res.body.code], [400, 'INVALID_REQUEST'], query);
+  }
   assert.deepEqual(queries, []);
 });
 
@@ -134,7 +143,8 @@ test('writes reject malformed, oversized and unrecognized inputs before mutation
   assert.equal((await send('POST', path, '{')).status, 400);
   const room = { room_id: 'room_a', role: 'member' };
   for (const [action, input] of [
-    ['invites', null], ['invites', { name: 'Chris', ttlMs: 1 }], ['invites', { name: 'Chris', rooms: [room, room] }],
+    ['invites', null], ['invites', { name: 'Chris', ttlMs: 1 }], ['invites', { name: 'Chris', email: 'a@b.co' }], ['invites', { name: 'Chris', provider: 'google' }],
+    ['invites', { name: 'Chris', provider: 'github', email: 'a@b.co' }], ['invites', { name: 'Chris', provider: 'google', email: 'not-an-address' }], ['invites', { name: 'Chris', rooms: [room, room] }],
     ['invites', { name: 'Chris', rooms: [{ ...room, role: 'owner' }] }],
     ['invites/revoke', { invite_id: '' }], ['identities/revoke', { issuer: PASSKEY_ISSUER, subject: 'x' }],
     ['identities/revoke', { issuer: 'github', subject: '1', protectActor: false }],
