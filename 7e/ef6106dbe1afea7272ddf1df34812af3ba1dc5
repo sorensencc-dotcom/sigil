@@ -1,0 +1,47 @@
+sigil/relay/v1/access-identity.test.mjs
+  s_1a6c70a831d2a8::t_7542d2e5285a03 1-31,33-190
+  s_1a6c70a831d2a8::t_432be3bc855be5 32
+sigil/cli/relay-up-flags.test.mjs
+  s_1a6c70a831d2a8::t_a7fcea977cca87 11,14,33-39
+  s_1a6c70a831d2a8::t_89b8fe0b32bce1 40-41
+sigil/relay/v1/reply-ingress.mjs
+  s_1a6c70a831d2a8::t_349b4c5dca5cbe 75-76
+docs/room-bot-connector.md
+  s_1a6c70a831d2a8::t_b091f897a5ee33 11-14,21-32
+sigil/relay/v1/access-identity.mjs
+  s_1a6c70a831d2a8::t_21a6cc0079dfc8 1-124,126-128
+  s_1a6c70a831d2a8::t_7f8693f9f9c888 125
+sigil/relay/v1/floor-warden-reads.test.mjs
+  s_1a6c70a831d2a8::t_63ec6858b314a9 10,23,52,255-294
+  s_1a6c70a831d2a8::t_b1129ca16c926f 74
+docs/threat-model.md
+  s_1a6c70a831d2a8::t_765ba87899e163 130-136
+  s_1a6c70a831d2a8::t_7d1e72141afba4 116-123
+.trail/learnings/2026-12-27-a-room-bot-whose-host-sends-chris.md
+  s_1a6c70a831d2a8::t_8d6caa74cf5837 1-43
+sigil/cli/sigil.mjs
+  s_1a6c70a831d2a8::t_dfeb019ab20362 54,92,300-301,588-593,595,601,743
+sigil/relay/v1/boards.pg.test.mjs
+  s_1a6c70a831d2a8::t_89a9f012169d11 13-14,39-50,88-97,395-446
+STATUS.md
+  s_1a6c70a831d2a8::t_92e0ca88f396ef 5-12
+docs/reply-ingress-runbook.md
+  s_1a6c70a831d2a8::t_aed887e85fb145 39,46
+  s_1a6c70a831d2a8::t_5c67c66bad85e0 122-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7eef6106dbe1afea7272ddf1df34812af3ba1dc5",
+  "prompts": {},
+  "sessions": {
+    "s_1a6c70a831d2a8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2c8bdb7d-ee5c-415f-8cc2-e5cd4d9ec720",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
