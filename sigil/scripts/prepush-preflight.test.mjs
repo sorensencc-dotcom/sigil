@@ -36,4 +36,6 @@ test('preflight fails on a starved machine', async () => {
   const problems = await runPreflight({}, 1 * GB);
   assert.equal(problems.length, 1);
   assert.match(problems[0], /RAM is free/);
+  assert.match(problems[0], /node-process-janitor\.ps1 -Apply/);
+  assert.match(problems[0], /llama-server/);
 });

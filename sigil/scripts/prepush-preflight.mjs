@@ -28,7 +28,7 @@ export async function runPreflight(env = process.env, freeBytes = os.freemem()) 
     }
   }
   if (freeBytes < MIN_FREE_BYTES) {
-    problems.push(`Only ${(freeBytes / 1024 ** 3).toFixed(1)} GB of RAM is free (need ${MIN_FREE_BYTES / 1024 ** 3} GB). CLI-spawning tests time out on a starved machine. Close heavy processes first.`);
+    problems.push(`Only ${(freeBytes / 1024 ** 3).toFixed(1)} GB of RAM is free (need ${MIN_FREE_BYTES / 1024 ** 3} GB). CLI-spawning tests time out on a starved machine. Close heavy processes first. On Windows, run: pwsh -NoProfile -File C:\\dev\\utilities\\node-process-janitor.ps1 -Apply, and suspend llama-server (see .trail/learnings).`);
   }
   return problems;
 }
