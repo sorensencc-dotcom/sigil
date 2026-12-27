@@ -30,13 +30,16 @@ test('relay up --trusted-proxy accepts only cloudflare and requires --public-ori
   assert.match(alone.out, /--trusted-proxy requires --public-origin/);
 });
 
-test('relay up refuses partial Cloudflare Access ingress config, and Access config without the ingress', () => {
-  const partial = run([], { SIGIL_INGRESS_ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com', SIGIL_INGRESS_ACCESS_AUD: '', SIGIL_INGRESS_ACCESS_BOTS: '' });
+test('relay up refuses partial Cloudflare Access ingress config, and ignores it with the ingress off', () => {
+  const partial = run(['--ingress-origin', 'https://ingress.example'], { SIGIL_INGRESS_ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com', SIGIL_INGRESS_ACCESS_AUD: '', SIGIL_INGRESS_ACCESS_BOTS: '' });
   assert.equal(partial.result.status, 1, partial.out);
   assert.match(partial.out, /SIGIL_INGRESS_ACCESS_TEAM_DOMAIN, SIGIL_INGRESS_ACCESS_AUD, SIGIL_INGRESS_ACCESS_BOTS must all be set, or none/);
-  const stray = run([], { SIGIL_INGRESS_ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com', SIGIL_INGRESS_ACCESS_AUD: 'a'.repeat(64), SIGIL_INGRESS_ACCESS_BOTS: 'client.access=torque' });
-  assert.equal(stray.result.status, 1, stray.out);
-  assert.match(stray.out, /SIGIL_INGRESS_ACCESS_\* is set but --ingress-origin is not/);
+  // The kill switch: without --ingress-origin the variables are not read, so the
+  // relay gets as far as a later, unrelated check.
+  const off = run(['--oidc-issuer-refresh-interval-ms', '0'], { SIGIL_INGRESS_ACCESS_TEAM_DOMAIN: 'https://acme.cloudflareaccess.com', SIGIL_INGRESS_ACCESS_AUD: '', SIGIL_INGRESS_ACCESS_BOTS: '' });
+  assert.equal(off.result.status, 1, off.out);
+  assert.match(off.out, /--oidc-issuer-refresh-interval-ms must be a positive integer/);
+  assert.doesNotMatch(off.out, /SIGIL_INGRESS_ACCESS/);
 });
 
 test('relay up --reconcile-kind rejects a malformed spec', () => {

@@ -25,6 +25,7 @@ const ownerId = 'usr_web@local';
 const botWrapKey = crypto.randomBytes(32).toString('base64');
 const globalToken = `fwr_${crypto.randomBytes(32).toString('base64url')}`;
 const state = {};
+const ACCESS_ENV = { SIGIL_INGRESS_ACCESS_TEAM_DOMAIN: 'https://test-team.cloudflareaccess.com', SIGIL_INGRESS_ACCESS_AUD: 'e'.repeat(64), SIGIL_INGRESS_ACCESS_BOTS: `client-test.access=${'bot_test'}` };
 const skip = !databaseUrl;
 
 const random = () => crypto.randomBytes(16).toString('base64url');
@@ -152,7 +153,8 @@ test.before(async () => {
   const relay = startRelay(state.dir, ['--port', String(port), '--stream-port', String(streamPort), '--public-port', String(publicPort), '--ingress-port', String(ingressPort),
     '--ingress-origin', 'https://test.invalid', '--database-url', databaseUrl, '--room-human-identity', path.join(state.dir, '.sigil', 'web.identity.json'),
     '--room-system-identity', systemPath, '--room-bot-key-wrap-key', 'SIGIL_E2E_BOT_WRAP_KEY', '--floor-warden-reply-token-env', 'SIGIL_TEST_GLOBAL_TOKEN'],
-  { SIGIL_TEST_GLOBAL_TOKEN: globalToken, SIGIL_E2E_BOT_WRAP_KEY: botWrapKey });
+  // Access sign-in on for one bot: every reply-token test below runs with it on.
+  { SIGIL_TEST_GLOBAL_TOKEN: globalToken, SIGIL_E2E_BOT_WRAP_KEY: botWrapKey, ...ACCESS_ENV });
   const ready = await relay.ready;
   state.relayChild = relay.child;
   state.relay = ready.relay;
@@ -166,6 +168,24 @@ test.after(async () => {
   await stop(state.globalRelayChild);
   await state.pool?.end();
   if (state.dir) fs.rmSync(state.dir, { recursive: true, force: true, maxRetries: 3 });
+});
+
+test('with Access sign-in on, a call with no credential or a bad assertion is 401 and bearer calls are unchanged', { skip, timeout: 60_000 }, async () => {
+  assert.match(state.relayOutput(), /Reply ingress accepts Cloudflare Access service tokens alone for 1 bot\(s\): bot_test/);
+  const invocation = await runningInvocation(await newRoom('access-on'));
+  const url = `${state.ingress}/v1/rooms/${invocation.roomId}/replies`;
+  const send = async (headers) => {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ room_id: invocation.roomId, target_bot_id: botId, sender: botEndpoint, in_reply_to: invocation.messageId, text: 'x', idempotency_key: `${invocation.messageId}:${botId}` }) });
+    return [res.status, (await res.json()).code];
+  };
+  // None of these reaches the team's certs: each fails before a key is needed.
+  assert.deepEqual(await send({}), [401, 'UNAUTHENTICATED']);
+  assert.deepEqual(await send({ 'cf-access-jwt-assertion': 'x.y.z' }), [401, 'UNAUTHENTICATED']);
+  assert.deepEqual(await send({ 'cf-access-client-id': 'client-test.access', 'cf-access-client-secret': 'x' }), [401, 'UNAUTHENTICATED']);
+  assert.deepEqual(await send({ authorization: 'Bearer fwr_bad', 'cf-access-jwt-assertion': 'x.y.z' }), [401, 'UNAUTHENTICATED']);
+  // The bot's reply token still works, with an assertion beside it.
+  assert.deepEqual(await send({ authorization: `Bearer ${state.token}`, 'cf-access-jwt-assertion': 'x.y.z' }), [202, undefined]);
+  assert.equal(state.relayOutput().includes('x.y.z'), false);
 });
 
 test('real HTTP accepts a reply and makes the same idempotency key a duplicate', { skip, timeout: 60_000 }, async () => {

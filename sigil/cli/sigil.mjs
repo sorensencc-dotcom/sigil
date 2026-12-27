@@ -297,8 +297,9 @@ async function cmdRelayUp(argv) {
   const databaseUrl = opt(args, ['database-url']) ?? process.env.SIGIL_DATABASE_URL;
   const ingressOrigin = opt(args, ['ingress-origin']);
   const ingressAllowGlobalToken = Boolean(args.values['ingress-allow-global-token']);
-  const ingressAccess = loadIngressAccessConfig(process.env);
-  if (ingressAccess && ingressOrigin === undefined) throw new Error('sigil relay up: SIGIL_INGRESS_ACCESS_* is set but --ingress-origin is not');
+  // Read only with the ingress on, so the kill switch (no --ingress-origin)
+  // still starts the relay with these variables left in its env file.
+  let ingressAccess = null;
   const ingressRateRaw = opt(args, ['ingress-rate-per-minute']);
   const ingressRatePerMinute = ingressRateRaw === undefined ? 120 : Number(ingressRateRaw);
   const ingressPortRaw = opt(args, ['ingress-port']);
@@ -309,6 +310,7 @@ async function cmdRelayUp(argv) {
   validatePort('port', port, opt(args, ['port']) ?? 0);
   validatePort('stream-port', streamPort, opt(args, ['stream-port']) ?? streamPort);
   if (ingressOrigin !== undefined) {
+    ingressAccess = loadIngressAccessConfig(process.env);
     let origin;
     try { origin = new URL(ingressOrigin); } catch { origin = null; }
     if (!origin || origin.protocol !== 'https:' || origin.origin !== ingressOrigin) throw new Error('sigil relay up: --ingress-origin must be a bare https: origin');

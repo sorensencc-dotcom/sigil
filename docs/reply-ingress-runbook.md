@@ -123,11 +123,11 @@ sigil bot token list --bot-id <bot-id>
 
 Some bot hosts can send only one secret to a hostname. Muse is one: its egress proxy refuses a request that matches two vault secrets for the same host. Torque runs on Muse, so it sends its Access service token and no reply token. For a bot listed here, a verified Access assertion is enough.
 
-Set all three variables in the relay's environment, or none. A partial or malformed set stops `sigil relay up` at startup. With `sigil service`, put them in a file listed in `secrets.env_files` (for example `floor-warden.env`), or in Doppler (`sigil/dev`). None is a secret: they are identifiers. The service token's client secret never goes here.
+Set all three variables in the relay's environment, or none. With `--ingress-origin`, a partial or malformed set stops `sigil relay up` at startup. Without it (the kill switch below) they are not read. With `sigil service`, put them in a file listed in `secrets.env_files` (for example `floor-warden.env`); `sigil service run` loads every variable in those files into the relay. None is a secret: they are identifiers. The service token's client secret never goes here.
 
 | Variable | Value |
 |---|---|
-| `SIGIL_INGRESS_ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com`, with no trailing slash. Zero Trust, Settings, Custom Pages shows the team name. |
+| `SIGIL_INGRESS_ACCESS_TEAM_DOMAIN` | `https://<team>.cloudflareaccess.com`, with no trailing slash. It is the host of your Access login page, and the `iss` of every Access assertion. |
 | `SIGIL_INGRESS_ACCESS_AUD` | The **Application Audience (AUD) Tag** of the Access application in front of the ingress hostname. Zero Trust, Access, Applications, the app, Additional settings. |
 | `SIGIL_INGRESS_ACCESS_BOTS` | `<client_id>=<bot_id>`, comma-separated. The client ID is the service token's `CF-Access-Client-Id` (it ends in `.access`). The bot ID is the bot's `bot_id` in `floor_warden_bots`. |
 
