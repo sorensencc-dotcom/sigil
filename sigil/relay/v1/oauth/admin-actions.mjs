@@ -3,13 +3,15 @@ import { publishAdmin } from '../admin-notify.mjs';
 import { createInvite, revokeInvite } from './invites.mjs';
 import { removeLockedMember } from '../remove-locked-member.mjs';
 import { isAgentMember } from '../room-policy.mjs';
+import { GOOGLE_ISSUER } from './issuers.mjs';
 
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const WEEK_MS = 7 * 24 * 3600_000;
 
-export function createAdminInvite(repository, { name, rooms = [], actorHumanId, now = new Date(), ttlMs = WEEK_MS, pin = null }) {
+export function createAdminInvite(repository, { name, rooms = [], actorHumanId, now = new Date(), ttlMs = WEEK_MS, pin = null, email = null }) {
   return repository.withTransaction(async (client) => {
-    let target = null;
+    // `email` invites a new guest: only that Google account can redeem it.
+    let target = email ? { issuer: GOOGLE_ISSUER, email } : null;
     if (pin) {
       const humanId = pin.humanId;
       let endpointId = pin.endpointId;

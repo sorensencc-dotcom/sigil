@@ -31,7 +31,7 @@ const FIELDS = {
   identities: ['issuer', 'subject', 'human_id', 'endpoint_id', 'status', 'verified_via', 'created_at'],
   sessions: ['human_id', 'endpoint_id', 'authentication_method', 'assurance', 'identity_issuer', 'issued_at', 'last_seen_at', 'expires_at', 'revoked_at'],
   rooms: ['conversation_id', 'name', 'created_by_human_id', 'created_at', 'archived_at', 'member_count'],
-  invites: ['invite_id', 'name', 'rooms', 'expires_at', 'consumed_by_human_id', 'state'],
+  invites: ['invite_id', 'name', 'rooms', 'expires_at', 'consumed_by_human_id', 'state', 'email'],
 };
 const lists = ADMIN_ROUTES.filter(({ method }) => method === 'GET');
 const nameOf = (path) => path.split('/').pop();

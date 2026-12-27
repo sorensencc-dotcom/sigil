@@ -34,7 +34,9 @@ A person or program without an account that can reach the public hostname.
 - **Can:** load the web client, see which sign-in providers are on, start
   sign-ins, try invite tokens and passkeys, and send a lot of requests.
 - **Stopped by:** a first sign-in needs a single-use invite, and everything
-  after it needs a session. With `--trusted-proxy cloudflare` each visitor (one
+  after it needs a session. An invite the operator pinned to an email address
+  is redeemed only by the Google account with that verified address; a leaked
+  link is refused for every other account without being used up. With `--trusted-proxy cloudflare` each visitor (one
   IPv4 address or one IPv6 /64) has their own request limit, counted in memory
   before any database work, and their own share of sign-in starts and invite
   attempts. A visitor who is refused uses up nothing that others need

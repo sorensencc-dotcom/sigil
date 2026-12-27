@@ -20,7 +20,10 @@ export async function createInvite(client, { name, createdByHumanId, rooms = [],
     const missing = roomIds.filter((id) => !managed.has(id));
     if (missing.length) throw fail('ROUTE_NOT_AUTHORIZED', `creator does not manage: ${missing.join(', ')}`);
   }
-  if (target) {
+  if (target && !target.humanId) {
+    // A new guest: no account yet, so only an email address can name them.
+    if (!target.issuer || !target.email || target.subject || target.endpointId) throw fail('INVALID_TARGET', 'a new-guest invite pins a provider and an email address');
+  } else if (target) {
     // A pin names one identity: a provider subject, or (Google) an email address.
     if (Boolean(target.subject) === Boolean(target.email)) throw fail('INVALID_TARGET', 'a targeted invite pins exactly one of a subject or an email address');
     const { rows } = await client.query(
@@ -50,13 +53,13 @@ export async function createInvite(client, { name, createdByHumanId, rooms = [],
 // A null limit lists them all, as `sigil relay invite list` does.
 export async function listInvites(client, { now = new Date(), limit = null } = {}) {
   const { rows } = await client.query(
-    `SELECT i.invite_id, i.name, i.expires_at, i.consumed_at, i.consumed_by_human_id, i.revoked_at,
+    `SELECT i.invite_id, i.name, i.expires_at, i.consumed_at, i.consumed_by_human_id, i.revoked_at, i.target_email,
             COALESCE(json_agg(json_build_object('room_id', r.room_id, 'role', r.role)) FILTER (WHERE r.room_id IS NOT NULL), '[]') AS rooms
        FROM room_invites i LEFT JOIN room_invite_rooms r ON r.invite_id = i.invite_id
       GROUP BY i.invite_id ORDER BY i.created_at DESC, i.invite_id LIMIT $1`, [limit]);
   return rows.map((row) => ({
     invite_id: row.invite_id, name: row.name, rooms: row.rooms, expires_at: row.expires_at, consumed_by_human_id: row.consumed_by_human_id,
-    state: inviteState(row, now),
+    email: row.target_email, state: inviteState(row, now),
   }));
 }
 

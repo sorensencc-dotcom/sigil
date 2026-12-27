@@ -66,13 +66,20 @@ const text = (value) => typeof value === 'string' && value.length > 0 && value.t
 const only = (body, ...keys) => body && typeof body === 'object' && !Array.isArray(body)
   && Object.keys(body).every((key) => keys.includes(key));
 
+const EMAIL = /^[^\s@]+@[^\s@]+$/;
+
 function inviteInput(body) {
-  if (!only(body, 'name', 'rooms') || !text(body.name)) return null;
+  if (!only(body, 'name', 'rooms', 'email', 'provider') || !text(body.name)) return null;
+  // Only Google tells the relay an email address is verified, so only Google
+  // can be pinned by one.
+  const pinned = body.email !== undefined || body.provider !== undefined;
+  if (pinned && !(body.provider === 'google' && text(body.email) && body.email.length <= 254 && EMAIL.test(body.email))) return null;
   const rooms = body.rooms === undefined ? [] : body.rooms;
   if (!Array.isArray(rooms) || !rooms.every((r) => only(r, 'room_id', 'role') && text(r.room_id)
     && ['member', 'room_manager'].includes(r.role))) return null;
   if (new Set(rooms.map((r) => r.room_id)).size !== rooms.length) return null;
-  return { name: body.name, rooms: rooms.map(({ room_id, role }) => ({ roomId: room_id, role })) };
+  return { name: body.name, rooms: rooms.map(({ room_id, role }) => ({ roomId: room_id, role })),
+    ...(pinned && { email: body.email.toLowerCase() }) };
 }
 
 const humanInput = (body) => only(body, 'human_id') && text(body.human_id) && { humanId: body.human_id };
@@ -123,7 +130,7 @@ async function hasRecentPasskey(repository, principal, now) {
 }
 
 const actionErrors = new Map([
-  ['INVALID_REQUEST', 400], ['NOT_FOUND', 404], ['CONFLICT', 409], ['ROUTE_NOT_AUTHORIZED', 403],
+  ['INVALID_REQUEST', 400], ['INVALID_INVITE', 400], ['INVALID_TARGET', 400], ['INVALID_ROLE', 400], ['NOT_FOUND', 404], ['CONFLICT', 409], ['ROUTE_NOT_AUTHORIZED', 403],
   ['HUMAN_REVOKED', 409], ['HUMAN_NOT_FOUND', 404], ['HUMAN_ALREADY_SUSPENDED', 409], ['HUMAN_NOT_SUSPENDED', 409],
 ]);
 

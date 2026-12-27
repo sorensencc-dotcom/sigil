@@ -134,7 +134,8 @@ test('writes reject malformed, oversized and unrecognized inputs before mutation
   assert.equal((await send('POST', path, '{')).status, 400);
   const room = { room_id: 'room_a', role: 'member' };
   for (const [action, input] of [
-    ['invites', null], ['invites', { name: 'Chris', ttlMs: 1 }], ['invites', { name: 'Chris', rooms: [room, room] }],
+    ['invites', null], ['invites', { name: 'Chris', ttlMs: 1 }], ['invites', { name: 'Chris', email: 'a@b.co' }], ['invites', { name: 'Chris', provider: 'google' }],
+    ['invites', { name: 'Chris', provider: 'github', email: 'a@b.co' }], ['invites', { name: 'Chris', provider: 'google', email: 'not-an-address' }], ['invites', { name: 'Chris', rooms: [room, room] }],
     ['invites', { name: 'Chris', rooms: [{ ...room, role: 'owner' }] }],
     ['invites/revoke', { invite_id: '' }], ['identities/revoke', { issuer: PASSKEY_ISSUER, subject: 'x' }],
     ['identities/revoke', { issuer: 'github', subject: '1', protectActor: false }],

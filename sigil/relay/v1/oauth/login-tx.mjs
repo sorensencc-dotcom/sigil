@@ -144,7 +144,11 @@ export async function completeLogin({ repository, identity, inviteToken = null, 
       const { rows: [inv] } = await client.query(
         `SELECT * FROM room_invites WHERE token_hash = $1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at > $2`,
         [tokenHash, now.toISOString()]);
-      if (inv?.target_human_id && inv.target_human_id !== row.human_id) throw new Abort('denied', row.human_id);
+      // A new-guest pin names no human, so only the matching account may use it.
+      if (inv?.target_issuer) {
+        const wrongAccount = inv.target_human_id ? inv.target_human_id !== row.human_id : !pinMatches(inv, identity);
+        if (wrongAccount) throw new Abort('denied', row.human_id);
+      }
       if (inv?.target_human_id) targeted = inv;
     }
     if (row.status === 'active') {
@@ -182,14 +186,16 @@ export async function completeLogin({ repository, identity, inviteToken = null, 
 
   // Lock the invite for a returning, active person, or return null when there
   // is none or it can no longer be honoured. A pinned invite is honoured only
-  // for the human and identity it pins. lockInvite and recheckCreator only
+  // for the identity it pins, and for its human when it names one. lockInvite and recheckCreator only
   // read and lock before they refuse, so catching their refusal here leaves
   // the transaction clean.
   async function lockUsableInviteFor(client, row) {
     if (!tokenHash) return null;
     try {
       const locked = await lockInvite(client, tokenHash, now);
-      if (locked.invite.target_human_id && !(locked.invite.target_human_id === row.human_id && pinMatches(locked.invite, identity))) return null;
+      const { invite } = locked;
+      if (invite.target_issuer && !pinMatches(invite, identity)) return null;
+      if (invite.target_human_id && invite.target_human_id !== row.human_id) return null;
       await recheckCreator(client, locked.invite, locked.rooms);
       return locked;
     } catch (error) {
@@ -202,8 +208,8 @@ export async function completeLogin({ repository, identity, inviteToken = null, 
     const { invite, rooms } = await lockInvite(client, tokenHash, now);
     await recheckCreator(client, invite, rooms);
     let humanId; let endpointId;
+    if (invite.target_issuer && !pinMatches(invite, identity)) throw new Abort('denied');
     if (invite.target_human_id) {
-      if (!pinMatches(invite, identity)) throw new Abort('denied');
       if (!(await lockActiveHumanEndpoint(client, invite.target_human_id, invite.target_endpoint_id))) throw new Abort('denied');
       humanId = invite.target_human_id; endpointId = invite.target_endpoint_id;
     } else {
