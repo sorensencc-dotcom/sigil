@@ -1,0 +1,85 @@
+packages/sigil-rooms-web/src/live/useLive.spec.tsx
+  s_1268a12f91ea79::t_6c8f0395d2906f 9,13,15,100-113
+  s_1268a12f91ea79::t_d5b914a6b3ff11 114-115
+packages/sigil-rooms-web/src/serve.spec.ts
+  s_1268a12f91ea79::t_6c8f0395d2906f 146-147
+packages/sigil-rooms-web/src/auth/AuthContext.spec.tsx
+  s_1268a12f91ea79::t_6c8f0395d2906f 2,7,17,57-97
+  s_1268a12f91ea79::t_b8f552693b6aaa 98
+packages/sigil-rooms-web/README.md
+  s_1268a12f91ea79::t_d31aa2b18c6cf3 26-27
+packages/sigil-rooms-web/src/admin/InviteForm.tsx
+  s_1268a12f91ea79::t_4b44e304ee38c4 34
+  s_1268a12f91ea79::t_d1c5d88e86a18c 66-81,83-108,110
+  s_1268a12f91ea79::t_1747cb70f7caa7 1-33,35-65,82,109,111-112
+packages/sigil-rooms-web/src/api/client.ts
+  s_1268a12f91ea79::t_92a38cc6f626f3 3,81-99,249-288
+  s_1268a12f91ea79::t_d677714d74b07d 78-80
+packages/sigil-rooms-web/src/admin/AdminLists.tsx
+  s_1268a12f91ea79::t_4b44e304ee38c4 120
+  s_1268a12f91ea79::t_1747cb70f7caa7 1-119,121-210,212-298,300-378
+  s_1268a12f91ea79::t_ea4e15fff28a22 299
+  s_1268a12f91ea79::t_bc771a8822ee1f 211
+packages/sigil-rooms-web/src/pages/SignInMethods.tsx
+  s_1268a12f91ea79::t_92a38cc6f626f3 61-65,112
+packages/sigil-rooms-web/src/live/useLive.ts
+  s_1268a12f91ea79::t_92a38cc6f626f3 11
+  s_1268a12f91ea79::t_55d10a7307d0f5 7,43,47
+packages/sigil-rooms-web/src/live/socket.ts
+  s_1268a12f91ea79::t_55d10a7307d0f5 9-10,25,29
+packages/sigil-rooms-web/src/admin/ConfirmDialog.tsx
+  s_1268a12f91ea79::t_d677714d74b07d 1,3,5-9,11-13,15-19,22-27,30,40-41
+  s_1268a12f91ea79::t_1747cb70f7caa7 2,4,10,14,20-21,28-29,31-39
+packages/sigil-rooms-web/src/auth/AuthContext.tsx
+  s_1268a12f91ea79::t_55d10a7307d0f5 3,5,24-27,55-60,68-104,125,132,170-171,194,201,203
+packages/sigil-rooms-web/src/api/client.admin.spec.ts
+  s_1268a12f91ea79::t_6c8f0395d2906f 1-50
+packages/sigil-rooms-web/src/admin/adminData.ts
+  s_1268a12f91ea79::t_d677714d74b07d 1-42
+packages/sigil-rooms-web/src/admin/useAdminWrite.ts
+  s_1268a12f91ea79::t_d677714d74b07d 1-34
+packages/sigil-rooms-web/src/App.tsx
+  s_1268a12f91ea79::t_d1c5d88e86a18c 3,121-123,190,194,207-208
+packages/sigil-rooms-web/src/admin/PasskeyDialog.tsx
+  s_1268a12f91ea79::t_1747cb70f7caa7 1-7,9-11,15-27,29-32
+  s_1268a12f91ea79::t_5293fb5663e5c4 8,13-14,28
+  s_1268a12f91ea79::t_ea4e15fff28a22 12
+packages/sigil-rooms-web/src/live/socket.spec.ts
+  s_1268a12f91ea79::t_6c8f0395d2906f 34,40,70-75
+  s_1268a12f91ea79::t_b5318d5ec20c3e 76-78
+CHANGELOG.md
+  s_1268a12f91ea79::t_d31aa2b18c6cf3 10
+README.md
+  s_1268a12f91ea79::t_d31aa2b18c6cf3 151-153
+packages/sigil-rooms-web/src/api/types.ts
+  s_1268a12f91ea79::t_92a38cc6f626f3 229-311
+packages/sigil-rooms-web/src/admin/AdminPage.tsx
+  s_1268a12f91ea79::t_1747cb70f7caa7 1-49
+packages/sigil-rooms-web/src/admin/AdminDialog.tsx
+  s_1268a12f91ea79::t_45d54a9f1c523e 23-25
+  s_1268a12f91ea79::t_1747cb70f7caa7 1-22,26-33
+packages/sigil-rooms-web/src/setupTests.ts
+  s_1268a12f91ea79::t_d1c5d88e86a18c 5-14
+packages/sigil-rooms-web/src/admin/AdminPage.spec.tsx
+  s_1268a12f91ea79::t_5615dcd9ba2cc6 1-401,423
+  s_1268a12f91ea79::t_ea4e15fff28a22 402-422
+packages/sigil-rooms-web/src/styles.css
+  s_1268a12f91ea79::t_4b44e304ee38c4 634,639-641,649,651,654-656,681
+  s_1268a12f91ea79::t_fd146ef99c17f6 629-633,635-638,642-648,650,652-653,657-680,682-683
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c7a1dff6d1ffcae2f586b69796e4a7974a000d55",
+  "prompts": {},
+  "sessions": {
+    "s_1268a12f91ea79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4be588a7-f646-4e05-ad5d-ef4054af3d05",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
