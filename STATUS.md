@@ -29,8 +29,10 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Completed:** Added `ep_torque@rewritelabs.io` and `ep_grok_bot@rewritelabs.io` to the Day-to-day board (`board_ef881b364b23412a09b8caafb2e1ef76`), may_wake on. Test mail reached both (Torque's showed up a few minutes late). Grok Bot read a card and commented. Design: `docs/superpowers/specs/2026-12-26-board-notify-channels-design.md`. Not built.
 - **Access check:** Confirmed by API read: no `torque-sigil-ingress` service token exists. The `sigil-ingress.rewritelabs.io` app has one policy, `sigil-smoke-service-token`, which admits only `sigil-reply-ingress-smoke`. Nothing changed.
 - **Note:** Earlier entries for this work were lost from this file after a pull. The board-member entry is still in `stash@{0}`.
-- **Next action:** Chris creates `torque-sigil-ingress` in the Cloudflare dashboard and puts the secret straight into Torque's Secure Vault card. Then, on Chris's typed yes, add it to that policy and read it back. Then repeat the read-and-comment test (also needs a working Torque reply token).
-
+- **Token created:** Chris created `torque-sigil-ingress` (expires 2028-12-25, seen by API read). Chris added it to `sigil-smoke-service-token`; read back at 00:00 UTC 12-27: both tokens included, smoke token kept.
+- **Torque test sent:** 2026-12-27 00:27:06 UTC, one wake for `card_ed0cdea6c82c2c2bfca40e28fa04b622` (code word on the card only). AgentMail accepted it; its mail can take minutes to appear.
+- **Torque result:** At 2026-12-27 01:53 UTC the card had no comments, so the test has not passed.
+- **Next action:** Ask Torque whether the mail arrived and which credential is missing (reply token is unproven). Also open: set `SIGIL_NOTIFY_EMAIL_REPLY_TO`, approve building email `pointer`, commit the design spec, `docs/room-bot-connector.md` and `.trail/learnings/2026-12-26-*`.
 ## Session update: 2026-12-26 Compact reads keep attachment references (#483)
 
 - **Goal:** Keep attachment references in `view=compact` room history rows.
