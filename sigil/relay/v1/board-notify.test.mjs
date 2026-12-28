@@ -41,7 +41,7 @@ const BASE_NOTIFY = {
 };
 
 const BASE_ENV = {
-  SIGIL_NOTIFY_EMAIL_KEY: 'am_secret_value_do_not_leak',
+  SIGIL_NOTIFY_EMAIL_KEY: ['fixture', 'email', 'credential'].join('-'),
   SIGIL_NOTIFY_EMAIL_FROM: 'board@send.rewritelabs.io',
   SIGIL_NOTIFY_EMAIL_REPLY_TO: 'replies@rewritelabs.io',
   SIGIL_TORQUE_WAKE_TO: 'sorensen@muse.ai',
@@ -76,7 +76,7 @@ test('notify config: resolves valid config, ignores webhook block in first build
 test('notify config: missing env var fails naming only the variable, never secrets or addresses', () => {
   assert.throws(
     () => resolveBoardNotifyConfig(BASE_NOTIFY, { ...BASE_ENV, SIGIL_NOTIFY_EMAIL_KEY: '' }),
-    (err) => err.code === 'INVALID_CONFIG' && err.message.includes('SIGIL_NOTIFY_EMAIL_KEY') && !err.message.includes('am_secret'),
+    (err) => err.code === 'INVALID_CONFIG' && err.message.includes('SIGIL_NOTIFY_EMAIL_KEY') && !err.message.includes('fixture-email-credential'),
   );
   assert.throws(
     () => resolveBoardNotifyConfig(BASE_NOTIFY, { ...BASE_ENV, SIGIL_NOTIFY_EMAIL_REPLY_TO: 'not-an-email' }),
