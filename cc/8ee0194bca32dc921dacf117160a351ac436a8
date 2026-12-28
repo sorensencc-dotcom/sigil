@@ -1,0 +1,50 @@
+docs/superpowers/specs/2026-12-26-board-notify-channels-design.md
+  s_017e8452d4bc0b::t_085a4e1fd8dab7 42
+  s_017e8452d4bc0b::t_1056430ffff040 107-108
+  s_2378766122b7b4::t_f23492acc6ce30 1-28,30-37,44-45,49-54,57-58,64-68,70,76-86,89-101,103-104,106,109-119,123-127,129-131,133-135,148-156,158-164,166-169
+  s_017e8452d4bc0b::t_ae696f10167dd4 136-138
+  s_017e8452d4bc0b::t_14b09a9c7a014c 165
+  s_017e8452d4bc0b::t_01525aed35f19a 38-41,43,46-48,55-56,59-63,69,71-75,87-88,102,105,120-122,128,132,139-145,147,157
+  s_017e8452d4bc0b::t_b8242841c89eef 146
+  s_017e8452d4bc0b::t_a573ae8dd52824 29
+.trail/learnings/2026-12-26-a-board-email-has-to-tell-chris.md
+  s_017e8452d4bc0b::t_e1bc4f86047e79 1-24
+docs/room-bot-connector.md
+  s_017e8452d4bc0b::t_49e82182d9fb69 134-148
+STATUS.md
+  s_017e8452d4bc0b::t_ea066e5aba983f 33
+  s_017e8452d4bc0b::t_59b4fa84cc8b49 32
+  s_017e8452d4bc0b::t_3917e3ece971c4 34-35
+.trail/learnings/2026-12-26-mail-to-torque-can-take-minutes-chris.md
+  s_017e8452d4bc0b::t_e2005525f424ea 1-33
+.trail/learnings/2026-12-26-board-notifications-go-to-bots-by-chris.md
+  s_017e8452d4bc0b::t_9672df9fef4050 1-25
+.trail/learnings/2026-12-26-email-is-the-default-way-boards-chris.md
+  s_017e8452d4bc0b::t_667dcb4693ae90 1-25
+.trail/learnings/2026-12-26-human-board-wakes-to-torque-and-chris.md
+  s_017e8452d4bc0b::t_afb09f31afe47a 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cc8ee0194bca32dc921dacf117160a351ac436a8",
+  "prompts": {},
+  "sessions": {
+    "s_017e8452d4bc0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5872aa40-7b4b-40e3-bf7a-42405cfa81fc",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_2378766122b7b4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "497ce973-c1b7-4c92-99ea-201dc8459b89",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
