@@ -156,7 +156,7 @@ export function resolveBoardNotifyConfig(notify, env = process.env) {
     email = { provider: notify.email.provider, apiKey, from, replyTo };
   }
 
-  const kanbanBoards = Array.isArray(notify.kanban_boards) ? new Set(notify.kanban_boards) : null;
+  const kanbanBoards = new Set(Array.isArray(notify.kanban_boards) ? notify.kanban_boards.map((id) => id.trim()) : []);
   return { email, endpoints, kanbanBoards };
 }
 

@@ -206,7 +206,7 @@ function cardView(card, now) {
 const signedInHuman = (actor) => actor.kind === 'human' && Boolean(actor.sessionId);
 
 const isKanbanBoard = (notifyConfig, boardId) =>
-  Boolean(notifyConfig) && (notifyConfig.kanbanBoards === null || notifyConfig.kanbanBoards.has(boardId));
+  Boolean(notifyConfig?.kanbanBoards?.has(boardId));
 
 function resolveTargetChannel(notifyConfig, targetEndpointId, trigger) {
   if (!notifyConfig) return { channel: 'bridge', reason: null, skip: false };
