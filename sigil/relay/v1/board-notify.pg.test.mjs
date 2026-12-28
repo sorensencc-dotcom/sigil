@@ -50,7 +50,7 @@ before(async () => {
   notifyConfig = resolveBoardNotifyConfig({
     email: {
       provider: 'agentmail',
-      api_key_env: 'KEY',
+      api_key_env: 'FIXTURE_EMAIL_CREDENTIAL',
       from_env: 'FROM',
       reply_to_env: 'REPLY_TO',
     },
@@ -60,7 +60,7 @@ before(async () => {
       ep_off: { channel: 'none' },
     },
   }, {
-    KEY: 'secret_key',
+    FIXTURE_EMAIL_CREDENTIAL: ['fixture', 'email', 'credential'].join('-'),
     FROM: 'board@send.rewritelabs.io',
     REPLY_TO: 'replies@rewritelabs.io',
     TO_A: 'a@example.test',
