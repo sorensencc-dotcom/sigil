@@ -46,6 +46,9 @@ const ROUTES = [
   ['GET', '/v1/boards', { name: 'board.list' }],
   ['POST', '/v1/boards', { name: 'board.create', ingress: false }],
   ['GET', B, { name: 'board.read' }],
+  ['POST', `${B}/update`, { name: 'board.update', ingress: false }],
+  ['POST', `${B}/archive`, { name: 'board.archive', ingress: false }],
+  ['DELETE', B, { name: 'board.delete', ingress: false }],
   ['POST', `${B}/members`, { name: 'board.member_put', ingress: false }],
   ['POST', `${B}/members/([^/]+)/remove`, { name: 'board.member_remove', ingress: false, second: 'memberId' }],
   ['GET', `${B}/cards`, { name: 'board.cards_list' }],
@@ -72,7 +75,7 @@ export function matchBoardRoute(method, pathname, { ingress = false } = {}) {
     let ids;
     try { ids = found.slice(1).map(decodeURIComponent); } catch { return null; }
     if (ids.some((id) => id.includes('\u0000'))) return null;
-    return { name: route.name, write: method === 'POST', boardId: ids[0], [route.second ?? 'cardId']: ids[1] };
+    return { name: route.name, write: method !== 'GET', hasBody: method === 'POST', boardId: ids[0], [route.second ?? 'cardId']: ids[1] };
   }
   return null;
 }
@@ -341,6 +344,39 @@ const HANDLERS = {
     return { status: 200, body: { board, members } };
   },
 
+  async 'board.update'(ctx) {
+    requireOwner(ctx);
+    const { client, board, body, actor, repository } = ctx;
+    object(body, 'body', ['name', 'room_id']);
+    const hasName = body.name !== undefined;
+    const hasRoomId = body.room_id !== undefined;
+    if (!hasName && !hasRoomId) invalid('At least one of name or room_id is required');
+    const boardName = hasName ? text(body.name, 'name', { min: 1, max: 80 }).trim() : board.name;
+    const roomId = hasRoomId ? body.room_id : board.room_id;
+    if (hasRoomId && roomId !== null && (typeof roomId !== 'string' || !(await repository.lookupRoomMember(roomId, actor.endpointId, client)))) {
+      refuse(404, 'ROOM_NOT_FOUND', 'Room not found');
+    }
+    const updated = await store.updateBoard(client, { boardId: board.board_id, name: boardName, roomId, hasName, hasRoomId });
+    if (!updated) refuse(409, 'BOARD_NAME_TAKEN', 'You already have a board with that name');
+    ctx.facts.fields = [...(hasName ? ['name'] : []), ...(hasRoomId ? ['room_id'] : [])];
+    ctx.facts.roomId = updated.room_id;
+    return { status: 200, body: { board: updated } };
+  },
+
+  async 'board.archive'(ctx) {
+    requireOwner(ctx);
+    const { client, board, now } = ctx;
+    const archived = await store.archiveBoard(client, { boardId: board.board_id, now });
+    return { status: 200, body: { board: archived } };
+  },
+
+  async 'board.delete'(ctx) {
+    requireOwner(ctx);
+    const { client, board, now } = ctx;
+    await store.deleteBoard(client, { boardId: board.board_id, now });
+    return { status: 200, body: { deleted: true, board_id: board.board_id } };
+  },
+
   async 'board.member_put'(ctx) {
     requireOwner(ctx);
     const { client, board, body, actor, now, repository, registry } = ctx;
@@ -523,6 +559,9 @@ async function execute({ route, actor, query, body, now, facts, services }) {
       Object.assign(ctx, access);
       facts.boardId = access.board.board_id;
       facts.roomId = access.board.room_id;
+      if (route.write && access.board.archived_at && !['board.archive', 'board.delete'].includes(route.name)) {
+        refuse(409, 'BOARD_ARCHIVED', 'This board is archived');
+      }
     }
     if (route.cardId) {
       ctx.card = await store.lookupCard(client, ctx.board.board_id, route.cardId);
@@ -596,7 +635,7 @@ export async function handleBoardRoute({ request, response, parsedUrl, principal
       return fail(429, 'RATE_LIMITED', 'Too many requests', { 'retry-after': '60' });
     }
     let body = null;
-    if (route.write) {
+    if (route.hasBody) {
       let raw;
       try { raw = await readBody(request, BODY_BYTES_MAX); } catch (error) {
         if (error.code === 'REQUEST_TOO_LARGE') refuse(413, 'REQUEST_TOO_LARGE', 'Request body too large');

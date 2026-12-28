@@ -11,7 +11,15 @@ const JSON_FIELDS = new Set(['decision_options']);
 const dbValue = (field, value) => (JSON_FIELDS.has(field) && value != null ? JSON.stringify(value) : value);
 
 function boardRow(row) {
-  return row && { board_id: row.board_id, name: row.name, owner_human_id: row.owner_human_id, room_id: row.room_id, change_seq: Number(row.change_seq), created_at: iso(row.created_at) };
+  return row && {
+    board_id: row.board_id,
+    name: row.name,
+    owner_human_id: row.owner_human_id,
+    room_id: row.room_id,
+    change_seq: Number(row.change_seq),
+    created_at: iso(row.created_at),
+    archived_at: iso(row.archived_at),
+  };
 }
 
 function cardRow(row) {
@@ -28,15 +36,45 @@ export const boardStore = {
   async createBoard(client, { boardId, name, ownerHumanId, roomId, now }) {
     const { rows } = await client.query(
       `INSERT INTO boards (board_id, name, owner_human_id, room_id, created_at) VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (owner_human_id, lower(name)) DO NOTHING RETURNING *`,
+       ON CONFLICT (owner_human_id, lower(name)) WHERE archived_at IS NULL AND deleted_at IS NULL DO NOTHING RETURNING *`,
       [boardId, name, ownerHumanId, roomId, iso(now)]);
+    return boardRow(rows[0]);
+  },
+  async updateBoard(client, { boardId, name, roomId, hasName, hasRoomId }) {
+    const sets = [];
+    const values = [boardId];
+    if (hasName) { values.push(name); sets.push(`name = $${values.length}`); }
+    if (hasRoomId) { values.push(roomId); sets.push(`room_id = $${values.length}`); }
+    if (sets.length === 0) {
+      return boardRow((await client.query(`SELECT * FROM boards WHERE board_id = $1 AND deleted_at IS NULL`, [boardId])).rows[0]);
+    }
+    try {
+      const { rows } = await client.query(
+        `UPDATE boards SET ${sets.join(', ')} WHERE board_id = $1 AND deleted_at IS NULL RETURNING *`,
+        values);
+      return boardRow(rows[0]);
+    } catch (error) {
+      if (error?.code === '23505') return null;
+      throw error;
+    }
+  },
+  async archiveBoard(client, { boardId, now }) {
+    const { rows } = await client.query(
+      `UPDATE boards SET archived_at = COALESCE(archived_at, $2) WHERE board_id = $1 AND deleted_at IS NULL RETURNING *`,
+      [boardId, iso(now)]);
+    return boardRow(rows[0]);
+  },
+  async deleteBoard(client, { boardId, now }) {
+    const { rows } = await client.query(
+      `UPDATE boards SET deleted_at = COALESCE(deleted_at, $2) WHERE board_id = $1 AND deleted_at IS NULL RETURNING *`,
+      [boardId, iso(now)]);
     return boardRow(rows[0]);
   },
   // A human is a member through any of their human endpoints, because each
   // sign-in method can carry its own endpoint. An agent is a member only as itself.
   async listBoards(client, { endpointId, humanId }) {
     const { rows } = await client.query(
-      `SELECT * FROM boards b WHERE EXISTS (
+      `SELECT * FROM boards b WHERE b.archived_at IS NULL AND b.deleted_at IS NULL AND EXISTS (
          SELECT 1 FROM board_members m JOIN endpoints e ON e.endpoint_id = m.endpoint_id
           WHERE m.board_id = b.board_id AND m.removed_at IS NULL
             AND (m.endpoint_id = $1 OR (e.kind = 'human' AND e.owner_id = $2)))
@@ -45,7 +83,7 @@ export const boardStore = {
   },
   // `lock` serializes the board's writers. change_seq depends on it.
   async memberBoard(client, { boardId, endpointId, humanId, lock = false }) {
-    const board = boardRow((await client.query(`SELECT * FROM boards WHERE board_id = $1${lock ? ' FOR UPDATE' : ''}`, [boardId])).rows[0]);
+    const board = boardRow((await client.query(`SELECT * FROM boards WHERE board_id = $1 AND deleted_at IS NULL${lock ? ' FOR UPDATE' : ''}`, [boardId])).rows[0]);
     if (!board) return null;
     const { rows } = await client.query(
       `SELECT bool_or(m.may_wake) AS may_wake FROM board_members m JOIN endpoints e ON e.endpoint_id = m.endpoint_id
