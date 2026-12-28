@@ -160,6 +160,21 @@ export function resolveBoardNotifyConfig(notify, env = process.env) {
   return { email, endpoints, kanbanBoards };
 }
 
+/**
+ * Startup warnings for a resolved notify config. Each entry is a log object
+ * that names no address or secret. Today: email is on but no Reply-To is set,
+ * so replies go to the sender address, which may not receive mail.
+ */
+export function boardNotifyStartupWarnings(notifyConfig) {
+  if (notifyConfig?.email && !notifyConfig.email.replyTo) {
+    return [{
+      event: 'board_notify.reply_to_unset',
+      message: 'relay.notify.email.reply_to_env is not set, so replies to board email go to the sender address and bounce if it cannot receive mail',
+    }];
+  }
+  return [];
+}
+
 export function loadBoardNotifyConfigFile(filePath, env = process.env) {
   let raw;
   try {

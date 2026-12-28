@@ -50,7 +50,7 @@ import { createReplyIngress } from '../relay/v1/reply-ingress.mjs';
 import { createFloorWardenReadHandler } from '../relay/v1/floor-warden-reads.mjs';
 import { createBoardIngressGate } from '../relay/v1/boards.mjs';
 import { createBoardWakeDispatcher } from '../relay/v1/board-wakes.mjs';
-import { loadBoardNotifyConfigFile } from '../relay/v1/board-notify-config.mjs';
+import { boardNotifyStartupWarnings, loadBoardNotifyConfigFile } from '../relay/v1/board-notify-config.mjs';
 import { createReplyTokenMatcher } from '../relay/v1/reply-token.mjs';
 import { createAccessMatcher, createAccessVerifier, createIngressMatcher, loadIngressAccessConfig } from '../relay/v1/access-identity.mjs';
 import { createFloorWardenGate } from '../relay/v1/floor-warden-gate.mjs';
@@ -731,6 +731,7 @@ async function cmdRelayUp(argv) {
   const { startBoardNotifyWorker } = await import('../relay/v1/board-notify-worker.mjs');
   const boardNotifyWorker = startBoardNotifyWorker({ repository, notifyConfig, logger: relayLogger, metrics: relayMetrics });
   if (boardNotifyWorker) console.log('Board notify worker running (15s interval).');
+  for (const warning of boardNotifyStartupWarnings(notifyConfig)) relayLogger.warn(warning);
   const { startEventLoopMonitor, DEFAULT_EVENT_LOOP_WARN_MS } = await import('../relay/v1/event-loop-monitor.mjs');
   const { positiveIntFromEnv: envInt } = await import('../relay/v1/pool-instrumentation.mjs');
   const eventLoopMonitor = startEventLoopMonitor({ thresholdMs: envInt(process.env.SIGIL_EVENT_LOOP_WARN_MS, DEFAULT_EVENT_LOOP_WARN_MS) });
