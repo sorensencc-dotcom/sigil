@@ -62,7 +62,13 @@ export interface ApprovalAssertion {
 // Boards (docs/boards.md). The relay decides every rule; the client only carries the request.
 export interface BoardApi {
   listBoards(): Promise<Board[]>;
+  createBoard(input: { name: string; room_id?: string | null }): Promise<{ board: Board }>;
   readBoard(boardId: string): Promise<{ board: Board; members: BoardMember[] }>;
+  updateBoard(boardId: string, input: { name?: string; room_id?: string | null }): Promise<{ board: Board }>;
+  archiveBoard(boardId: string): Promise<{ board: Board }>;
+  deleteBoard(boardId: string): Promise<{ deleted: boolean; board_id: string }>;
+  putBoardMember(boardId: string, input: { endpoint_id: string; may_wake: boolean }): Promise<{ members: BoardMember[] }>;
+  removeBoardMember(boardId: string, memberId: string): Promise<{ members: BoardMember[] }>;
   listCards(boardId: string, changedSince?: number): Promise<CardPage>;
   readCard(boardId: string, cardId: string): Promise<CardDetail>;
   listComments(boardId: string, cardId: string, before?: number): Promise<CommentPage>;
@@ -216,8 +222,26 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
     async listBoards() {
       return (await request<{ items: Board[] }>('GET', '/v1/boards')).items;
     },
+    createBoard(input) {
+      return request('POST', '/v1/boards', input);
+    },
     readBoard(boardId) {
       return request('GET', boardPath(boardId));
+    },
+    updateBoard(boardId, input) {
+      return request('POST', `${boardPath(boardId)}/update`, input);
+    },
+    archiveBoard(boardId) {
+      return request('POST', `${boardPath(boardId)}/archive`, {});
+    },
+    deleteBoard(boardId) {
+      return request('DELETE', boardPath(boardId));
+    },
+    putBoardMember(boardId, input) {
+      return request('POST', `${boardPath(boardId)}/members`, input);
+    },
+    removeBoardMember(boardId, memberId) {
+      return request('POST', `${boardPath(boardId)}/members/${encodeURIComponent(memberId)}/remove`, {});
     },
     listCards(boardId, changedSince = 0) {
       return request('GET', `${boardPath(boardId)}/cards?limit=100&changed_since=${changedSince}`);

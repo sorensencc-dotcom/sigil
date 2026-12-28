@@ -321,6 +321,7 @@ export interface Board {
   room_id: string | null;
   change_seq: number;
   created_at: string;
+  archived_at?: string | null;
 }
 
 export type NotifyChannel = 'bridge' | 'email' | 'webhook' | 'none';

@@ -301,3 +301,76 @@ describe('comments', () => {
     await waitFor(() => expect(client.commentCard).toHaveBeenLastCalledWith('board_d', 'card_1', 'your turn', ['ep_codex']));
   });
 });
+
+describe('board management', () => {
+  it('lets the operator create a board with a room picker, and hides creation from non-operators', async () => {
+    const createdBoard: Board = { ...sigilBoard, board_id: 'board_new', name: 'Ops', room_id: 'room_1' };
+    const boards = [sigilBoard, dayBoard];
+    const { client } = fake([], {
+      listBoards: vi.fn(async () => boards),
+      listRooms: vi.fn(async () => [{ conversation_id: 'room_1', workspace_id: 'ws_1', name: 'general', description: null, role: 'owner' as const, max_agent_turns: 6, created_at: '2026-12-01T00:00:00Z' }]),
+      createBoard: vi.fn(async () => {
+        boards.push(createdBoard);
+        return { board: createdBoard };
+      }),
+    });
+    show(client, OWNER);
+    await userEvent.click(await screen.findByRole('button', { name: 'New board' }));
+    const panel = within(await screen.findByRole('complementary', { name: 'New board' }));
+    await userEvent.type(panel.getByLabelText('Board name'), 'Ops');
+    await userEvent.selectOptions(panel.getByLabelText('Room for wakes'), 'room_1');
+    await userEvent.click(panel.getByRole('button', { name: 'Create board' }));
+    await waitFor(() => expect(client.createBoard).toHaveBeenCalledWith({ name: 'Ops', room_id: 'room_1' }));
+    expect(await screen.findByRole('button', { name: 'Ops' })).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('lets the owner rename, attach a room, manage members, archive, and delete a board, while hiding settings from guests', async () => {
+    const noRoomBoard: Board = { ...dayBoard, room_id: null };
+    const updateBoard = vi.fn(async (_id: string, input: { name?: string; room_id?: string | null }) => ({ board: { ...noRoomBoard, ...input } }));
+    const putBoardMember = vi.fn(async () => ({ members }));
+    const removeBoardMember = vi.fn(async () => ({ members: [members[0]!] }));
+    const archiveBoard = vi.fn(async () => ({ board: { ...noRoomBoard, archived_at: '2026-12-28T00:00:00Z' } }));
+    const deleteBoard = vi.fn(async () => ({ deleted: true, board_id: noRoomBoard.board_id }));
+    const { client } = fake([], {
+      listBoards: vi.fn(async () => [noRoomBoard]),
+      readBoard: vi.fn(async () => ({ board: noRoomBoard, members })),
+      listRooms: vi.fn(async () => [{ conversation_id: 'room_1', workspace_id: 'ws_1', name: 'general', description: null, role: 'owner' as const, max_agent_turns: 6, created_at: '2026-12-01T00:00:00Z' }]),
+      updateBoard,
+      putBoardMember,
+      removeBoardMember,
+      archiveBoard,
+      deleteBoard,
+    });
+
+    const guestView = show(client, { ...GUEST, is_operator: false });
+    await screen.findByRole('button', { name: 'New card' });
+    expect(screen.queryByRole('button', { name: 'New board' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Board settings' })).toBeNull();
+    guestView.unmount();
+
+    show(client, OWNER);
+    await userEvent.click(await screen.findByRole('button', { name: 'Board settings' }));
+    const panel = within(await screen.findByRole('complementary', { name: 'Board settings' }));
+    const nameInput = panel.getByLabelText('Board name');
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, 'Daily Ops');
+    await userEvent.selectOptions(panel.getByLabelText('Room for wakes'), 'room_1');
+    await userEvent.click(panel.getByRole('button', { name: 'Save board' }));
+    await waitFor(() => expect(updateBoard).toHaveBeenCalledWith('board_d', { name: 'Daily Ops', room_id: 'room_1' }));
+
+    await userEvent.click(panel.getByLabelText('May wake'));
+    await waitFor(() => expect(putBoardMember).toHaveBeenCalledWith('board_d', { endpoint_id: 'ep_codex', may_wake: false }));
+
+    await userEvent.type(panel.getByLabelText('Endpoint ID'), 'ep_claude');
+    await userEvent.click(panel.getByLabelText('May wake other agents'));
+    await userEvent.click(panel.getByRole('button', { name: 'Add member' }));
+    await waitFor(() => expect(putBoardMember).toHaveBeenCalledWith('board_d', { endpoint_id: 'ep_claude', may_wake: true }));
+
+    await userEvent.click(panel.getByRole('button', { name: 'Remove Codex' }));
+    await waitFor(() => expect(removeBoardMember).toHaveBeenCalledWith('board_d', 'ep_codex'));
+
+    await userEvent.click(panel.getByRole('button', { name: 'Archive board' }));
+    await userEvent.click(panel.getByRole('button', { name: 'Confirm archive' }));
+    await waitFor(() => expect(archiveBoard).toHaveBeenCalledWith('board_d'));
+  });
+});

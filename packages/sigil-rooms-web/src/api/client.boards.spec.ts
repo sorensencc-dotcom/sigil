@@ -33,7 +33,13 @@ describe('board client', () => {
   it('calls only routes the relay serves', async () => {
     const { calls, client } = recorder();
     await client.listBoards();
+    await client.createBoard({ name: 'Ops', room_id: 'room_1' });
     await client.readBoard('board_1');
+    await client.updateBoard('board_1', { name: 'Ops 2', room_id: 'room_2' });
+    await client.archiveBoard('board_1');
+    await client.deleteBoard('board_1');
+    await client.putBoardMember('board_1', { endpoint_id: 'ep_a', may_wake: true });
+    await client.removeBoardMember('board_1', 'ep_a');
     await client.listCards('board_1', 7);
     await client.readCard('board_1', 'card_1');
     await client.listComments('board_1', 'card_1', 9);
@@ -44,15 +50,17 @@ describe('board client', () => {
     await client.proposeDecision('board_1', 'card_1', { question: 'q', options: [], version: 1 });
     await client.pickDecision('board_1', 'card_1', 'yes', 1);
     expect(calls.map(({ method, url }) => matchBoardRoute(method, url.pathname)?.name)).toEqual([
-      'board.list', 'board.read', 'board.cards_list', 'board.card_read', 'board.comments_list', 'board.card_create',
+      'board.list', 'board.create', 'board.read', 'board.update', 'board.archive', 'board.delete',
+      'board.member_put', 'board.member_remove',
+      'board.cards_list', 'board.card_read', 'board.comments_list', 'board.card_create',
       'board.card_move', 'board.card_update', 'board.card_comment', 'board.decision_propose', 'board.decision_pick',
     ]);
-    expect(calls[2]!.url.search).toBe('?limit=100&changed_since=7');
-    expect(calls[4]!.url.search).toBe('?before=9');
-    expect(calls[8]!.body).toEqual({ body: 'hi', mentions: ['ep_a'] });
-    expect(calls[10]!.body).toEqual({ option_id: 'yes', version: 1 });
+    expect(calls[8]!.url.search).toBe('?limit=100&changed_since=7');
+    expect(calls[10]!.url.search).toBe('?before=9');
+    expect(calls[14]!.body).toEqual({ body: 'hi', mentions: ['ep_a'] });
+    expect(calls[16]!.body).toEqual({ option_id: 'yes', version: 1 });
     // The cookie listener refuses a write without this header.
-    expect(calls.filter((call) => call.method === 'POST').every((call) => call.csrf === '1')).toBe(true);
+    expect(calls.filter((call) => call.method !== 'GET').every((call) => call.csrf === '1')).toBe(true);
   });
 
   it('has one column for each state the relay knows, in the same order', () => {
