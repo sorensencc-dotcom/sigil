@@ -2,12 +2,12 @@ import { ApiError, type ApiClient } from '../api/client';
 import type { Board, BoardWake, CardState, CardSummary } from '../api/types';
 
 /** The columns, left to right. The relay's CARD_STATES in the same order (client.boards.spec.ts checks). */
-export const COLUMNS: ReadonlyArray<{ state: CardState; label: string }> = [
-  { state: 'inbox', label: 'Inbox' },
+export const COLUMNS: ReadonlyArray<{ state: CardState; label: string; kanban?: string }> = [
+  { state: 'inbox', label: 'Inbox', kanban: 'Queued' },
   { state: 'needs_human', label: 'Needs human' },
-  { state: 'in_progress', label: 'In progress' },
-  { state: 'blocked', label: 'Blocked' },
-  { state: 'done', label: 'Done' },
+  { state: 'in_progress', label: 'In progress', kanban: 'Running' },
+  { state: 'blocked', label: 'Blocked', kanban: 'Blocked' },
+  { state: 'done', label: 'Done', kanban: 'Completed' },
 ];
 
 /** An open board asks the relay again this often: the live stream has no board frame. */
@@ -47,10 +47,18 @@ const WAKE_REASONS: Record<string, string> = {
   board_has_no_room: 'this board has no room',
   sender_not_in_room: "you are not in the board's room",
   target_not_invocable_in_room: "it cannot be asked in the board's room",
+  notify_disabled: 'notifications are turned off for this agent',
+  notify_not_configured: 'notifications are not configured for this agent',
+  notify_rate_limited: 'this agent reached its hourly notification limit',
 };
 
 export function wakeSentence(wake: BoardWake, name: string): string {
-  if (wake.status === 'sent') return `${name} was asked in the board's room.`;
+  if (wake.status === 'pending') return `${name} will be notified by ${wake.channel ?? 'notify'}.`;
+  if (wake.status === 'sent') {
+    return wake.channel && wake.channel !== 'bridge'
+      ? `${name} was notified by ${wake.channel}.`
+      : `${name} was asked in the board's room.`;
+  }
   const reason = wake.reason ?? wake.status;
   return `${name} was not woken: ${WAKE_REASONS[reason] ?? reason}.`;
 }

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { quoteWindowsArg } from './service-runner.mjs';
+import { validateNotifyConfig } from '../relay/v1/board-notify-config.mjs';
 
 export const DEFAULT_SERVICE_CONFIG = path.join('.sigil', 'service.json');
 export const ALLOWED_BRIDGES = ['claude', 'codex', 'copilot', 'router', 'floor-warden', 'email'];
@@ -122,6 +123,10 @@ export function validateServiceConfig(config, { checkFiles = false, basePath = p
           }
         }
       }
+    }
+
+    if (relay.notify !== undefined) {
+      issues.push(...validateNotifyConfig(relay.notify, 'relay.notify'));
     }
   }
 
@@ -341,6 +346,7 @@ export function buildServicePlan(config, {
       for (const origin of relay.approval_origins) relayArgs.push('--approval-origin', origin);
     }
     if (relay.rp_id) relayArgs.push('--rp-id', relay.rp_id);
+    if (relay.notify !== undefined) relayArgs.push('--notify-config', configPath);
 
     const relayPorts = [relayPort, streamPort];
     if (ingressPort !== undefined) relayPorts.push(ingressPort);

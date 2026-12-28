@@ -50,6 +50,7 @@ import { createReplyIngress } from '../relay/v1/reply-ingress.mjs';
 import { createFloorWardenReadHandler } from '../relay/v1/floor-warden-reads.mjs';
 import { createBoardIngressGate } from '../relay/v1/boards.mjs';
 import { createBoardWakeDispatcher } from '../relay/v1/board-wakes.mjs';
+import { loadBoardNotifyConfigFile } from '../relay/v1/board-notify-config.mjs';
 import { createReplyTokenMatcher } from '../relay/v1/reply-token.mjs';
 import { createAccessMatcher, createAccessVerifier, createIngressMatcher, loadIngressAccessConfig } from '../relay/v1/access-identity.mjs';
 import { createFloorWardenGate } from '../relay/v1/floor-warden-gate.mjs';
@@ -277,7 +278,7 @@ export function startOidcIssuerAllowlistPolling({ repository, allowlistSet, inte
   }, intervalMs).unref();
 }
 
-export const RELAY_UP_OPTIONS = { registry: { type: 'string' }, port: { type: 'string' }, 'stream-port': { type: 'string' }, 'database-url': { type: 'string' }, 'enable-mock-oidc': { type: 'boolean' }, 'oidc-issuer-refresh-interval-ms': { type: 'string' }, domain: { type: 'string' }, 'federation-mode': { type: 'string' }, 'federation-identity': { type: 'string' }, 'room-system-identity': { type: 'string' }, 'browser-origin': { type: 'string', multiple: true }, 'approval-origin': { type: 'string', multiple: true }, 'rp-id': { type: 'string' }, 'room-human-identity': { type: 'string' }, 'room-key-wrap-key': { type: 'string' }, 'floor-warden-reply-token-env': { type: 'string' }, 'floor-warden-reply-token-next-env': { type: 'string' }, 'room-bot-key-wrap-key': { type: 'string' }, 'ingress-origin': { type: 'string' }, 'ingress-port': { type: 'string' }, 'ingress-rate-per-minute': { type: 'string' }, 'ingress-allow-global-token': { type: 'boolean' }, 'public-origin': { type: 'string' }, 'public-port': { type: 'string' }, 'trusted-proxy': { type: 'string' }, 'enable-mock-oauth': { type: 'boolean' }, 'reconcile-kind': { type: 'string', multiple: true }, 'relay-request-freshness-ms': { type: 'string' }, p2p: { type: 'boolean' }, 'p2p-listen': { type: 'string' }, 'p2p-identity': { type: 'string' }, 'p2p-no-mdns': { type: 'boolean' } };
+export const RELAY_UP_OPTIONS = { registry: { type: 'string' }, port: { type: 'string' }, 'stream-port': { type: 'string' }, 'database-url': { type: 'string' }, 'enable-mock-oidc': { type: 'boolean' }, 'oidc-issuer-refresh-interval-ms': { type: 'string' }, domain: { type: 'string' }, 'federation-mode': { type: 'string' }, 'federation-identity': { type: 'string' }, 'room-system-identity': { type: 'string' }, 'browser-origin': { type: 'string', multiple: true }, 'approval-origin': { type: 'string', multiple: true }, 'rp-id': { type: 'string' }, 'room-human-identity': { type: 'string' }, 'room-key-wrap-key': { type: 'string' }, 'floor-warden-reply-token-env': { type: 'string' }, 'floor-warden-reply-token-next-env': { type: 'string' }, 'room-bot-key-wrap-key': { type: 'string' }, 'notify-config': { type: 'string' }, 'ingress-origin': { type: 'string' }, 'ingress-port': { type: 'string' }, 'ingress-rate-per-minute': { type: 'string' }, 'ingress-allow-global-token': { type: 'boolean' }, 'public-origin': { type: 'string' }, 'public-port': { type: 'string' }, 'trusted-proxy': { type: 'string' }, 'enable-mock-oauth': { type: 'boolean' }, 'reconcile-kind': { type: 'string', multiple: true }, 'relay-request-freshness-ms': { type: 'string' }, p2p: { type: 'boolean' }, 'p2p-listen': { type: 'string' }, 'p2p-identity': { type: 'string' }, 'p2p-no-mdns': { type: 'boolean' } };
 
 async function cmdRelayUp(argv) {
   const args = parseArgs({ args: argv, options: RELAY_UP_OPTIONS });
@@ -295,6 +296,8 @@ async function cmdRelayUp(argv) {
   const port = Number(opt(args, ['port']) ?? 0);
   const streamPort = Number(opt(args, ['stream-port']) ?? (port ? port + 1 : 0));
   const databaseUrl = opt(args, ['database-url']) ?? process.env.SIGIL_DATABASE_URL;
+  const notifyConfigPath = opt(args, ['notify-config']);
+  const notifyConfig = notifyConfigPath ? loadBoardNotifyConfigFile(notifyConfigPath, process.env) : null;
   const ingressOrigin = opt(args, ['ingress-origin']);
   const ingressAllowGlobalToken = Boolean(args.values['ingress-allow-global-token']);
   // Read only with the ingress on, so the kill switch (no --ingress-origin)
@@ -503,7 +506,7 @@ async function cmdRelayUp(argv) {
       repository, publicOrigin, wrapKey: loadWrapKey(opt(args, ['room-key-wrap-key'])), operatorHumanId: operatorEntry.owner_id,
       ticketStore, stream: { closeSession: (sessionId) => stream.closeSession(sessionId) },
       roomRouteContext: () => ({ repository, registry, now: new Date(), stream, inboxDepthLimit: DEFAULT_INBOX_DEPTH_LIMIT, systemIdentity: roomSystemIdentity, logger: relayLogger, ticketStore, humanSigner, buildAcceptOptions }),
-      env: process.env, enableMockOAuth, trustedProxy, metrics: relayMetrics, logger: relayLogger, providers: oauthProviders,
+      env: process.env, enableMockOAuth, trustedProxy, metrics: relayMetrics, logger: relayLogger, notifyConfig, providers: oauthProviders,
     });
     publicServer = publicStack.listener;
   } else if (enableMockOAuth) {
@@ -605,7 +608,7 @@ async function cmdRelayUp(argv) {
       distinguishEndpointPrincipal: false,
       logger: relayLogger,
     });
-    ingressListener = createReplyIngress({ gate: ingressGate, readGate: ingressReadGate, boardGate: createBoardIngressGate({ repository, logger: relayLogger, dispatchWake: createBoardWakeDispatcher({ repository, registry, humanSigner, buildAcceptOptions }) }), match: ingressMatch, repository, ratePerMinute: ingressRatePerMinute, metrics: relayMetrics, logger: relayLogger });
+    ingressListener = createReplyIngress({ gate: ingressGate, readGate: ingressReadGate, boardGate: createBoardIngressGate({ repository, logger: relayLogger, notifyConfig, dispatchWake: createBoardWakeDispatcher({ repository, registry, humanSigner, buildAcceptOptions }) }), match: ingressMatch, repository, ratePerMinute: ingressRatePerMinute, metrics: relayMetrics, logger: relayLogger });
     try {
       ingressAddress = await ingressListener.listen(ingressPort);
       startupListeners.push(ingressListener.server);
@@ -714,7 +717,7 @@ async function cmdRelayUp(argv) {
     const addr = server?.address();
     return addr ? `http://127.0.0.1:${addr.port}` : `http://127.0.0.1:${port}`;
   };
-  server = createRelayServer({ floorWardenReplies, buildAcceptOptions, roomSystemIdentity, registry, repository, authenticate: bearerAuth, stream, ticketStore, allowedOrigins, approvalOrigins, rpId, humanSigner, relayOrigin, enableMockOidc, oidcIssuerAllowList, relayDomain, federationMode, federationIdentity, relayRequestFreshnessMs, stream_seq: { enabled: streamSequenceEnabled }, logger: relayLogger, resendMetrics: relayMetrics, agentmailIngress: agentmailDeployment?.agentmailIngress, agentmailControl: agentmailDeployment?.agentmailControl, registryRefreshAvailable: () => Boolean(registryRefresh?.isAvailable()) });
+  server = createRelayServer({ floorWardenReplies, notifyConfig, buildAcceptOptions, roomSystemIdentity, registry, repository, authenticate: bearerAuth, stream, ticketStore, allowedOrigins, approvalOrigins, rpId, humanSigner, relayOrigin, enableMockOidc, oidcIssuerAllowList, relayDomain, federationMode, federationIdentity, relayRequestFreshnessMs, stream_seq: { enabled: streamSequenceEnabled }, logger: relayLogger, resendMetrics: relayMetrics, agentmailIngress: agentmailDeployment?.agentmailIngress, agentmailControl: agentmailDeployment?.agentmailControl, registryRefreshAvailable: () => Boolean(registryRefresh?.isAvailable()) });
   await listenHttp(server, port, 'relay');
   const address = server.address();
   let federationReaperTimer;
@@ -725,6 +728,9 @@ async function cmdRelayUp(argv) {
   }
   const { startResendWorker } = await import('../relay/v1/resend-worker.mjs');
   const resendWorkerTimer = startResendWorker({ repository, stream, logger: relayLogger, metrics: relayMetrics });
+  const { startBoardNotifyWorker } = await import('../relay/v1/board-notify-worker.mjs');
+  const boardNotifyWorker = startBoardNotifyWorker({ repository, notifyConfig, logger: relayLogger, metrics: relayMetrics });
+  if (boardNotifyWorker) console.log('Board notify worker running (15s interval).');
   const { startEventLoopMonitor, DEFAULT_EVENT_LOOP_WARN_MS } = await import('../relay/v1/event-loop-monitor.mjs');
   const { positiveIntFromEnv: envInt } = await import('../relay/v1/pool-instrumentation.mjs');
   const eventLoopMonitor = startEventLoopMonitor({ thresholdMs: envInt(process.env.SIGIL_EVENT_LOOP_WARN_MS, DEFAULT_EVENT_LOOP_WARN_MS) });
@@ -766,6 +772,7 @@ async function cmdRelayUp(argv) {
       approvalExpirySweep.stop();
       attachmentReaper.stop();
       quotaUsageSweep.stop();
+      boardNotifyWorker?.stop();
       // First: upgraded sockets keep an http server's close() waiting. Stop
       // listening before dropping clients, so a quick reconnect cannot get in.
       const streamClosing = new Promise((done) => streamHttpServer.close(() => done()));
@@ -1026,6 +1033,8 @@ async function cmdInbox(argv) {
 // command-specific error message so each caller keeps its own wording.
 async function withRepository(args, requireDatabaseUrl, fn, { migrate = false } = {}) {
   const databaseUrl = opt(args, ['database-url']) ?? process.env.SIGIL_DATABASE_URL;
+  const notifyConfigPath = opt(args, ['notify-config']);
+  const notifyConfig = notifyConfigPath ? loadBoardNotifyConfigFile(notifyConfigPath, process.env) : null;
   if (!databaseUrl) throw new Error(requireDatabaseUrl);
   if (migrate) {
     const { applyMigrations } = await import('../scripts/apply-migrations.mjs');
@@ -2296,6 +2305,8 @@ async function cmdRoute(argv) {
   // With no database there is no durable peer directory, so every domain is
   // treated as unpinned.
   const databaseUrl = opt(args, ['database-url']) ?? process.env.SIGIL_DATABASE_URL;
+  const notifyConfigPath = opt(args, ['notify-config']);
+  const notifyConfig = notifyConfigPath ? loadBoardNotifyConfigFile(notifyConfigPath, process.env) : null;
   let peer = null;
   if (databaseUrl) {
     // databaseUrl is non-empty in this branch, so withRepository's own

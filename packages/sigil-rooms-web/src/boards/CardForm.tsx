@@ -28,12 +28,14 @@ function changedFields(draft: Draft, base: Draft): CardFields {
 }
 
 /** What asking an agent does, said before the person does it. */
-export function AskHint({ board }: { board: Board }) {
-  return (
-    <p className="card-muted">
-      {board.room_id ? "This posts a message in the board's room, signed as you, that asks the agent to look at the card." : 'This board has no room, so the agent will not be woken.'}
-    </p>
-  );
+export function AskHint({ board, member }: { board: Board; member?: BoardMember }) {
+  const channel = member?.channel;
+  let text: string;
+  if (channel === 'email') text = 'This notifies the agent by email with the card ID.';
+  else if (channel === 'webhook') text = 'This notifies the agent by webhook with the card ID.';
+  else if (channel === 'none') text = 'Notifications are turned off for this agent, so it will not be woken.';
+  else text = board.room_id ? "This posts a message in the board's room, signed as you, that asks the agent to look at the card." : 'This board has no room, so the agent will not be woken.';
+  return <p className="card-muted">{text}</p>;
 }
 
 /** Creates a card, or edits `card`. */
@@ -97,7 +99,7 @@ export function CardForm({ board, members, nameFor, card, onSaved, onCancel }: {
           {members.map((member) => <option key={member.endpoint_id} value={member.endpoint_id}>{nameFor(member.endpoint_id, member.display_name)}{member.kind === 'agent' ? ' (agent)' : ''}</option>)}
         </select>
       </label>
-      {owner?.kind === 'agent' && draft.owner !== base.owner ? <AskHint board={board} /> : null}
+      {owner?.kind === 'agent' && draft.owner !== base.owner ? <AskHint board={board} member={owner} /> : null}
       <label>Type
         <select value={draft.card_type} onChange={set('card_type')}>
           <option value="task">Task</option>

@@ -323,11 +323,14 @@ export interface Board {
   created_at: string;
 }
 
+export type NotifyChannel = 'bridge' | 'email' | 'webhook' | 'none';
+
 export interface BoardMember {
   endpoint_id: string;
   may_wake: boolean;
   kind: 'human' | 'agent';
   display_name: string;
+  channel?: NotifyChannel;
 }
 
 export interface DecisionOption {
@@ -408,6 +411,7 @@ export interface BoardWake {
   wake_id: string;
   target_endpoint_id: string;
   trigger: 'assignment' | 'mention';
+  channel?: NotifyChannel;
   status: 'pending' | 'sent' | 'refused' | 'failed';
   reason: string | null;
 }

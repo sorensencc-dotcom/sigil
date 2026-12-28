@@ -1,6 +1,7 @@
 // Postgres storage for boards (migration 051). Every method takes the caller's
 // transaction client, so a card write, its history, its wakes and its audit row
 // commit together. Rules live in boards.mjs; this file only reads and writes.
+import crypto from 'node:crypto';
 const iso = (value) => (value == null ? null : (value instanceof Date ? value : new Date(value)).toISOString());
 
 const CARD_FIELDS = ['card_type', 'title', 'body', 'state', 'owner_endpoint_id', 'labels', 'due_at', 'source', 'evidence_url', 'evidence_note',
@@ -156,11 +157,27 @@ export const boardStore = {
       `SELECT * FROM board_card_history WHERE card_id = $1 AND ($2::bigint IS NULL OR history_id < $2) ORDER BY history_id DESC LIMIT $3`, [cardId, before, limit]);
     return rows.map(withIso('history_id'));
   },
-  async insertWake(client, { wakeId, boardId, cardId, actor, targetEndpointId, trigger, status, reason, now }) {
+  async insertWake(client, { wakeId, boardId, cardId, actor, targetEndpointId, trigger, channel = 'bridge', status, reason, now }) {
     await client.query(
-      `INSERT INTO board_wakes (wake_id, board_id, card_id, actor_endpoint_id, actor_kind, target_endpoint_id, trigger, status, reason, created_at, finished_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CASE WHEN $8 = 'pending' THEN NULL ELSE $10::timestamptz END)`,
-      [wakeId, boardId, cardId, actor.endpointId, actor.kind, targetEndpointId, trigger, status, reason, iso(now)]);
+      `INSERT INTO board_wakes (wake_id, board_id, card_id, actor_endpoint_id, actor_kind, target_endpoint_id, trigger, channel, status, reason, created_at, finished_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $9 = 'pending' THEN NULL ELSE $11::timestamptz END)`,
+      [wakeId, boardId, cardId, actor.endpointId, actor.kind, targetEndpointId, trigger, channel, status, reason, iso(now)]);
+  },
+  async lockNotifyTargets(client, targetEndpointIds) {
+    for (const id of [...new Set(targetEndpointIds)].sort()) {
+      const hash = crypto.createHash('sha256').update(String(id)).digest();
+      await client.query(`SELECT pg_advisory_xact_lock($1, $2)`, [hash.readInt32BE(0), hash.readInt32BE(4)]);
+    }
+  },
+  async countRecentNotifyWakes(client, targetEndpointId, now) {
+    const { rows } = await client.query(
+      `SELECT count(*)::int AS n FROM board_wakes
+        WHERE target_endpoint_id = $1
+          AND channel IN ('email', 'webhook')
+          AND status IN ('pending', 'sent')
+          AND created_at >= $2::timestamptz - interval '1 hour'`,
+      [targetEndpointId, iso(now)]);
+    return rows[0]?.n ?? 0;
   },
   async finishWake(client, { wakeId, status, reason = null, messageId = null, now }) {
     await client.query(
