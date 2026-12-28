@@ -1,0 +1,22 @@
+docs/superpowers/specs/2026-12-26-board-notify-channels-design.md
+  s_017e8452d4bc0b::t_3e6f0026f092d8 76-98
+  s_017e8452d4bc0b::t_de2d2891b695e7 188
+STATUS.md
+  s_017e8452d4bc0b::t_b99cee034e01d0 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "414272eca3731ac498ecd94554334b0d780a8e7f",
+  "prompts": {},
+  "sessions": {
+    "s_017e8452d4bc0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5872aa40-7b4b-40e3-bf7a-42405cfa81fc",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
