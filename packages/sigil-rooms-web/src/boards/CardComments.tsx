@@ -53,7 +53,7 @@ export function CardComments({ board, detail, members, nameFor, onWakes }: {
             </select>
           </label>
         ) : null}
-        {agent ? <AskHint board={board} /> : null}
+        {agent ? <AskHint board={board} member={agents.find((member) => member.endpoint_id === agent)} /> : null}
         {post.error ? <p role="alert">{describeBoardError(post.error)}</p> : null}
         <div className="card-actions"><button type="submit" disabled={post.isPending || !body.trim()}>Post</button></div>
       </form>

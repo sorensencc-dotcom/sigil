@@ -268,6 +268,22 @@ describe('creating and editing', () => {
     await userEvent.click(panel.getByRole('button', { name: 'Save' }));
     expect(await panel.findByRole('status')).toHaveTextContent('Codex was not woken');
   });
+
+  it('shows email notify wording when the agent channel is email even without a room', async () => {
+    const noRoomBoard: Board = { ...dayBoard, room_id: null };
+    const emailMembers: BoardMember[] = [
+      { endpoint_id: 'ep_chris', may_wake: false, kind: 'human', display_name: 'Chris' },
+      { endpoint_id: 'ep_codex', may_wake: true, kind: 'agent', display_name: 'Codex', channel: 'email' },
+    ];
+    const client = fake([makeCard()], {
+      readBoard: vi.fn(async () => ({ board: noRoomBoard, members: emailMembers })),
+    }).client;
+    show(client);
+    const panel = await openCard();
+    await userEvent.click(panel.getByRole('button', { name: 'Edit' }));
+    await userEvent.selectOptions(panel.getByLabelText('Owner'), 'ep_codex');
+    expect(panel.getByText(/notifies the agent by email with the card ID/)).toBeInTheDocument();
+  });
 });
 
 describe('comments', () => {

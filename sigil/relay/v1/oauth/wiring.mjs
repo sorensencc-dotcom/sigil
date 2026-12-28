@@ -110,7 +110,7 @@ export function buildOAuthProviders({ env = process.env, enableMockOAuth = false
   return providers;
 }
 
-export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHumanId, ticketStore, stream, roomRouteContext, env = process.env, enableMockOAuth = false, trustedProxy = null, metrics = null, logger = null, providers = buildOAuthProviders({ env, enableMockOAuth }) }) {
+export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHumanId, ticketStore, stream, roomRouteContext, env = process.env, enableMockOAuth = false, trustedProxy = null, metrics = null, logger = null, notifyConfig = null, providers = buildOAuthProviders({ env, enableMockOAuth }) }) {
   const limits = trustedProxy ? LIMITS_PER_VISITOR : LIMITS_FOR_EVERYONE;
   const refusals = createRefusalLog({ repository, metrics, logger });
   const flowStore = createFlowStore({ maxPerVisitor: limits.heldPerVisitor });
@@ -137,7 +137,7 @@ export function buildOAuthStack({ repository, publicOrigin, wrapKey, operatorHum
     handleOAuthSessionRoute: routes.handleOAuthSessionRoute,
     handleRoomRoute,
     handleContactsRoute,
-    handleBoardRoute: (context) => handleBoardRoute({ ...context, dispatchWake: createBoardWakeDispatcher(context), via: 'browser' }),
+    handleBoardRoute: (context) => handleBoardRoute({ ...context, dispatchWake: createBoardWakeDispatcher(context), notifyConfig, via: 'browser' }),
     handleAdminRoute: (context) => handleAdminRoute({ ...context, operatorHumanId, readBody: (request) => readBody(request, FORM_BODY_MAX_BYTES) }),
     handleConnectorAuthorizeRoute,
     roomRouteContext: () => {

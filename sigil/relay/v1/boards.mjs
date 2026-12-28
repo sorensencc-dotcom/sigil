@@ -19,6 +19,7 @@ export const CARD_TYPES = Object.freeze(['task', 'code', 'decision']);
 // Agent-started wakes allowed on one card before a human has to act on it.
 // The same number as a room thread's default turn budget.
 export const AGENT_WAKE_LIMIT = 6;
+export const NOTIFY_HOURLY_CAP = 30;
 export const BOARD_CALLS_PER_MINUTE = Object.freeze({ agent: 60, human: 240 });
 
 const BODY_BYTES_MAX = 96 * 1024;
@@ -204,25 +205,89 @@ function cardView(card, now) {
 // cannot do what only the person should: reset the loop limit, change a type.
 const signedInHuman = (actor) => actor.kind === 'human' && Boolean(actor.sessionId);
 
+const isKanbanBoard = (notifyConfig, boardId) =>
+  Boolean(notifyConfig) && (notifyConfig.kanbanBoards === null || notifyConfig.kanbanBoards.has(boardId));
+
+function resolveTargetChannel(notifyConfig, targetEndpointId, trigger) {
+  if (!notifyConfig) return { channel: 'bridge', reason: null, skip: false };
+  const ep = notifyConfig.endpoints?.get(targetEndpointId);
+  if (!ep) return { channel: 'none', reason: 'notify_not_configured', skip: false };
+  if (ep.channel === 'none') return { channel: 'none', reason: 'notify_disabled', skip: false };
+  if (!ep.events.includes(trigger)) return { channel: ep.channel, reason: null, skip: true };
+  if (ep.channel === 'email' && (!notifyConfig.email || !ep.email?.to)) {
+    return { channel: 'none', reason: 'notify_not_configured', skip: false };
+  }
+  return { channel: ep.channel, reason: null, skip: false };
+}
+
 // Decides each wake under the board lock, so two agents cannot both take the
 // last one. Every target gets a row, refused ones included. A signed-in human's
 // write to the card gives agents a fresh budget.
-async function requestWakes({ client, actor, board, mayWake, now }, card, targets, trigger) {
+async function requestWakes({ client, actor, board, mayWake, now, notifyConfig = null, repository }, card, targets, trigger, { commentId = null } = {}) {
   let used = card.agent_wakes;
   if (signedInHuman(actor) && used > 0) { used = 0; await store.setAgentWakes(client, card.card_id, 0); }
-  const wakes = [];
+
+  const resolved = [];
   for (const target of targets) {
     if (target.kind !== 'agent' || target.endpoint_id === actor.endpointId) continue;
+    const res = resolveTargetChannel(notifyConfig, target.endpoint_id, trigger);
+    if (res.skip) continue;
+    resolved.push({ target, ...res });
+  }
+
+  // Advisory locks for email/webhook targets are taken in sorted order so
+  // concurrent multi-mention writes across boards cannot deadlock.
+  const lockIds = resolved
+    .filter((item) => !item.reason && (item.channel === 'email' || item.channel === 'webhook'))
+    .map((item) => item.target.endpoint_id);
+  if (lockIds.length > 0) await store.lockNotifyTargets(client, lockIds);
+
+  const wakes = [];
+  const pendingJobs = [];
+  for (const { target, channel, reason: channelReason } of resolved) {
     let reason = null;
     if (actor.kind === 'agent' && !mayWake) reason = 'not_allowlisted';
     else if (actor.kind === 'agent' && used >= AGENT_WAKE_LIMIT) reason = 'agent_wake_limit';
-    else if (!board.room_id) reason = 'board_has_no_room';
-    const wake = { wake_id: `bwake_${crypto.randomBytes(16).toString('hex')}`, target_endpoint_id: target.endpoint_id, trigger, status: reason ? 'refused' : 'pending', reason };
+    else if (channelReason) reason = channelReason;
+    else if (channel === 'bridge' && !board.room_id) reason = 'board_has_no_room';
+    else if ((channel === 'email' || channel === 'webhook') && (await store.countRecentNotifyWakes(client, target.endpoint_id, now)) >= NOTIFY_HOURLY_CAP) {
+      reason = 'notify_rate_limited';
+    }
+    const wake = { wake_id: `bwake_${crypto.randomBytes(16).toString('hex')}`, target_endpoint_id: target.endpoint_id, trigger, channel, status: reason ? 'refused' : 'pending', reason };
     if (!reason && actor.kind === 'agent') { used += 1; await store.setAgentWakes(client, card.card_id, used); }
-    await store.insertWake(client, { wakeId: wake.wake_id, boardId: board.board_id, cardId: card.card_id, actor, targetEndpointId: target.endpoint_id, trigger, status: wake.status, reason, now });
+    await store.insertWake(client, { wakeId: wake.wake_id, boardId: board.board_id, cardId: card.card_id, actor, targetEndpointId: target.endpoint_id, trigger, channel, status: wake.status, reason, now });
     wakes.push(wake);
+    if (!reason && (channel === 'email' || channel === 'webhook')) pendingJobs.push(wake);
   }
-  return wakes;
+
+  let currentCard = card;
+  if (wakes.some((w) => w.status === 'pending') && isKanbanBoard(notifyConfig, board.board_id) && (card.state === 'inbox' || card.state === 'blocked')) {
+    const nextSeq = await store.nextChange(client, board.board_id);
+    currentCard = await store.updateCard(client, { cardId: card.card_id, fields: { state: 'in_progress' }, endpointId: actor.endpointId, changeSeq: nextSeq, now });
+    await store.insertHistory(client, { cardId: card.card_id, action: 'move', version: currentCard.version, changes: { state: { from: card.state, to: 'in_progress' } }, actor, now });
+  }
+
+  for (const wake of pendingJobs) {
+    await repository.enqueueRelayJob('board_notify', {
+      idempotencyKey: wake.wake_id,
+      payload: {
+        wake_id: wake.wake_id,
+        event: trigger,
+        board_id: board.board_id,
+        card_id: currentCard.card_id,
+        ...(commentId != null ? { comment_id: commentId } : {}),
+        target_endpoint_id: wake.target_endpoint_id,
+        actor_endpoint_id: actor.endpointId,
+        actor_kind: actor.kind,
+        channel: wake.channel,
+        card_state: currentCard.state,
+        sent_at: new Date(now).toISOString(),
+      },
+      now,
+    }, client);
+  }
+
+  return { wakes, card: currentCard };
 }
 
 // The one write path for a card's own fields: evidence rule, history, wakes.
@@ -235,10 +300,10 @@ async function writeCard(ctx, card, fields, action) {
   if (changes.owner_endpoint_id && fields.owner_endpoint_id !== null) assignee = await assertMember(client, board.board_id, fields.owner_endpoint_id, 'owner_endpoint_id must be a member of this board');
   assertEvidence({ ...card, ...fields });
   const updated = await store.updateCard(client, { cardId: card.card_id, fields, endpointId: actor.endpointId, changeSeq: await store.nextChange(client, board.board_id), now });
-  ctx.facts.version = updated.version;
+  const { wakes, card: finalCard } = await requestWakes(ctx, updated, assignee ? [assignee] : [], 'assignment');
+  ctx.facts.version = finalCard.version;
   await store.insertHistory(client, { cardId: card.card_id, action, version: updated.version, changes, actor, now });
-  const wakes = await requestWakes(ctx, updated, assignee ? [assignee] : [], 'assignment');
-  return { status: 200, body: { card: cardView(updated, now), changed: true, wakes } };
+  return { status: 200, body: { card: cardView(finalCard, now), changed: true, wakes } };
 }
 
 // ---------------------------------------------------------------- handlers
@@ -268,8 +333,12 @@ const HANDLERS = {
     return { status: 201, body: { board }, boardId: board.board_id };
   },
 
-  async 'board.read'({ client, board }) {
-    return { status: 200, body: { board, members: await store.listMembers(client, board.board_id) } };
+  async 'board.read'({ client, board, notifyConfig = null }) {
+    const rawMembers = await store.listMembers(client, board.board_id);
+    const members = rawMembers.map((member) => (member.kind === 'agent'
+      ? { ...member, channel: notifyConfig ? (notifyConfig.endpoints?.get(member.endpoint_id)?.channel ?? 'none') : 'bridge' }
+      : member));
+    return { status: 200, body: { board, members } };
   },
 
   async 'board.member_put'(ctx) {
@@ -327,7 +396,8 @@ const HANDLERS = {
     ctx.facts.fields = Object.keys(fields);
     ctx.facts.version = card.version;
     await store.insertHistory(client, { cardId, action: 'create', version: card.version, changes: Object.fromEntries(Object.entries(fields).map(([name, to]) => [name, { from: null, to }])), actor, now });
-    return { status: 201, body: { card: cardView(card, now), duplicate: false, wakes: await requestWakes(ctx, card, assignee ? [assignee] : [], 'assignment') }, cardId };
+    const { wakes, card: finalCard } = await requestWakes(ctx, card, assignee ? [assignee] : [], 'assignment');
+    return { status: 201, body: { card: cardView(finalCard, now), duplicate: false, wakes }, cardId };
   },
 
   async 'board.card_read'({ client, card, now }) {
@@ -389,15 +459,32 @@ const HANDLERS = {
 
   async 'board.card_comment'(ctx) {
     const { client, actor, board, card, body, now } = ctx;
-    const { body: comment, mentions = [] } = object(body, 'body', ['body', 'mentions']);
+    const { body: comment, mentions = [] } = object(body, 'body', ['body', 'mentions', 'state', 'evidence']);
     text(comment, 'body', { min: 1, max: TEXT_MAX });
+    const targetState = body.state === undefined ? null : oneOf(['done', 'blocked'])(body.state, 'state');
+    if (body.evidence !== undefined && targetState !== 'done') invalid('evidence on a comment requires state "done"');
     if (!Array.isArray(mentions) || mentions.length > MENTIONS_MAX || mentions.some((id) => typeof id !== 'string')) invalid(`mentions must be an array of at most ${MENTIONS_MAX} endpoint ids`);
     const targets = [];
     for (const id of new Set(mentions)) targets.push(await assertMember(client, board.board_id, id, 'mentions must name members of this board'));
     const row = await store.insertComment(client, { cardId: card.card_id, body: comment, mentions: targets.map((target) => target.endpoint_id), endpointId: actor.endpointId, now });
-    const touched = await store.touchCard(client, { cardId: card.card_id, changeSeq: await store.nextChange(client, board.board_id) });
-    await store.insertHistory(client, { cardId: card.card_id, action: 'comment', version: card.version, changes: { comment_id: { from: null, to: row.comment_id } }, actor, now });
-    return { status: 201, body: { comment: row, wakes: await requestWakes(ctx, touched, targets, 'mention') } };
+
+    let nextCard;
+    if (targetState) {
+      const fields = { state: targetState, ...(body.evidence === undefined ? {} : evidence(body.evidence)) };
+      const changes = diff(card, fields);
+      assertEvidence({ ...card, ...fields });
+      if (Object.keys(changes).length > 0) {
+        nextCard = await store.updateCard(client, { cardId: card.card_id, fields, endpointId: actor.endpointId, changeSeq: await store.nextChange(client, board.board_id), now });
+        await store.insertHistory(client, { cardId: card.card_id, action: 'move', version: nextCard.version, changes, actor, now });
+      } else {
+        nextCard = await store.touchCard(client, { cardId: card.card_id, changeSeq: await store.nextChange(client, board.board_id) });
+      }
+    } else {
+      nextCard = await store.touchCard(client, { cardId: card.card_id, changeSeq: await store.nextChange(client, board.board_id) });
+    }
+    await store.insertHistory(client, { cardId: card.card_id, action: 'comment', version: nextCard.version, changes: { comment_id: { from: null, to: row.comment_id } }, actor, now });
+    const { wakes, card: finalCard } = await requestWakes(ctx, nextCard, targets, 'mention', { commentId: row.comment_id });
+    return { status: 201, body: { comment: row, card: cardView(finalCard, now), wakes } };
   },
 
   async 'board.card_link'(ctx) {
@@ -467,7 +554,7 @@ function audit(repository, { route, actor, facts, now, cardId, outcome, reason =
 async function deliverWakes({ result, actor, principal, facts, route, now, services }) {
   const { repository, dispatchWake, logger } = services;
   for (const wake of result.body.wakes ?? []) {
-    if (wake.status !== 'pending') continue;
+    if (wake.status !== 'pending' || (wake.channel ?? 'bridge') !== 'bridge') continue;
     let outcome;
     try {
       outcome = dispatchWake
@@ -483,7 +570,7 @@ async function deliverWakes({ result, actor, principal, facts, route, now, servi
   }
 }
 
-export async function handleBoardRoute({ request, response, parsedUrl, principal, repository, registry = null, requestId, now, readBody, humanSigner = null, dispatchWake = null, logger = null, via = 'relay' }) {
+export async function handleBoardRoute({ request, response, parsedUrl, principal, repository, registry = null, requestId, now, readBody, humanSigner = null, dispatchWake = null, notifyConfig = null, logger = null, via = 'relay' }) {
   if (!isBoardPath(parsedUrl.pathname)) return false;
   const send = (status, body, headers = {}) => {
     // no-store: answers carry card text and may pass through a tunnel provider.
@@ -498,7 +585,7 @@ export async function handleBoardRoute({ request, response, parsedUrl, principal
   if (!principal?.endpoint_id) return fail(401, 'UNAUTHENTICATED', 'Authentication required');
   if (!repository?.pool || typeof repository.withTransaction !== 'function') return fail(503, 'DATABASE_UNAVAILABLE', 'Boards need Postgres');
 
-  const services = { repository, registry, humanSigner, dispatchWake, logger };
+  const services = { repository, registry, humanSigner, dispatchWake, notifyConfig, logger };
   const facts = { requestId: String(requestId).slice(0, AUDIT_ID_MAX), via, boardId: null };
   let actor;
   try {
@@ -536,11 +623,11 @@ export async function handleBoardRoute({ request, response, parsedUrl, principal
 
 // The reply ingress side. The credential is a room bot's own reply token, which
 // names one agent endpoint; from there the same rules as everywhere else apply.
-export function createBoardIngressGate({ repository, logger = null, dispatchWake = null }) {
+export function createBoardIngressGate({ repository, logger = null, dispatchWake = null, notifyConfig = null }) {
   return async function boardGate({ request, response, requestId, parsedUrl, now, readBody, matched }) {
     // The shared fallback token names no bot, so it opens nothing here.
     const bot = matched?.botId ? await repository.lookupFloorWardenBot(matched.botId) : null;
     const principal = bot?.status === 'active' ? { endpoint_id: bot.endpoint_id } : null;
-    return handleBoardRoute({ request, response, parsedUrl, principal, repository, requestId, now, readBody, dispatchWake, logger, via: 'ingress' });
+    return handleBoardRoute({ request, response, parsedUrl, principal, repository, requestId, now, readBody, dispatchWake, notifyConfig, logger, via: 'ingress' });
   };
 }

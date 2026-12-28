@@ -33,11 +33,15 @@ export function BoardColumns({ cards, openId, onOpen, members, nameFor, now = ne
   return (
     // Focusable because it scrolls sideways, and a board with no cards has nothing else in it to focus.
     <div className="board-columns" role="group" aria-label="Cards by state" tabIndex={0}>
-      {COLUMNS.map(({ state, label }) => {
+      {COLUMNS.map(({ state, label, kanban }) => {
         const own = sortCards(cards.filter((card) => card.state === state));
         return (
           <section key={state} className="board-column" aria-labelledby={`column-${state}`}>
-            <h2 id={`column-${state}`}>{label} <span className="board-column__count">{own.length}</span></h2>
+            <h2 id={`column-${state}`}>
+              {label}
+              {kanban && kanban !== label ? <span className="card-muted"> {kanban}</span> : null}{' '}
+              <span className="board-column__count">{own.length}</span>
+            </h2>
             {own.length === 0 ? <p className="card-muted">No cards</p> : <ul>{own.map((card) => <li key={card.card_id}>{tile(card)}</li>)}</ul>}
           </section>
         );

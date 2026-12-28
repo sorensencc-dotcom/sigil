@@ -63,7 +63,11 @@ describe('wakeSentence', () => {
   const wake = { wake_id: 'w', target_endpoint_id: 'ep_a', trigger: 'assignment' as const };
   it('never claims a refused wake was delivered', () => {
     expect(wakeSentence({ ...wake, status: 'sent', reason: null }, 'Codex')).toBe('Codex was asked in the board\'s room.');
+    expect(wakeSentence({ ...wake, status: 'sent', channel: 'email', reason: null }, 'Torque')).toBe('Torque was notified by email.');
+    expect(wakeSentence({ ...wake, status: 'pending', channel: 'email', reason: null }, 'Torque')).toBe('Torque will be notified by email.');
     expect(wakeSentence({ ...wake, status: 'refused', reason: 'board_has_no_room' }, 'Codex')).toBe('Codex was not woken: this board has no room.');
+    expect(wakeSentence({ ...wake, status: 'refused', reason: 'notify_disabled' }, 'Codex')).toBe('Codex was not woken: notifications are turned off for this agent.');
+    expect(wakeSentence({ ...wake, status: 'refused', reason: 'notify_rate_limited' }, 'Codex')).toBe('Codex was not woken: this agent reached its hourly notification limit.');
     expect(wakeSentence({ ...wake, status: 'failed', reason: 'new_reason' }, 'Codex')).toBe('Codex was not woken: new_reason.');
   });
 });
