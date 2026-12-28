@@ -1,0 +1,23 @@
+docs/boards.md
+  s_3d38bac7e15d1b::t_88eb24def7a1a2 80-82
+docs/service-config.md
+  s_3d38bac7e15d1b::t_f97d36d4ebe497 85
+sigil/relay/v1/boards.mjs
+  s_3d38bac7e15d1b::t_a14160ec037b22 209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "98815c7ecc409f5d3e21dd418eadf58f969a8810",
+  "prompts": {},
+  "sessions": {
+    "s_3d38bac7e15d1b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a956a126-35be-4c43-8cad-7bac2d057604",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
