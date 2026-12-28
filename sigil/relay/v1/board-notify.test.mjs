@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  boardNotifyStartupWarnings,
   loadBoardNotifyConfigFile,
   resolveBoardNotifyConfig,
   validateNotifyConfig,
@@ -71,6 +72,20 @@ test('notify config: resolves valid config, ignores webhook block in first build
   const relayCmd = plan.components.find((c) => c.name === 'relay').command;
   assert.ok(relayCmd.includes('--notify-config'));
   assert.ok(relayCmd.includes('/tmp/service.json'));
+});
+
+test('notify config: warns at startup when email is on with no Reply-To, naming no address', () => {
+  assert.deepEqual(boardNotifyStartupWarnings(resolveBoardNotifyConfig(BASE_NOTIFY, BASE_ENV)), []);
+  assert.deepEqual(boardNotifyStartupWarnings(null), []);
+  const { reply_to_env: _unused, ...emailNoReplyTo } = BASE_NOTIFY.email;
+  const noReplyTo = resolveBoardNotifyConfig({ ...BASE_NOTIFY, email: emailNoReplyTo }, BASE_ENV);
+  assert.equal(noReplyTo.email.replyTo, null);
+  const warnings = boardNotifyStartupWarnings(noReplyTo);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].event, 'board_notify.reply_to_unset');
+  assert.ok(!JSON.stringify(warnings).includes('@'));
+  const bridgeOnly = resolveBoardNotifyConfig({ endpoints: { 'ep_room@rewritelabs.io': { channel: 'bridge' } } }, {});
+  assert.deepEqual(boardNotifyStartupWarnings(bridgeOnly), []);
 });
 
 test('notify config: missing env var fails naming only the variable, never secrets or addresses', () => {
