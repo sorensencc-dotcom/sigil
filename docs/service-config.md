@@ -82,6 +82,7 @@ Store configuration at `.sigil/service.json` by default. Override the path by pa
    - `browser_origins` (array of strings, optional): Allowed browser CORS origins.
    - `approval_origins` (array of strings, optional): Exact origins whose pages may complete a WebAuthn approval. Unset, only the relay's own origin. When you set it, list the relay's own origin too if its `/approve` page should keep working.
    - `rp_id` (string, optional): WebAuthn rpId that approvals are signed for. Unset, the relay's hostname.
+   - `notify` (object, optional): Per-endpoint board notification channels (`email`, `endpoints`, and optional `kanban_boards`). `kanban_boards` is an array of `board_id` strings where an accepted assignment or mention wake automatically moves a card from `inbox` or `blocked` to `in_progress` (Running). Unset or empty, auto-Running is off on every board; wake delivery itself is unaffected.
 3. **`connectors`** (array of objects, optional):
    - `name` (string, required): Lowercase letters, numbers, and hyphens; unique within the config.
    - `provider` (string, required): Built-in adapter name. `kb-sync` is currently supported.

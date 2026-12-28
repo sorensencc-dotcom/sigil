@@ -10,6 +10,7 @@ import {
 } from './board-notify-config.mjs';
 import { buildBoardPointerEmail, KANBAN_STATE_LABELS } from './board-notify-email.mjs';
 import { EMAIL_BACKOFF_MS, EMAIL_MAX_ATTEMPTS, jitteredDelayMs, runBoardNotifyWorkerPass } from './board-notify-worker.mjs';
+import { handleBoardRoute } from './boards.mjs';
 import { buildServicePlan, validateServiceConfig } from '../../cli/service-config.mjs';
 
 const BASE_NOTIFY = {
@@ -231,4 +232,135 @@ test('worker: sends pointer email with Reply-To, handles retryable + dead_letter
   assert.equal(fetchCalled, false);
   assert.equal(finalized[0].state, 'rejected');
   assert.equal(wakeUpdates[0][1], 'refused');
+});
+
+test('notify config: kanban_boards defaults fail-closed and rejects malformed entries', () => {
+  const unset = resolveBoardNotifyConfig(BASE_NOTIFY, BASE_ENV);
+  assert.equal(unset.kanbanBoards.size, 0);
+
+  const empty = resolveBoardNotifyConfig({ ...BASE_NOTIFY, kanban_boards: [] }, BASE_ENV);
+  assert.equal(empty.kanbanBoards.size, 0);
+
+  const listed = resolveBoardNotifyConfig({ ...BASE_NOTIFY, kanban_boards: [' board_a '] }, BASE_ENV);
+  assert.deepEqual([...listed.kanbanBoards], ['board_a']);
+
+  for (const bad of [null, 'board_a', 42, {}, [''], ['   '], [123]]) {
+    const issues = validateNotifyConfig({ ...BASE_NOTIFY, kanban_boards: bad });
+    assert.ok(issues.some((i) => i.code === 'NOTIFY_KANBAN_BOARDS_INVALID'), `expected invalid for ${JSON.stringify(bad)}`);
+  }
+});
+
+test('auto-Running: gates inbox/blocked -> in_progress strictly to boards in kanban_boards', async () => {
+  const BOARD_LISTED = `board_${'1'.repeat(32)}`;
+  const BOARD_UNLISTED = `board_${'2'.repeat(32)}`;
+  const CARD_ID_PREFIX = `card_${'a'.repeat(30)}`;
+  let seq = 0;
+
+  function makeHarness(notifyConfig) {
+    const boards = new Map([
+      [BOARD_LISTED, { board_id: BOARD_LISTED, name: 'Day-to-day', owner_human_id: 'usr_op', room_id: null, change_seq: 0, created_at: '2026-12-27T12:00:00Z' }],
+      [BOARD_UNLISTED, { board_id: BOARD_UNLISTED, name: 'Other', owner_human_id: 'usr_op', room_id: null, change_seq: 0, created_at: '2026-12-27T12:00:00Z' }],
+    ]);
+    const cards = new Map();
+    const wakes = [];
+    const jobs = [];
+    const history = [];
+
+    const client = {
+      async query(sql, params = []) {
+        if (sql.includes('FROM boards WHERE board_id')) return { rows: boards.has(params[0]) ? [boards.get(params[0])] : [] };
+        if (sql.includes('SELECT bool_or(m.may_wake)')) return { rows: [{ may_wake: true }] };
+        if (sql.includes('FROM board_members m JOIN endpoints e') && params.length === 2) {
+          return { rows: [{ endpoint_id: params[1], may_wake: true, kind: 'agent', status: 'active', display_name: 'Torque' }] };
+        }
+        if (sql.includes('UPDATE boards SET change_seq')) {
+          const b = boards.get(params[0]);
+          b.change_seq += 1;
+          return { rows: [{ change_seq: b.change_seq }] };
+        }
+        if (sql.includes('FROM board_cards WHERE board_id = $1 AND created_by_endpoint_id = $2')) return { rows: [] };
+        if (sql.includes('INSERT INTO board_cards')) {
+          const card = {
+            card_id: params[0], board_id: params[1], card_type: params[6] ?? 'task', title: params[7] ?? 'T',
+            body: '', state: params[9] ?? 'inbox', owner_endpoint_id: params[10] ?? null, labels: [],
+            due_at: null, source: null, evidence_url: null, evidence_note: null,
+            decision_question: null, decision_options: null, decision_pick: null, decided_by_human_id: null, decided_at: null,
+            last_checked_at: null, max_age_seconds: null, material_change: null,
+            version: 1, change_seq: params[4], agent_wakes: 0, created_by_endpoint_id: params[3], updated_by_endpoint_id: params[3],
+            created_at: params[5], updated_at: params[5],
+          };
+          cards.set(card.card_id, card);
+          return { rows: [card] };
+        }
+        if (sql.includes('UPDATE board_cards SET version = version + 1')) {
+          const card = cards.get(params[0]);
+          card.version += 1;
+          card.change_seq = params[1];
+          card.state = params[4];
+          return { rows: [card] };
+        }
+        if (sql.includes('INSERT INTO board_card_history')) { history.push(params); return { rows: [] }; }
+        if (sql.includes('SELECT count(*)::int AS n FROM board_wakes')) return { rows: [{ n: 0 }] };
+        if (sql.includes('INSERT INTO board_wakes')) {
+          wakes.push({ wake_id: params[0], board_id: params[1], card_id: params[2], channel: params[7], status: params[8] });
+          return { rows: [] };
+        }
+        return { rows: [] };
+      },
+    };
+
+    const repository = {
+      pool: client,
+      withTransaction: (fn) => fn(client),
+      lookupTrustedEndpoint: async (id) => (id === 'ep_op'
+        ? { endpoint_id: 'ep_op', owner_id: 'usr_op', kind: 'human', status: 'active' }
+        : { endpoint_id: id, owner_id: 'usr_op', kind: 'agent', status: 'active' }),
+      reserveRateLimit: async () => ({ allowed: true }),
+      recordAuditEvent: async () => {},
+      enqueueRelayJob: async (jobType, row) => { jobs.push({ jobType, ...row }); return { inserted: true }; },
+    };
+
+    async function createCard(boardId) {
+      seq += 1;
+      const url = new URL(`http://relay.local/v1/boards/${boardId}/cards`);
+      const bodyStr = JSON.stringify({ title: `${CARD_ID_PREFIX}_${seq}`, owner_endpoint_id: 'ep_torque@rewritelabs.io', idempotency_key: `k_${seq}` });
+      let status = 0;
+      let resBody = null;
+      await handleBoardRoute({
+        request: { method: 'POST', headers: {} },
+        response: { writeHead(s) { status = s; }, end(raw) { resBody = JSON.parse(raw); } },
+        parsedUrl: url,
+        principal: { endpoint_id: 'ep_op', human_id: 'usr_op', session_id: 'sess_1' },
+        repository,
+        requestId: `req_${seq}`,
+        now: new Date('2026-12-27T12:00:00Z'),
+        readBody: async () => bodyStr,
+        notifyConfig,
+      });
+      return { status, body: resBody };
+    }
+
+    return { createCard, wakes, jobs };
+  }
+
+  // 1. Listed board -> moves to in_progress; unlisted board -> stays inbox, wake still recorded & enqueued
+  const withList = makeHarness(resolveBoardNotifyConfig({ ...BASE_NOTIFY, kanban_boards: [BOARD_LISTED] }, BASE_ENV));
+  const listedRes = await withList.createCard(BOARD_LISTED);
+  assert.equal(listedRes.status, 201);
+  assert.equal(listedRes.body.card.state, 'in_progress');
+  assert.equal(listedRes.body.wakes[0].status, 'pending');
+
+  const unlistedRes = await withList.createCard(BOARD_UNLISTED);
+  assert.equal(unlistedRes.status, 201);
+  assert.equal(unlistedRes.body.card.state, 'inbox');
+  assert.equal(unlistedRes.body.wakes[0].status, 'pending');
+  assert.equal(withList.jobs.length, 2);
+
+  // 2. Unset kanban_boards -> no auto-Running anywhere, wake still recorded & enqueued
+  const withoutList = makeHarness(resolveBoardNotifyConfig(BASE_NOTIFY, BASE_ENV));
+  const unsetRes = await withoutList.createCard(BOARD_LISTED);
+  assert.equal(unsetRes.status, 201);
+  assert.equal(unsetRes.body.card.state, 'inbox');
+  assert.equal(unsetRes.body.wakes[0].status, 'pending');
+  assert.equal(withoutList.jobs.length, 1);
 });

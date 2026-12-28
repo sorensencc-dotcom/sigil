@@ -98,11 +98,27 @@ async function call(who, method, pathname, body) {
   return { status: res.status, body: await res.json() };
 }
 
-test('email wake without room, Kanban auto-move to Running, evidence->Completed, blocker->Blocked, and worker delivery', { skip }, async () => {
+test('email wake without room, Kanban auto-move to Running (listed board only), evidence->Completed, blocker->Blocked, and worker delivery', { skip }, async () => {
   const b = (await call('op', 'POST', '/v1/boards', { name: 'Day-to-day' })).body.board;
-  for (const ep of ['ep_a', 'ep_b', 'ep_off', 'ep_unconf']) {
-    await call('op', 'POST', `/v1/boards/${b.board_id}/members`, { endpoint_id: ep, may_wake: true });
+  const unlisted = (await call('op', 'POST', '/v1/boards', { name: 'Unlisted' })).body.board;
+  notifyConfig.kanbanBoards.clear();
+  notifyConfig.kanbanBoards.add(b.board_id);
+
+  for (const boardId of [b.board_id, unlisted.board_id]) {
+    for (const ep of ['ep_a', 'ep_b', 'ep_off', 'ep_unconf']) {
+      await call('op', 'POST', `/v1/boards/${boardId}/members`, { endpoint_id: ep, may_wake: true });
+    }
   }
+
+  // Unlisted board wake keeps card in inbox while still queuing and delivering the wake
+  const unlistedCreated = await call('op', 'POST', `/v1/boards/${unlisted.board_id}/cards`, {
+    title: 'Stay queued',
+    owner_endpoint_id: 'ep_a',
+    idempotency_key: 'ku1',
+  });
+  assert.equal(unlistedCreated.status, 201);
+  assert.equal(unlistedCreated.body.card.state, 'inbox');
+  assert.equal(unlistedCreated.body.wakes[0].status, 'pending');
 
   // board.read includes channel on agent members, never addresses
   const read = await call('op', 'GET', `/v1/boards/${b.board_id}`);
@@ -133,9 +149,10 @@ test('email wake without room, Kanban auto-move to Running, evidence->Completed,
       return new Response(JSON.stringify({ ok: true }), { status: 200 });
     },
   });
-  assert.equal(pass.sent, 1);
+  assert.equal(pass.sent, 2);
   assert.equal(sentEmails[0].reply_to, 'replies@rewritelabs.io');
-  assert.match(sentEmails[0].text, /Card state: in_progress \(Running\)/);
+  assert.ok(sentEmails.some((e) => /Card state: inbox \(Queued\)/.test(e.text)));
+  assert.ok(sentEmails.some((e) => /Card state: in_progress \(Running\)/.test(e.text)));
 
   // General comment wakes nobody and does not change state
   const general = await call('agentA', 'POST', `/v1/boards/${b.board_id}/cards/${created.body.card.card_id}/comments`, {

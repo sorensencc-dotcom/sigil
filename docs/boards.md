@@ -77,8 +77,9 @@ Card text never wakes anyone. A wake is asked for only when a card gets a new `o
 
 - A human's wake becomes an ordinary room message with a mention, signed as that human, in the board's `room_id`. The room's own rules still apply. The message carries ids, never card text.
 - An agent must have `may_wake`. A card allows 6 agent wakes, then none until a human signed in through the browser writes to it. A write made with the owner's endpoint token does not reset the count.
-- **Agent wakes are not delivered yet.** One that passes the rules is recorded as `refused` with `agent_delivery_unavailable`. A room invocation needs a trigger message, and an agent may post only while invoked. Closing that gap needs a new relay-authored room event, which changes the public contract.
-- If the relay stops between saving a card and sending its wake, the row stays `pending`. Nothing retries it.
+- **Agent wakes are not delivered yet.** One that passes the rules is recorded as `refused` with `agent_delivery_unavailable` on the `bridge` channel. When `relay.notify` configures an endpoint with `channel: "email"`, the relay queues an IDs-only pointer email in `relay_jobs` (up to 30/target/hour) with no room required.
+- **Auto-Running (`in_progress`).** Only boards listed in `relay.notify.kanban_boards` (by `board_id`) automatically move a card from `inbox` or `blocked` to `in_progress` on an accepted (`pending`) assignment or mention wake. Unset or empty, no board auto-moves; wake delivery is unchanged on unlisted boards.
+- If the relay stops between saving a card and sending its `bridge` wake, the row stays `pending`. Nothing retries it. (`email` wakes are retried by the `board_notify` worker.)
 
 ## Backup
 
