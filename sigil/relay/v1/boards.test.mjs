@@ -9,13 +9,15 @@ import { isBrowserRoute } from './browser-cors.mjs';
 import { matchPublicRoute, createPublicListener } from './oauth/public-listener.mjs';
 
 const CARD = '/v1/boards/b1/cards/c1';
-const HUMAN_ONLY = ['/v1/boards', '/v1/boards/b1/members', '/v1/boards/b1/members/ep_1/remove', `${CARD}/decision/pick`];
+const HUMAN_ONLY = ['/v1/boards', '/v1/boards/b1/update', '/v1/boards/b1/archive', '/v1/boards/b1/members', '/v1/boards/b1/members/ep_1/remove', `${CARD}/decision/pick`];
 
 test('the ingress never offers the owner-only writes', () => {
   for (const path of HUMAN_ONLY) {
     assert.ok(matchBoardRoute('POST', path), path);
     assert.equal(matchBoardRoute('POST', path, { ingress: true }), null, path);
   }
+  assert.ok(matchBoardRoute('DELETE', '/v1/boards/b1'));
+  assert.equal(matchBoardRoute('DELETE', '/v1/boards/b1', { ingress: true }), null);
   for (const path of ['/v1/boards/b1/cards', `${CARD}/move`, `${CARD}/update`, `${CARD}/comments`, `${CARD}/links`, `${CARD}/decision`]) {
     assert.ok(matchBoardRoute('POST', path, { ingress: true }), path);
   }
@@ -31,6 +33,7 @@ test('only exact board paths match', () => {
 test('the cookie listener and browser CORS know the board routes', () => {
   assert.equal(matchPublicRoute('GET', '/v1/boards'), 'boards');
   assert.equal(matchPublicRoute('POST', `${CARD}/decision/pick`), 'boards');
+  assert.equal(matchPublicRoute('DELETE', '/v1/boards/b1'), 'boards');
   assert.equal(matchPublicRoute('DELETE', CARD), null);
   assert.equal(matchPublicRoute('GET', '/v1/boardsfoo'), null);
   assert.equal(isBrowserRoute(`${CARD}/move`), true);

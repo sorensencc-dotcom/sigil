@@ -444,3 +444,56 @@ test('an Access call counts against its bot endpoint board limit, like its reply
   assert.deepEqual(code(await accessCall(accessAssertion('a'), 'GET', '')), [429, 'RATE_LIMITED']);
   assert.equal((await accessCall(accessAssertion('out'), 'GET', '')).status, 200);
 });
+
+test('only the owner can rename, attach a room, archive, or delete a board, and archive/delete release the name', { skip }, async () => {
+  const made = await call('op', 'POST', '', { name: 'Lifecycle' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const path = `/${made.body.board.board_id}`;
+  assert.equal(made.body.board.room_id, null);
+  assert.equal(made.body.board.archived_at, null);
+  assert.equal((await call('op', 'POST', `${path}/members`, { endpoint_id: 'ep_guest', may_wake: false })).status, 200);
+  assert.equal((await call('op', 'POST', `${path}/members`, { endpoint_id: 'ep_a', may_wake: false })).status, 200);
+
+  // Non-owner human and agent are refused.
+  for (const who of ['guest', 'opAgent']) {
+    assert.equal((await call(who, 'POST', `${path}/update`, { name: 'Hijack' })).status, 403, who);
+    assert.equal((await call(who, 'POST', `${path}/archive`, {})).status, 403, who);
+    assert.equal((await call(who, 'DELETE', path)).status, 403, who);
+  }
+
+  // Room attachment verifies membership, and rename enforces active uniqueness.
+  assert.deepEqual(code(await call('op', 'POST', `${path}/update`, { room_id: 'room_missing' })), [404, 'ROOM_NOT_FOUND']);
+  const attached = await call('op', 'POST', `${path}/update`, { room_id: ROOM, name: 'Lifecycle Renamed' });
+  assert.equal(attached.status, 200, JSON.stringify(attached.body));
+  assert.equal(attached.body.board.room_id, ROOM);
+  assert.equal(attached.body.board.name, 'Lifecycle Renamed');
+
+  const other = await call('op', 'POST', '', { name: 'Other Active' });
+  assert.equal(other.status, 201);
+  assert.deepEqual(code(await call('op', 'POST', `${path}/update`, { name: 'other active' })), [409, 'BOARD_NAME_TAKEN']);
+
+  // Create a card so we can verify board_card_history survives delete.
+  const c = await card(path, { title: 'Keep history' });
+
+  // Archive releases the name, hides from list, and blocks writes.
+  const archived = await call('op', 'POST', `${path}/archive`, {});
+  assert.equal(archived.status, 200);
+  assert.ok(archived.body.board.archived_at);
+  const activeIds = (await call('op', 'GET', '')).body.items.map((b) => b.board_id);
+  assert.ok(!activeIds.includes(made.body.board.board_id));
+  assert.deepEqual(code(await call('op', 'POST', `${path}/cards`, { title: 'Blocked', idempotency_key: key() })), [409, 'BOARD_ARCHIVED']);
+  assert.equal((await call('op', 'POST', '', { name: 'Lifecycle Renamed' })).status, 201);
+
+  // Delete hides the board completely, releases the name, and keeps history intact.
+  const path2 = `/${other.body.board.board_id}`;
+  const deleted = await call('op', 'DELETE', path2);
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.body.deleted, true);
+  assert.deepEqual(code(await call('op', 'GET', path2)), [404, 'BOARD_NOT_FOUND']);
+  assert.equal((await call('op', 'POST', '', { name: 'Other Active' })).status, 201);
+
+  assert.equal((await call('op', 'DELETE', path)).status, 200);
+  assert.deepEqual(code(await call('op', 'GET', path)), [404, 'BOARD_NOT_FOUND']);
+  const { rows: histRows } = await pool.query(`SELECT count(*)::int AS n FROM board_card_history WHERE card_id = $1`, [c.card.card_id]);
+  assert.equal(histRows[0].n, 1);
+});
