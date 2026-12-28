@@ -4,6 +4,7 @@ import type { Board, CardWrite } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useContacts } from '../rooms/useContacts';
 import { BoardColumns, tileId } from './BoardColumns';
+import { BoardSettingsPanel, NewBoardForm } from './BoardSettingsPanel';
 import { CardForm } from './CardForm';
 import { CardPanel, Panel } from './CardPanel';
 import { allCards, BOARD_POLL_MS, describeBoardError, orderBoards, wakeSentence } from './cards';
@@ -23,17 +24,19 @@ function useSelection() {
     window.addEventListener('popstate', sync);
     return () => window.removeEventListener('popstate', sync);
   }, []);
-  const select = useCallback((board: string, card: string | null) => {
-    const params = new URLSearchParams({ board, ...(card ? { card } : {}) });
-    window.history.replaceState(null, '', `${window.location.pathname}?${params}`);
+  const select = useCallback((board: string | null, card: string | null) => {
+    const params = new URLSearchParams({ ...(board ? { board } : {}), ...(card ? { card } : {}) });
+    const search = params.toString();
+    window.history.replaceState(null, '', search ? `${window.location.pathname}?${search}` : window.location.pathname);
     setSelection({ board, card });
   }, []);
   return [selection, select] as const;
 }
 
 export function BoardsPage() {
-  const { client } = useAuth();
+  const { client, session } = useAuth();
   const [selection, select] = useSelection();
+  const [creatingBoard, setCreatingBoard] = useState(false);
   const query = useQuery({ queryKey: ['boards'], queryFn: () => client.listBoards() });
   const boards = orderBoards(query.data ?? []);
   const board = selection.board ? boards.find((candidate) => candidate.board_id === selection.board) : boards[0];
@@ -48,22 +51,38 @@ export function BoardsPage() {
             ))}
           </nav>
         ) : null}
+        {session?.is_operator ? (
+          <button type="button" className="ghost" onClick={() => setCreatingBoard(true)}>New board</button>
+        ) : null}
       </header>
+      {creatingBoard ? (
+        <Panel label="New board" onClose={() => setCreatingBoard(false)}>
+          <NewBoardForm
+            onCancel={() => setCreatingBoard(false)}
+            onCreated={(createdBoard) => {
+              setCreatingBoard(false);
+              select(createdBoard.board_id, null);
+            }}
+          />
+        </Panel>
+      ) : null}
       {query.error ? <p role="alert" className="board-message">{describeBoardError(query.error)}</p> : null}
       {query.isLoading ? <p className="empty">Loading boards…</p> : null}
       {query.data && boards.length === 0 ? <p className="empty">You are not on a board yet. The relay operator creates boards.</p> : null}
       {boards.length > 0 && !board ? <p className="empty">This board does not exist, or you are not on it.</p> : null}
-      {board ? <BoardView key={board.board_id} board={board} cardId={selection.card} onOpen={(card) => select(board.board_id, card)} /> : null}
+      {board ? <BoardView key={board.board_id} board={board} cardId={selection.card} onOpen={(card) => select(board.board_id, card)} onRemoved={() => select(null, null)} /> : null}
     </section>
   );
 }
 
-function BoardView({ board, cardId, onOpen }: { board: Board; cardId: string | null; onOpen: (cardId: string | null) => void }) {
-  const { client } = useAuth();
+function BoardView({ board, cardId, onOpen, onRemoved }: { board: Board; cardId: string | null; onOpen: (cardId: string | null) => void; onRemoved: () => void }) {
+  const { client, session } = useAuth();
   const { nameFor } = useContacts();
   const [label, setLabel] = useState('');
   const [creating, setCreating] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [created, setCreated] = useState<CardWrite | null>(null);
+  const isOwner = session?.human_id === board.owner_human_id;
   const detail = useQuery({ queryKey: ['board', board.board_id, 'members'], queryFn: () => client.readBoard(board.board_id) });
   // React Query does not poll from a hidden tab, which matters here: the relay audits every read.
   const cards = useQuery({ queryKey: ['board', board.board_id, 'cards'], queryFn: () => allCards(client, board.board_id), refetchInterval: BOARD_POLL_MS });
@@ -75,6 +94,7 @@ function BoardView({ board, cardId, onOpen }: { board: Board; cardId: string | n
   const error = cards.error ?? detail.error;
   const show = (id: string | null, result: CardWrite | null = null) => {
     setCreating(false);
+    setSettingsOpen(false);
     setCreated(result);
     onOpen(id);
   };
@@ -95,15 +115,32 @@ function BoardView({ board, cardId, onOpen }: { board: Board; cardId: string | n
             {labels.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </label>
-        <button type="button" className="primary" onClick={() => setCreating(true)}>New card</button>
+        {isOwner ? (
+          <button type="button" className="ghost" onClick={() => { setCreating(false); setSettingsOpen(true); }}>Board settings</button>
+        ) : null}
+        <button type="button" className="primary" onClick={() => { setSettingsOpen(false); setCreating(true); }}>New card</button>
       </div>
       {error ? <p role="alert" className="board-message">{describeBoardError(error)}</p> : null}
       <div className="board-body">
         {cards.isLoading ? <p className="empty">Loading cards…</p> : null}
-        {cards.data ? <BoardColumns cards={shown} openId={creating ? null : cardId} onOpen={(id) => show(id)} members={members} nameFor={nameFor} /> : null}
+        {cards.data ? <BoardColumns cards={shown} openId={creating || settingsOpen ? null : cardId} onOpen={(id) => show(id)} members={members} nameFor={nameFor} /> : null}
         {creating ? (
           <Panel label="New card" onClose={close}>
             <CardForm board={board} members={members} nameFor={nameFor} onCancel={close} onSaved={(result) => { if (result) show(result.card.card_id, result); }} />
+          </Panel>
+        ) : settingsOpen ? (
+          <Panel label="Board settings" onClose={() => setSettingsOpen(false)}>
+            <BoardSettingsPanel
+              key={board.board_id}
+              board={board}
+              members={members}
+              nameFor={nameFor}
+              onDone={() => setSettingsOpen(false)}
+              onRemoved={() => {
+                setSettingsOpen(false);
+                onRemoved();
+              }}
+            />
           </Panel>
         ) : cardId ? (
           <CardPanel key={cardId} board={board} cardId={cardId} members={members} nameFor={nameFor} onClose={close} notice={notices.length > 0 ? <p role="status" className="card-notice">{notices.join(' ')}</p> : null} />
