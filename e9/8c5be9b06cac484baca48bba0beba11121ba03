@@ -1,0 +1,24 @@
+tests/trm-ACT-20261227-sigil-board-notify-secret-policy-ci.test.mjs
+  s_5ce1dc51b493c0::t_60ccfb17c6f248 3-14,16-36,38-41
+  s_5ce1dc51b493c0::t_5a8613b32a1146 15
+sigil/relay/v1/board-notify.test.mjs
+  s_5ce1dc51b493c0::t_5977bdd12da2ee 44,79
+sigil/relay/v1/board-notify.pg.test.mjs
+  s_5ce1dc51b493c0::t_7e44d038e45dae 53,63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e98c5be9b06cac484baca48bba0beba11121ba03",
+  "prompts": {},
+  "sessions": {
+    "s_5ce1dc51b493c0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2bb93-875b-79e1-9edd-6843f1c4dfd8",
+        "model": "gpt-5.6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
