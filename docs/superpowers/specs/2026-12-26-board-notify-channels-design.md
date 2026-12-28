@@ -73,6 +73,29 @@ These channels bypass the room's Stop, turn budget and invokable-by policy. The 
 - Before counting, take `pg_advisory_xact_lock` on a hash of `target_endpoint_id`. A comment that names several agents locks them in sorted order, so two writes cannot deadlock. The board lock alone does not cover wakes from two boards.
 - Over the cap, the wake is refused with `notify_rate_limited`.
 
+## Agent Kanban states
+
+Added to scope 2026-12-27 (owner approved). Design only.
+
+The Day-to-day board uses the card states that already exist (`CARD_STATES` in `boards.mjs`). No new state, label or migration for states.
+
+| Kanban | Card state | Set by |
+|---|---|---|
+| Queued | `inbox` | card creation, as today |
+| Running | `in_progress` | the relay, on an accepted assignment or mention wake |
+| Blocked | `blocked` | the agent, with a blocker comment that gives the reason |
+| Completed | `done` | the agent, with an evidence comment |
+
+`needs_human` and decision picks do not change.
+
+- **Running:** only a wake recorded as `pending` moves the card, and only from `inbox` or `blocked`. A refused wake, `needs_human` and `done` leave the state alone. The move is in the same transaction as the wake, goes into history, and raises the card `version`, so a writer holding the old version gets `VERSION_CONFLICT`.
+- **Completed and Blocked (proposed):** the comment request takes optional `state` (`done` or `blocked`) and `evidence`, applied with the comment in one transaction. Comment text is never parsed. The existing evidence rules apply to `done`: a link is required, a `code` card needs a pull request or commit link, and an open decision question still waits for the owner. For `blocked`, the comment is the reason. A comment without `state` moves nothing.
+- **Wake:** a general comment still wakes nobody.
+- **Email:** `pointer` mail adds a fixed line with the card state at send time, as one of the state ids above with its Kanban name. It is relay-written, not card text. The steps in the mail say how to report evidence or a blocker. The JSON payload is unchanged.
+- **Reply-To:** unchanged.
+
+Open: whether the automatic Running move applies to every board or only to boards named in config. Proposed: named in config, since the request is for the Day-to-day board.
+
 ## Payload
 
 Webhook and `pointer` email carry IDs only. No titles, bodies or names.
@@ -162,7 +185,7 @@ Rough agent working time, without review or CI.
 | `comment` subscription (migration: `board_wakes.trigger` check) | 30 min |
 | Connector doc and `docs/boards.md` | 20 min |
 
-First build: config, wake path with the hourly cap, email `pointer` with `Reply-To`, web wording. Webhook and fallback wait until `pointer` email works; no receiver for the new signed format exists today.
+First build: config, wake path with the hourly cap, email `pointer` with `Reply-To`, web wording, Agent Kanban states (about 1 h more). Webhook and fallback wait until `pointer` email works; no receiver for the new signed format exists today.
 
 ## First live test
 

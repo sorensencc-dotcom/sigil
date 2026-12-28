@@ -33,6 +33,7 @@ Older entries live in `docs/status-archive/<YYYY-MM>.md`. Keep about six recent 
 - **Torque test sent:** 2026-12-27 00:27:06 UTC, one wake for `card_ed0cdea6c82c2c2bfca40e28fa04b622` (code word on the card only). AgentMail accepted it; its mail can take minutes to appear.
 - **Torque result:** At 2026-12-27 01:53 UTC the card had no comments, so the test has not passed.
 - **Next action:** Ask Torque whether the mail arrived and which credential is missing (reply token is unproven). Also open: set `SIGIL_NOTIFY_EMAIL_REPLY_TO`, approve building email `pointer`, commit the design spec, `docs/room-bot-connector.md` and `.trail/learnings/2026-12-26-*`.
+- **Spec addition (2026-12-27, owner approved, relayed):** Agent Kanban states added to the design's first-build scope. Design only; nothing built.
 ## Session update: 2026-12-26 Compact reads keep attachment references (#483)
 
 - **Goal:** Keep attachment references in `view=compact` room history rows.
