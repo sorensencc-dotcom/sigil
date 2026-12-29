@@ -93,7 +93,7 @@ export function JoinRequestQueue({ roomId, onGone }: { roomId: string; onGone: (
         </label>
         <button type="submit" disabled={createInvite.isPending}>Create link</button>
       </form>
-      <p>The link works once and expires in 24 hours. The person signs in with GitHub, then waits here until you accept.</p>
+      <p>The link works once and expires in 24 hours. The person signs in with any method this relay offers, then waits here until you accept.</p>
       {createdLink ? (
         <p>
           <label>One-time invite link <input className="machine-id" readOnly value={createdLink} /></label>
