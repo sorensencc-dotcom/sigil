@@ -1,0 +1,21 @@
+packages/sigil-rooms-web/src/rooms/JoinRequestQueue.spec.tsx
+  s_28fc03d4f9bc5a::t_a5eb237e6166ca 57-65
+packages/sigil-rooms-web/src/rooms/JoinRequestQueue.tsx
+  s_28fc03d4f9bc5a::t_738c56a3b205d1 96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ccf4f6f09b8212f583dd57aa84bded51f7ea8cc7",
+  "prompts": {},
+  "sessions": {
+    "s_28fc03d4f9bc5a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7af92c56-68f2-4c31-9e4c-a538a0879c97",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
