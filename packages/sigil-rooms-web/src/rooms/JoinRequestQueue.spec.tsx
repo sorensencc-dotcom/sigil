@@ -54,6 +54,15 @@ describe('JoinRequestQueue', () => {
     expect(revokeRoomInvite).toHaveBeenCalledWith('room_1', 'inv_1');
   });
 
+  it('says the person can use any sign-in method the relay offers, not one named provider', async () => {
+    renderWithClient(<JoinRequestQueue roomId="room_1" onGone={() => {}} />, {
+      listJoinRequests: async () => ({ pending: [], decided: [] }),
+      listRoomInvites: async () => [],
+    });
+    expect(await screen.findByText(/signs in with any method this relay offers/)).toBeInTheDocument();
+    expect(screen.queryByText(/GitHub/)).not.toBeInTheDocument();
+  });
+
   it('renders nothing against a client without the queue', () => {
     const { container } = renderWithClient(<JoinRequestQueue roomId="room_1" onGone={() => {}} />, {});
     expect(container).toBeEmptyDOMElement();
