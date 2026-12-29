@@ -526,6 +526,7 @@ li[data-kind='event'] .ghost { background: var(--color-paper-2); border-color: v
 .board-tools label { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; color: var(--color-ink-2); font-size: var(--text-sm); }
 .board-tools select { min-width: 0; max-width: 14rem; }
 .board-tools button { flex: 0 0 auto; }
+@media (max-width: 40rem) { .board-tools { flex-wrap: wrap; } }
 .board-message { margin-inline: var(--space-lg); }
 .board-body { display: flex; flex: 1; min-height: 0; }
 .board-columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(14rem, 1fr); gap: var(--space-sm); flex: 1; min-width: 0; padding: var(--space-xs) var(--space-lg) var(--space-lg); overflow-x: auto; }
@@ -566,6 +567,18 @@ li[data-kind='event'] .ghost { background: var(--color-paper-2); border-color: v
 .card-form input, .card-form select, .card-form textarea { width: 100%; min-width: 0; color: var(--color-ink); font-size: var(--text-md); }
 .card-form textarea { resize: vertical; }
 .card-actions { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.card-form .admin-check { display: flex; gap: var(--space-xs); }
+.card-form .admin-check input { width: auto; }
+.board-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); }
+.board-settings section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); }
+.board-settings__done { margin-block: 0; padding: var(--space-xs) var(--space-sm); background: var(--color-ok-soft); border-radius: var(--radius-pill); font-size: var(--text-sm); }
+.board-settings__alert { margin: 0; overflow-wrap: anywhere; }
+.board-settings__problem { display: grid; justify-items: start; gap: var(--space-2xs); }
+.board-members { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+.board-members li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-xs); min-width: 0; }
+.board-members__name { min-width: 0; overflow-wrap: anywhere; }
+.board-members__wake { font-size: var(--text-sm); }
+.board-members__remove { margin-inline-start: auto; }
 .card-move { display: flex; align-items: flex-end; gap: var(--space-xs); }
 .card-move label { flex: 1; }
 /* Stays in view: it can answer a comment posted from the bottom of a long card. */

@@ -4,7 +4,7 @@ import type { Board, CardWrite } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useContacts } from '../rooms/useContacts';
 import { BoardColumns, tileId } from './BoardColumns';
-import { BoardSettingsPanel, NewBoardForm } from './BoardSettingsPanel';
+import { BoardSettingsPanel, NewBoardDialog } from './BoardSettingsPanel';
 import { CardForm } from './CardForm';
 import { CardPanel, Panel } from './CardPanel';
 import { allCards, BOARD_POLL_MS, describeBoardError, orderBoards, wakeSentence } from './cards';
@@ -37,6 +37,8 @@ export function BoardsPage() {
   const { client, session } = useAuth();
   const [selection, select] = useSelection();
   const [creatingBoard, setCreatingBoard] = useState(false);
+  // Said here, because the form that did it is gone by the time there is something to say.
+  const [done, setDone] = useState<string | null>(null);
   const query = useQuery({ queryKey: ['boards'], queryFn: () => client.listBoards() });
   const boards = orderBoards(query.data ?? []);
   const board = selection.board ? boards.find((candidate) => candidate.board_id === selection.board) : boards[0];
@@ -47,35 +49,35 @@ export function BoardsPage() {
         {boards.length > 0 ? (
           <nav className="board-switcher" aria-label="Choose a board">
             {boards.map((item) => (
-              <button key={item.board_id} type="button" className="ghost" aria-current={item === board ? 'true' : undefined} onClick={() => select(item.board_id, null)}>{item.name}</button>
+              <button key={item.board_id} type="button" className="ghost" aria-current={item === board ? 'true' : undefined} onClick={() => { setDone(null); select(item.board_id, null); }}>{item.name}</button>
             ))}
           </nav>
         ) : null}
         {session?.is_operator ? (
-          <button type="button" className="ghost" onClick={() => setCreatingBoard(true)}>New board</button>
+          <button type="button" className="ghost" onClick={() => { setDone(null); setCreatingBoard(true); }}>New board</button>
         ) : null}
       </header>
       {creatingBoard ? (
-        <Panel label="New board" onClose={() => setCreatingBoard(false)}>
-          <NewBoardForm
-            onCancel={() => setCreatingBoard(false)}
-            onCreated={(createdBoard) => {
-              setCreatingBoard(false);
-              select(createdBoard.board_id, null);
-            }}
-          />
-        </Panel>
+        <NewBoardDialog
+          onClose={() => setCreatingBoard(false)}
+          onCreated={(createdBoard) => {
+            setCreatingBoard(false);
+            select(createdBoard.board_id, null);
+            setDone(`Created ${createdBoard.name}.`);
+          }}
+        />
       ) : null}
+      {done ? <p role="status" className="board-message board-settings__done">{done}</p> : null}
       {query.error ? <p role="alert" className="board-message">{describeBoardError(query.error)}</p> : null}
       {query.isLoading ? <p className="empty">Loading boards…</p> : null}
       {query.data && boards.length === 0 ? <p className="empty">You are not on a board yet. The relay operator creates boards.</p> : null}
       {boards.length > 0 && !board ? <p className="empty">This board does not exist, or you are not on it.</p> : null}
-      {board ? <BoardView key={board.board_id} board={board} cardId={selection.card} onOpen={(card) => select(board.board_id, card)} onRemoved={() => select(null, null)} /> : null}
+      {board ? <BoardView key={board.board_id} board={board} cardId={selection.card} onOpen={(card) => select(board.board_id, card)} onRemoved={(message) => { select(null, null); setDone(message); }} /> : null}
     </section>
   );
 }
 
-function BoardView({ board, cardId, onOpen, onRemoved }: { board: Board; cardId: string | null; onOpen: (cardId: string | null) => void; onRemoved: () => void }) {
+function BoardView({ board, cardId, onOpen, onRemoved }: { board: Board; cardId: string | null; onOpen: (cardId: string | null) => void; onRemoved: (message: string) => void }) {
   const { client, session } = useAuth();
   const { nameFor } = useContacts();
   const [label, setLabel] = useState('');
@@ -134,11 +136,13 @@ function BoardView({ board, cardId, onOpen, onRemoved }: { board: Board; cardId:
               key={board.board_id}
               board={board}
               members={members}
+              membersLoading={detail.isLoading}
+              membersError={detail.error}
               nameFor={nameFor}
               onDone={() => setSettingsOpen(false)}
-              onRemoved={() => {
+              onRemoved={(message) => {
                 setSettingsOpen(false);
-                onRemoved();
+                onRemoved(message);
               }}
             />
           </Panel>
