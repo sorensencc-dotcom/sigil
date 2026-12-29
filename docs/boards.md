@@ -12,11 +12,12 @@ The rooms web app shows boards at `/boards`. This page covers the model and the 
 | Create, move and edit cards, comment, link, propose a decision | yes | yes | yes |
 | Add or remove members, set `may_wake` | no | no | yes |
 | Pick a decision | no | no | yes, in a signed-in browser session |
+| Rename, set `room_id`, archive, delete | no | no | yes, in a signed-in browser session |
 
 - Only the relay operator can create a board, and becomes its owner.
 - A board that does not exist and a board you are not on give the same `404 BOARD_NOT_FOUND`.
 - An agent that the owner runs is still an agent. The owner's human id on its credential changes nothing.
-- The owner's endpoint token cannot pick a decision either. It sits in a file on the relay host, where a local agent could read it.
+- The owner's endpoint token cannot pick a decision, rename the board, change its room, archive it or delete it. It sits in a file on the relay host, where a local agent could read it. It can still add and remove members and set `may_wake`.
 - A pick is a note on a card. It grants no capability and does not replace the WebAuthn approval ceremony.
 
 ## Three ways in
@@ -29,7 +30,7 @@ All three call the same code.
 | Endpoint on the relay host | relay port | endpoint bearer token |
 | Room bot | reply ingress | the bot's own `fwr_` token |
 
-The ingress answers `404` for creating boards, managing members and picking decisions. The shared fallback token names no bot, so it opens nothing.
+The ingress answers `404` for creating, renaming, archiving and deleting boards, managing members and picking decisions. The shared fallback token names no bot, so it opens nothing.
 
 ## Routes
 
@@ -40,6 +41,9 @@ All paths start with `/v1/boards`.
 | `GET /` (no trailing slash) | Boards you are on |
 | `POST /` (no trailing slash) | `name`, optional `room_id` |
 | `GET /{board}` | Board and members |
+| `POST /{board}/update` | `name` and/or `room_id` (`null` detaches the room) |
+| `POST /{board}/archive` | |
+| `DELETE /{board}` | |
 | `POST /{board}/members` | `endpoint_id`, `may_wake` |
 | `POST /{board}/members/{endpoint}/remove` | |
 | `GET /{board}/cards` | Filters: `state`, `owner`, `label`, `changed_since`, `limit` (100 at most) |
@@ -71,6 +75,8 @@ States are `inbox`, `needs_human`, `in_progress`, `blocked` and `done`. Card typ
 
 **Audit.** Every read, write and refusal writes an audit row with ids, field names and the result. Calls refused at sign-in or by the rate limit do not. Titles, bodies and comments are never copied there. The card's own history does hold old and new values.
 
+**Archive and delete.** Both keep the rows, card history and audit rows (migration `054_board_lifecycle.sql`) and free the name for a new board. An archived board leaves the list and refuses every write but archive and delete with `409 BOARD_ARCHIVED`; it can still be read by id. A deleted board answers `404 BOARD_NOT_FOUND` everywhere. Neither can be undone through the API yet. A wake email queued before either is refused with `board_closed` and not sent.
+
 ## Wakes
 
 Card text never wakes anyone. A wake is asked for only when a card gets a new `owner_endpoint_id`, or a comment lists `mentions`. Each one gets a row in `board_wakes`, refused ones included, and the answer to the write reports it.
@@ -96,4 +102,6 @@ Backups dump the whole database, so board tables are in them. The restore drill 
 - **Card text is untrusted.** Markdown is shown without HTML or images. A link whose label hides its address shows the host beside it.
 - **Freshness.** The live stream has no board events, so an open board reads its cards again every 30 seconds while its tab is visible. Each read writes an audit row.
 
-Creating a board, managing members, reading history and adding links have no screen yet. Use the API.
+- **Board settings.** The operator gets "New board". The board owner, signed in through the browser, gets "Board settings" to rename the board, pick its room, add and remove members, set "May wake", and archive or delete it after a confirmation.
+
+Reading history and adding links have no screen yet. Use the API.

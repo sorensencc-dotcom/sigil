@@ -161,9 +161,10 @@ test('worker: sends pointer email with Reply-To, handles retryable + dead_letter
   const calls = [];
   const finalized = [];
   const wakeUpdates = [];
-  const makeRepo = (jobs, memberActive = true) => ({
+  const makeRepo = (jobs, memberActive = true, boardOpen = true) => ({
     pool: {
       query: async (sql, params) => {
+        if (sql.includes('FROM boards WHERE board_id')) return { rows: boardOpen ? [{ '?column?': 1 }] : [] };
         if (sql.includes('FROM board_members')) {
           return {
             rows: memberActive
@@ -246,6 +247,21 @@ test('worker: sends pointer email with Reply-To, handles retryable + dead_letter
   assert.equal(res3.refused, 1);
   assert.equal(fetchCalled, false);
   assert.equal(finalized[0].state, 'rejected');
+  assert.equal(wakeUpdates[0][1], 'refused');
+
+  // 4. A wake queued before the board was archived or deleted is not sent
+  finalized.length = 0;
+  wakeUpdates.length = 0;
+  fetchCalled = false;
+  const res4 = await runBoardNotifyWorkerPass({
+    repository: makeRepo([{ id: 4, claimToken: 'tok4', attemptCount: 0, payload: jobPayload }], true, false),
+    notifyConfig,
+    now: new Date('2026-12-27T12:00:05.000Z'),
+    fetchImpl: async () => { fetchCalled = true; return new Response('{}', { status: 200 }); },
+  });
+  assert.equal(res4.refused, 1);
+  assert.equal(fetchCalled, false);
+  assert.equal(finalized[0].patch.reasonCode, 'board_closed');
   assert.equal(wakeUpdates[0][1], 'refused');
 });
 
