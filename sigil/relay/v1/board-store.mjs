@@ -91,6 +91,12 @@ export const boardStore = {
        HAVING count(*) > 0`, [boardId, endpointId, humanId]);
     return rows[0] ? { board, mayWake: rows[0].may_wake } : null;
   },
+  // False once the board is archived or deleted, so queued work for it stops.
+  async boardIsOpen(client, boardId) {
+    const { rows } = await client.query(
+      `SELECT 1 FROM boards WHERE board_id = $1 AND archived_at IS NULL AND deleted_at IS NULL`, [boardId]);
+    return rows.length > 0;
+  },
   async lookupMember(client, boardId, endpointId) {
     const { rows } = await client.query(
       `SELECT m.endpoint_id, m.may_wake, e.kind, e.status, e.display_name FROM board_members m JOIN endpoints e ON e.endpoint_id = m.endpoint_id

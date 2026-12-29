@@ -445,7 +445,7 @@ test('an Access call counts against its bot endpoint board limit, like its reply
   assert.equal((await accessCall(accessAssertion('out'), 'GET', '')).status, 200);
 });
 
-test('only the owner can rename, attach a room, archive, or delete a board, and archive/delete release the name', { skip }, async () => {
+test('only the signed-in owner can rename, attach a room, archive, or delete a board, and archive/delete release the name', { skip }, async () => {
   const made = await call('op', 'POST', '', { name: 'Lifecycle' });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   const path = `/${made.body.board.board_id}`;
@@ -460,6 +460,13 @@ test('only the owner can rename, attach a room, archive, or delete a board, and 
     assert.equal((await call(who, 'POST', `${path}/archive`, {})).status, 403, who);
     assert.equal((await call(who, 'DELETE', path)).status, 403, who);
   }
+
+  // The owner's endpoint token is readable by a local agent, so it cannot
+  // rename, re-point the room, archive, or delete either.
+  assert.deepEqual(code(await call('opToken', 'POST', `${path}/update`, { name: 'Token Rename' })), [403, 'HUMAN_CONTEXT_REQUIRED']);
+  assert.deepEqual(code(await call('opToken', 'POST', `${path}/update`, { room_id: ROOM })), [403, 'HUMAN_CONTEXT_REQUIRED']);
+  assert.deepEqual(code(await call('opToken', 'POST', `${path}/archive`, {})), [403, 'HUMAN_CONTEXT_REQUIRED']);
+  assert.deepEqual(code(await call('opToken', 'DELETE', path)), [403, 'HUMAN_CONTEXT_REQUIRED']);
 
   // Room attachment verifies membership, and rename enforces active uniqueness.
   assert.deepEqual(code(await call('op', 'POST', `${path}/update`, { room_id: 'room_missing' })), [404, 'ROOM_NOT_FOUND']);

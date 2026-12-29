@@ -316,6 +316,14 @@ const requireOwner = ({ actor, board }) => {
   if (actor.humanId !== board.owner_human_id) refuse(403, 'ROUTE_NOT_AUTHORIZED', 'Only the board owner can do this');
 };
 
+// Renaming, re-pointing the wake room, archiving and deleting change the
+// whole board, so the owner's endpoint token (readable by a local agent) is
+// not enough: only the owner signed in through the browser may do them.
+const requireSignedInOwner = (ctx) => {
+  requireOwner(ctx);
+  if (!signedInHuman(ctx.actor)) refuse(403, 'HUMAN_CONTEXT_REQUIRED', 'Only the board owner signed in through the browser can do this');
+};
+
 const HANDLERS = {
   async 'board.list'({ client, actor }) {
     return { status: 200, body: { items: await store.listBoards(client, actor) } };
@@ -345,7 +353,7 @@ const HANDLERS = {
   },
 
   async 'board.update'(ctx) {
-    requireOwner(ctx);
+    requireSignedInOwner(ctx);
     const { client, board, body, actor, repository } = ctx;
     object(body, 'body', ['name', 'room_id']);
     const hasName = body.name !== undefined;
@@ -364,14 +372,14 @@ const HANDLERS = {
   },
 
   async 'board.archive'(ctx) {
-    requireOwner(ctx);
+    requireSignedInOwner(ctx);
     const { client, board, now } = ctx;
     const archived = await store.archiveBoard(client, { boardId: board.board_id, now });
     return { status: 200, body: { board: archived } };
   },
 
   async 'board.delete'(ctx) {
-    requireOwner(ctx);
+    requireSignedInOwner(ctx);
     const { client, board, now } = ctx;
     await store.deleteBoard(client, { boardId: board.board_id, now });
     return { status: 200, body: { deleted: true, board_id: board.board_id } };

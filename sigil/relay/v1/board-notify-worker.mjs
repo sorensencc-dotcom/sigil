@@ -33,6 +33,9 @@ async function preSendFailure(repository, notifyConfig, payload) {
   if (!ep || ep.channel === 'none') return 'notify_disabled';
   if (ep.channel !== 'email' || !ep.email?.to || !notifyConfig.email) return 'notify_not_configured';
 
+  // A wake queued before the board was archived or deleted is not sent.
+  if (!(await boardStore.boardIsOpen(repository.pool, payload.board_id))) return 'board_closed';
+
   const target = await boardStore.lookupMember(repository.pool, payload.board_id, payload.target_endpoint_id);
   if (!target || target.status !== 'active') return 'target_not_board_member';
 
