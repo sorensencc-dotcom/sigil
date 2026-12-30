@@ -19,19 +19,20 @@ const ALLOWLIST = [
   /:\/\/(user:pass@host|\$\{user\}:\[REDACTED_PASSWORD\]@\$\{host\})/,
 ];
 
+// The default maxBuffer is 1 MiB; a larger file would fail with ENOBUFS.
+const GIT_OPTIONS = { encoding: 'utf8', maxBuffer: Infinity };
+
 function stagedFiles() {
-  return execFileSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACM'], { encoding: 'utf8' })
-    .split('\n')
+  // -z keeps non-ASCII names unquoted. Submodule entries have no content to show.
+  return execFileSync('git', ['diff', '--cached', '--name-only', '-z', '--ignore-submodules=all', '--diff-filter=ACM'], GIT_OPTIONS)
+    .split('\0')
     .filter(Boolean)
     .filter((f) => !/\.(png|jpg|jpeg|gif|ico|lock)$/i.test(f));
 }
 
+// A file that cannot be read throws, so the commit is blocked instead of passing unscanned.
 function stagedContent(file) {
-  try {
-    return execFileSync('git', ['show', `:${file}`], { encoding: 'utf8' });
-  } catch {
-    return '';
-  }
+  return execFileSync('git', ['show', `:${file}`], GIT_OPTIONS);
 }
 
 let hits = [];
