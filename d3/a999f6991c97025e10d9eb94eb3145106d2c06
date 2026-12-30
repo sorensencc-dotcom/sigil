@@ -1,0 +1,14 @@
+docs/cloud-migration-options.md
+  h_5c172e9b435f5a 1-72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d3a999f6991c97025e10d9eb94eb3145106d2c06",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
