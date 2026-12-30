@@ -31,7 +31,9 @@ node bin/sigil.mjs init ops-reporter --kind agent --owner <operator owner_id> --
 This writes `.sigil/ops-reporter.identity.json` and prints the endpoint id.
 Reuse an existing dedicated identity on repeat setup. Running `sigil init`
 with the same name replaces its identity file and registry entry.
-Restart the relay (`sigil service stop`, then `sigil service start`).
+Restart the relay (`sigil service stop`, then `sigil service start`). On the live
+Windows host, do not run `sigil service stop`: restart the NSSM services instead,
+as [`scripts/windows/README.md`](../scripts/windows/README.md) describes.
 
 Then create the room and add the reporter, both with the identity file behind
 `relay.identities.room_human`, because only the operator can create rooms:

@@ -124,7 +124,8 @@ cause of the 2026-12-29 drop is not known.
    Use `--name <file>` for an older backup, or `--file <path>` for a file you
    downloaded yourself (its `.manifest.json` beside it is checked when present).
 4. Run `npm run db:migrate` (a no-op when the code and backup match), start the
-   stack with `sigil service start`, and export one room to check it:
+   stack with `sigil service start` (on the live Windows host, start the NSSM
+   `SigilStack_*` services instead), and export one room to check it:
    `sigil room export --room <id> --out room.json` then `sigil verify room.json`.
 5. Ask room members to sign in again if their sessions expired while the host
    was down.
