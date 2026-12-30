@@ -115,7 +115,7 @@ tasks.
   Use that same file for manual runs. Keep it on a local disk and dedicate it to
   this one room and reporter.
 - Archives hold the full text of the room. Choose a folder only you can read.
-- The archive reads the database through the service config. An S4U task cannot
+- The archive and metrics tasks read the database through the service config. An S4U task cannot
   read Windows Credential Manager, so `SIGIL_DATABASE_URL` must come from the
   config's `secrets` block (`env_files`, `file_env` or `user_env`, see
   `docs/service-config.md`), not a `cred:` reference.
@@ -123,7 +123,10 @@ tasks.
 ### Start the 30 days
 
 A day counts as clean only when the workaround log and the verify log both
-exist. Once the tasks are registered, create both:
+exist. Once the tasks are registered, create both. `Start-ScheduledTask` returns
+at once, so before each next step wait until
+`(Get-ScheduledTask -TaskPath '\Sigil\' -TaskName <name>).State` is `Ready`
+again:
 
 ```powershell
 if (-not (Test-Path .sigil\workarounds.jsonl)) { New-Item -ItemType File .sigil\workarounds.jsonl | Out-Null }
@@ -142,7 +145,9 @@ Get-ChildItem .sigil\ops-metrics
 ```
 
 `LastTaskResult` 0 means the snapshot holds database figures. 1 means the
-database could not be read or the room does not exist. The task writes
+database could not be read or the room does not exist. 2 is a usage error, most
+often a service config that gives no `SIGIL_DATABASE_URL`, and writes no
+snapshot. The task writes
 `ops-metrics-<room id>-<UTC date>.json`, one per day. A rerun replaces that
 day's file, except that a run without the database keeps the file already there.
 If you passed `-MetricsDir`, look there. Snapshots hold workaround notes and no
