@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-30-writes-in-the-web-app-must-chris.md
+  s_1a6f035fd99824::t_cfd90a2f6c9c5c 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a506499e2bd9232851bb4546dd7a0c665ee8a3f9",
+  "prompts": {},
+  "sessions": {
+    "s_1a6f035fd99824": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7985736c-d654-4468-a534-3ee48dd20213",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
