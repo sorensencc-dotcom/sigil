@@ -1,0 +1,19 @@
+sigil/cli/sigil.mjs
+  s_da31dffc99846e::t_742655c390453a 789
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fe71b128113d41468be1769436ebbb1be0b81aaa",
+  "prompts": {},
+  "sessions": {
+    "s_da31dffc99846e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4d0645cc-4950-49dc-abf7-4fe4e2c5d6d8",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
