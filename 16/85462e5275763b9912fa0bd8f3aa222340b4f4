@@ -1,0 +1,23 @@
+.trail/learnings/2026-12-30-a-dropped-database-connection-must-not-chris-2.md
+  s_180f6c3c1980e0::t_3e4966c92a4af8 1-21
+sigil/cli/backup-command.mjs
+  s_180f6c3c1980e0::t_132f3bc33e15e6 218
+sigil/cli/backup-command.test.mjs
+  s_180f6c3c1980e0::t_017d34a992b08c 146-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1685462e5275763b9912fa0bd8f3aa222340b4f4",
+  "prompts": {},
+  "sessions": {
+    "s_180f6c3c1980e0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c825e660-5cd5-4bfc-9515-7c49fbd765b4",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
