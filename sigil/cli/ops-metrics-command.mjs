@@ -10,9 +10,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadServiceConfigFile } from './service-config.mjs';
 import { loadServiceSecrets } from './service-runner.mjs';
+import { writeFileAtomicSync } from '../relay/v1/atomic-write.mjs';
 
 export const OPS_METRICS_USAGE = `usage: sigil ops metrics --room <room_id> [--days 30] [--service-config path] [--database-url url]
-  [--health-history path] [--workarounds path] [--verify-log path] [--json]
+  [--health-history path] [--workarounds path] [--verify-log path] [--out-dir dir] [--json]
+--out-dir also writes the report as JSON to <dir>/ops-metrics-<room_id>-<UTC date>.json.
 Exit 0: report printed. Exit 1: the database could not be read, or there is no such room. Exit 2: usage.`;
 export const OPS_WORKAROUND_USAGE = 'usage: sigil ops workaround --note "<text>" [--workarounds path]';
 
@@ -397,6 +399,18 @@ export async function openReadOnlyDatabase(databaseUrl) {
   return { query: (sql, params) => pool.query(sql, params), close: () => pool.end() };
 }
 
+/**
+ * One file per room and UTC day, so a rerun replaces that day's figures. A run
+ * that could not read the database never replaces a file that is already there.
+ */
+function writeSnapshot(dir, report) {
+  const room = report.room_id.replace(/[^A-Za-z0-9._@-]/g, '_');
+  const file = path.join(dir, `ops-metrics-${room}-${dayKey(report.window.to)}.json`);
+  if (!report.database.ok && fs.existsSync(file)) return { file, written: false };
+  writeFileAtomicSync(file, `${JSON.stringify(report)}\n`, { mode: 0o600 });
+  return { file, written: true };
+}
+
 /** `sigil ops metrics`. Resolves to the exit code; usage errors throw with exitCode 2. */
 export async function runOpsMetrics(argv, { env = process.env, now = () => new Date(), openDatabase = openReadOnlyDatabase, out = console.log } = {}) {
   const values = parse(argv, {
@@ -407,6 +421,7 @@ export async function runOpsMetrics(argv, { env = process.env, now = () => new D
     'health-history': { type: 'string', default: DEFAULT_HEALTH_HISTORY },
     workarounds: { type: 'string', default: DEFAULT_WORKAROUNDS_LOG },
     'verify-log': { type: 'string', default: DEFAULT_VERIFY_LOG },
+    'out-dir': { type: 'string' },
     json: { type: 'boolean', default: false },
   }, OPS_METRICS_USAGE);
   const roomId = values.room;
@@ -446,8 +461,12 @@ export async function runOpsMetrics(argv, { env = process.env, now = () => new D
     workarounds: log(values.workarounds, isWorkaroundRecord),
     verify: log(values['verify-log'], isVerifyRecord),
   });
+  const snapshot = values['out-dir'] ? writeSnapshot(values['out-dir'], report) : null;
   if (values.json) out(JSON.stringify(report));
-  else for (const line of formatReport(report)) out(line);
+  else {
+    for (const line of formatReport(report)) out(line);
+    if (snapshot) out(`${snapshot.written ? 'Snapshot written' : 'Snapshot kept (database not read)'}: ${snapshot.file}`);
+  }
   return db ? 0 : 1;
 }
 

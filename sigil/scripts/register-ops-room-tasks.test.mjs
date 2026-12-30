@@ -43,7 +43,7 @@ test('register-ops-room-tasks.ps1 registers S4U + Highest as the current user an
   assert.match(src, /^[\x00-\x7F]*$/);
 });
 
-test('register-ops-room-tasks.ps1 -WhatIf plans both tasks with absolute, quoted paths', windowsOnly, (t) => {
+test('register-ops-room-tasks.ps1 -WhatIf plans all three tasks with absolute, quoted paths', windowsOnly, (t) => {
   const dir = tmpDir(t);
   // Relative paths and a trailing backslash on the folder, as an operator would type them.
   const res = runScript([
@@ -52,9 +52,9 @@ test('register-ops-room-tasks.ps1 -WhatIf plans both tasks with absolute, quoted
     '-NodePath', process.execPath, '-TaskPath', '\\SigilTest\\', '-WhatIf',
   ], dir);
   assert.equal(res.status, 0, res.stderr);
-  const [report, archive, ...rest] = JSON.parse(res.stdout.slice(res.stdout.indexOf('[')));
+  const [report, archive, metrics, ...rest] = JSON.parse(res.stdout.slice(res.stdout.indexOf('[')));
   assert.deepEqual(rest, []);
-  for (const task of [report, archive]) {
+  for (const task of [report, archive, metrics]) {
     assert.equal(task.LogonType, 'S4U');
     assert.equal(task.RunLevel, 'Highest');
     assert.doesNotMatch(task.User, /SYSTEM/i);
@@ -68,6 +68,9 @@ test('register-ops-room-tasks.ps1 -WhatIf plans both tasks with absolute, quoted
   assert.equal(report.Arguments, `"${cli}" room report --identity "${dir}\\reporter.identity.json" --relay-url "http://127.0.0.1:8791" --room room_test_1 --from-report "${dir}\\report.json" --state "${dir}\\state.json"`);
   assert.equal(archive.Task, '\\SigilTest\\OpsArchive');
   assert.equal(archive.Arguments, `"${cli}" room archive --room room_test_1 --out-dir "${dir}\\archive\\\\" --service-config "${dir}\\service.json"`);
+  assert.equal(metrics.Task, '\\SigilTest\\OpsMetrics');
+  assert.match(metrics.StartAt, /^\d{4}-\d\d-\d\dT07:30:00$/);
+  assert.equal(metrics.Arguments, `"${cli}" ops metrics --room room_test_1 --out-dir "${path.join(repoRoot, '.sigil', 'ops-metrics')}" --service-config "${dir}\\service.json"`);
   assert.deepEqual(fs.readdirSync(dir).sort(), ['reporter.identity.json', 'service.json']);
 });
 

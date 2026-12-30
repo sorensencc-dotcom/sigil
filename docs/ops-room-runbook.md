@@ -103,11 +103,13 @@ from an elevated PowerShell opened under your own account (never SYSTEM):
 | --- | --- | --- |
 | `\Sigil\OpsReport` | Daily, 07:15 | `sigil room report --identity <path> --relay-url <url> --room <id> --from-report <json> --state <path>` |
 | `\Sigil\OpsArchive` | Weekly, Sunday 05:00 | `sigil room archive --room <id> --out-dir <dir> --service-config <path>` |
+| `\Sigil\OpsMetrics` | Daily, 07:30 | `sigil ops metrics --room <id> --out-dir <dir> --service-config <path>` |
 
-Both run as you, logon type S4U, run level Highest, from the repo root. The
+All run as you, logon type S4U, run level Highest, from the repo root. The
 script turns every path into an absolute one. Change the defaults with
 `-ReportTime`, `-ArchiveDay`, `-ArchiveTime`, `-ReportPath`, `-StatePath` and
-`-RelayUrl`. `-Unregister` removes both tasks.
+`-RelayUrl`, `-MetricsDir` and `-MetricsTime`. `-Unregister` removes all three
+tasks.
 
 - `-StatePath` defaults to `.sigil\ops-report-state-<room id>.json` in this checkout.
   Use that same file for manual runs. Keep it on a local disk and dedicate it to
@@ -117,6 +119,34 @@ script turns every path into an absolute one. Change the defaults with
   read Windows Credential Manager, so `SIGIL_DATABASE_URL` must come from the
   config's `secrets` block (`env_files`, `file_env` or `user_env`, see
   `docs/service-config.md`), not a `cred:` reference.
+
+### Start the 30 days
+
+A day counts as clean only when the workaround log and the verify log both
+exist. Once the tasks are registered, create both:
+
+```powershell
+if (-not (Test-Path .sigil\workarounds.jsonl)) { New-Item -ItemType File .sigil\workarounds.jsonl | Out-Null }
+Start-ScheduledTask -TaskPath '\Sigil\' -TaskName OpsArchive
+```
+
+An empty workaround log states that you have not gone around Sigil since the
+start. Register the health check task too (`docs/backup-runbook.md`): a day
+with a gap in its history is unknown, not clean. Then take the first snapshot
+and check it:
+
+```powershell
+Start-ScheduledTask -TaskPath '\Sigil\' -TaskName OpsMetrics
+Get-ScheduledTaskInfo -TaskPath '\Sigil\' -TaskName OpsMetrics | Select-Object LastRunTime, LastTaskResult
+Get-ChildItem .sigil\ops-metrics
+```
+
+`LastTaskResult` 0 means the snapshot holds database figures. 1 means the
+database could not be read or the room does not exist. The task writes
+`ops-metrics-<room id>-<UTC date>.json`, one per day. A rerun replaces that
+day's file, except that a run without the database keeps the file already there.
+If you passed `-MetricsDir`, look there. Snapshots hold workaround notes and no
+room messages.
 
 ## 4. Check the daily report
 
@@ -200,9 +230,9 @@ workaround. It reads the relay database (`SIGIL_DATABASE_URL`) and the local log
 under `.sigil`, so run it from the repo root on the relay host. Outage minutes
 come from the health check task in `docs/backup-runbook.md`. If that task uses
 a custom `--history` or `--state` path, pass the matching history path to
-`sigil ops metrics --health-history`. To retain daily snapshots, save the
-output of `sigil ops metrics --room <room id> --service-config .sigil/service.json --json`
-to a dated file in a private folder. Use UTF-8 when redirecting from PowerShell.
+`sigil ops metrics --health-history`. The `OpsMetrics` task saves a dated
+snapshot each day; to take one by hand, add `--out-dir <dir>`. The task uses the
+default health history path, so a custom one only applies to manual runs.
 
 Whenever you go around Sigil to get something done, record it at once:
 

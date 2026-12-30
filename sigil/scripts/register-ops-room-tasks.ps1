@@ -3,6 +3,7 @@
 #
 #   <TaskPath>OpsReport    daily at -ReportTime    sigil room report --from-report
 #   <TaskPath>OpsArchive   weekly at -ArchiveTime  sigil room archive
+#   <TaskPath>OpsMetrics   daily at -MetricsTime   sigil ops metrics --out-dir
 #
 # Every task runs as the user running this script, logon type S4U (runs
 # whether or not that user is logged on) and run level Highest. It never runs
@@ -47,6 +48,13 @@ param(
   [Parameter(ParameterSetName = 'Register')]
   [string]$ArchiveTime = '05:00',
 
+  # Daily metrics snapshots. Default: .sigil\ops-metrics in this checkout.
+  [Parameter(ParameterSetName = 'Register')]
+  [string]$MetricsDir,
+
+  [Parameter(ParameterSetName = 'Register')]
+  [string]$MetricsTime = '07:30',
+
   [Parameter(ParameterSetName = 'Register')]
   [ValidateSet('Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday')]
   [string]$ArchiveDay = 'Sunday',
@@ -72,7 +80,7 @@ $user = "$env:USERDOMAIN\$env:USERNAME"
 
 if (-not $TaskPath.StartsWith('\') -or -not $TaskPath.EndsWith('\')) { throw '-TaskPath must start and end with \' }
 
-$names = @('OpsReport', 'OpsArchive')
+$names = @('OpsReport', 'OpsArchive', 'OpsMetrics')
 
 if ($Unregister) {
   foreach ($name in $names) {
@@ -102,6 +110,8 @@ function Get-FullPath([string]$value) {
 function Quote([string]$value) { '"' + ($value.Replace('"', '\"') -replace '(\\+)$', '$1$1') + '"' }
 
 if (-not $StatePath) { $StatePath = Join-Path $repoRoot ".sigil\ops-report-state-$Room.json" }
+if (-not $MetricsDir) { $MetricsDir = Join-Path $repoRoot '.sigil\ops-metrics' }
+$metricsFull = Get-FullPath $MetricsDir
 $identityFull = (Resolve-Path -LiteralPath $Identity).ProviderPath
 $configFull = (Resolve-Path -LiteralPath $ServiceConfig).ProviderPath
 $reportFull = Get-FullPath $ReportPath
@@ -112,11 +122,13 @@ if (-not $NodePath) { $NodePath = (Get-Command node -ErrorAction Stop).Source }
 $commands = @{
   'OpsReport'  = "$(Quote $sigilCli) room report --identity $(Quote $identityFull) --relay-url $(Quote $RelayUrl) --room $Room --from-report $(Quote $reportFull) --state $(Quote $stateFull)"
   'OpsArchive' = "$(Quote $sigilCli) room archive --room $Room --out-dir $(Quote $archiveFull) --service-config $(Quote $configFull)"
+  'OpsMetrics' = "$(Quote $sigilCli) ops metrics --room $Room --out-dir $(Quote $metricsFull) --service-config $(Quote $configFull)"
 }
 
 $triggers = @{
   'OpsReport'  = New-ScheduledTaskTrigger -Daily -At $ReportTime
   'OpsArchive' = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $ArchiveDay -At $ArchiveTime
+  'OpsMetrics' = New-ScheduledTaskTrigger -Daily -At $MetricsTime
 }
 # The cmdlet writes the start time in UTC, which moves the run by an hour when
 # daylight saving changes. A time without a zone stays on the local clock.
@@ -127,6 +139,7 @@ foreach ($trigger in $triggers.Values) {
 $limits = @{
   'OpsReport'  = New-TimeSpan -Minutes 10
   'OpsArchive' = New-TimeSpan -Hours 1
+  'OpsMetrics' = New-TimeSpan -Minutes 10
 }
 
 $results = @()
