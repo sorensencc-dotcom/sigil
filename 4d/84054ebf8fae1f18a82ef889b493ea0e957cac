@@ -1,0 +1,14 @@
+docs/sandbox-token-and-audit-playbook.md
+  h_5c172e9b435f5a 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4d84054ebf8fae1f18a82ef889b493ea0e957cac",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
