@@ -22,6 +22,18 @@ function wrapper(client: Partial<ApiClient>) {
 
 const emptyHistory = async () => ({ code: 'OK', items: [], next_after_seq: '0' });
 
+describe('sending an expired attachment', () => {
+  it('fails the row with the relay message, keeps the text, and offers no retry', async () => {
+    const message = 'An attachment is not available. Unsent uploads expire. Attach the file again and resend.';
+    const sendMessage = vi.fn().mockRejectedValue(new ApiError('ATTACHMENT_NOT_FOUND', 400, message));
+    const { result } = renderHook(() => useSend('room_1'), { wrapper: wrapper({ sendMessage }) });
+    const attachment = { attachment_id: 'att_1', media_type: 'image/png', bytes: 2, sha256: 'd'.repeat(64) };
+    act(() => result.current.send('with a file', undefined, [attachment]));
+    await waitFor(() => expect(result.current.pending[0]?.status).toBe('failed'));
+    expect(result.current.pending[0]).toMatchObject({ text: 'with a file', error: message, retryable: false });
+  });
+});
+
 describe('Composer', () => {
   it('sends the typed text and clears the box', async () => {
     const send = vi.fn();
