@@ -1,0 +1,60 @@
+sigil/contracts/v1/relay-api.test.mjs
+  s_c3a8f0fc02cbbe::t_faec832a7f52d8 48
+docs/superpowers/specs/2026-12-02-sigil-rooms-attachments-design.md
+  s_c3a8f0fc02cbbe::t_faec832a7f52d8 96-113,116
+sigil/relay/v1/room-attachments.test.mjs
+  s_c3a8f0fc02cbbe::t_faec832a7f52d8 5,79
+sigil/relay/v1/accept-envelope.mjs
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 443
+sigil/contracts/v1/relay-api.json
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 35-36
+sigil/cli/sigil.mjs
+  s_c3a8f0fc02cbbe::t_9432f777482e2f 490-491,510,722,743
+packages/sigil-rooms-web/src/api/client.ts
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 114-115,226-227
+  s_c3a8f0fc02cbbe::t_48db5d7e6a72f1 228
+sigil/contracts/v1/errors-and-states.json
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 64-65
+sigil/relay/v1/http-server.mjs
+  s_c3a8f0fc02cbbe::t_9432f777482e2f 130,988
+packages/sigil-rooms-web/src/rooms/Composer.spec.tsx
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 298-320
+sigil/relay/v1/room-routes.mjs
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 17,19,174,316,318-322,324,326,332-340
+packages/sigil-rooms-web/src/rooms/Composer.tsx
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 18,115-116,150-159,178,181,184,241
+CHANGELOG.md
+  s_c3a8f0fc02cbbe::t_faec832a7f52d8 10
+sigil/relay/v1/postgres-repository.mjs
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 2610-2628,2654-2655
+sigil/relay/v1/room-attachments-routes.test.mjs
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 12-13,42,64-65,72,79,87,89,95,130-131,258-341
+sigil/cli/memory-repository.mjs
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 695-709,727,730
+sigil/relay/v1/oauth/public-listener.mjs
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 69-70
+sigil/relay/v1/room-attachments.mjs
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 6,8-36,81,83,86,89
+sigil/relay/v1/room-attachments.pg.test.mjs
+  s_c3a8f0fc02cbbe::t_8439bed44b938e 52-62,78
+.trail/learnings/2026-12-30-a-new-delete-action-under-rooms-chris.md
+  s_c3a8f0fc02cbbe::t_fe8b8917fa1a1c 1-30
+packages/sigil-rooms-web/e2e/rooms.e2e.ts
+  s_c3a8f0fc02cbbe::t_f573aa64e08cb7 112-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e54f23e9ae728cea6b89a1c023571c2395be578f",
+  "prompts": {},
+  "sessions": {
+    "s_c3a8f0fc02cbbe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "87625dad-6ea7-429e-9cea-7d97bbbe6423",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
