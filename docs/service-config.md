@@ -6,6 +6,16 @@ This document specifies the service configuration schema for `.sigil/service.jso
 
 The service configuration defines ports, component topology, bridges, and identities for the Sigil stack in a single file. Native supervisors on Windows (Task Scheduler), Linux (systemd user units), and macOS (launchd) consume this configuration to manage processes across reboots, logoffs, and failures.
 
+## Live Windows host: NSSM services are canonical
+
+The live Windows host runs the stack as NSSM services named `SigilStack_*`. Each service runs the same `sigil service run <component>` command as a scheduled task would. On that host:
+
+- The `SigilStack_*` scheduled tasks are deprecated. Do not enable, start, or reinstall them: they start a second copy of the stack.
+- **Do not run `sigil service stop`.** It matches runners by command line and kills port owners, so it kills the live NSSM stack.
+- `sigil service install`, `start`, `status` and `uninstall` act on scheduled tasks only. Use `Get-Service`, `Start-Service` and `Stop-Service` instead; see [`scripts/windows/README.md`](../scripts/windows/README.md).
+
+The Windows Task Scheduler behavior described below applies only to hosts without these services.
+
 ## Configuration schema
 
 Store configuration at `.sigil/service.json` by default. Override the path by passing `--service-config <path>` to `sigil service` or `sigil doctor`.
