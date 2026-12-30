@@ -135,17 +135,39 @@ test('backup create retries a dropped database connection, and nothing else', as
 
   const recovered = await attempt(flaky(2, dropped), '2026-12-20T03:00:00Z');
   assert.equal(recovered.done.name, 'sigil-backup-20261220T030000Z.sigilbk');
+  assert.equal(recovered.done.retries, 2);
   assert.deepEqual(recovered.waits, [120_000, 600_000]);
-  assert.equal(JSON.parse(fs.readFileSync(statusFile, 'utf8')).last_error, undefined);
+  const recoveredStatus = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
+  assert.equal(recoveredStatus.last_error, undefined);
+  // The drop stays on record after a recovery, since the scheduled task keeps no console output.
+  assert.equal(recoveredStatus.retries, 2);
+  assert.match(recoveredStatus.last_retry_error, /server closed the connection/);
 
   const down = await attempt(flaky(Infinity, dropped), '2026-12-21T03:00:00Z');
   assert.equal(down.done.code, 'BACKUP_TOOL');
   assert.deepEqual(down.waits, [120_000, 600_000]);
   assert.match(JSON.parse(fs.readFileSync(statusFile, 'utf8')).last_error, /server closed the connection/);
 
-  // A drop partway through the dump: only the last three stderr lines survive.
-  const midDump = await attempt(flaky(1, 'pg_dump exited with code 1: \tThis probably means the server terminated abnormally | \tbefore or while processing the request. | pg_dump: detail: Command was: COPY public.envelopes TO stdout;'), '2026-12-23T03:00:00Z');
+  // A drop partway through the dump: pg_dump has already written part of the
+  // file when it fails, and only the last three stderr lines survive.
+  const partway = () => {
+    const tools = fakeTools();
+    let cut = false;
+    return async (invocation, io) => {
+      if (invocation.label === 'pg_dump' && io?.stdoutPath && !cut) {
+        cut = true;
+        fs.writeFileSync(io.stdoutPath, 'PGDMP half a dump', { flag: 'wx' });
+        throw Object.assign(new Error('pg_dump exited with code 1: \tThis probably means the server terminated abnormally | \tbefore or while processing the request. | pg_dump: detail: Command was: COPY public.envelopes TO stdout;'), { code: 'BACKUP_TOOL' });
+      }
+      return tools.run(invocation, io);
+    };
+  };
+  const midDump = await attempt(partway(), '2026-12-23T03:00:00Z');
+  assert.equal(midDump.done.name, 'sigil-backup-20261223T030000Z.sigilbk');
+  assert.equal(midDump.done.retries, 1);
   assert.deepEqual(midDump.waits, [120_000]);
+  // One backup and one manifest for the night, never a second copy.
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'off-host')).filter((f) => f.includes('20261223')).sort(), ['sigil-backup-20261223T030000Z.manifest.json', 'sigil-backup-20261223T030000Z.sigilbk']);
 
   const broken = await attempt(flaky(1, 'pg_dump exited with code 1: permission denied for table humans'), '2026-12-22T03:00:00Z');
   assert.equal(broken.done.code, 'BACKUP_TOOL');

@@ -270,21 +270,28 @@ export async function createBackup(values, { env = process.env, now = () => new 
       return { name, bytes, pruned, problems, roomCheckError: live.rooms ? null : String(live.error?.message ?? 'unknown error').slice(0, 300) };
     });
     let result;
-    for (let failures = 0; !result; failures += 1) {
+    let lastRetryError = null;
+    let retries = 0;
+    while (!result) {
       try {
         result = await attempt();
       } catch (error) {
-        const delay = RETRY_DELAYS_MS[failures];
+        const delay = RETRY_DELAYS_MS[retries];
         if (delay === undefined || error.code !== 'BACKUP_TOOL' || !DROPPED_CONNECTION.test(error.message) || NOT_TRANSIENT.test(error.message)) throw error;
+        retries += 1;
+        lastRetryError = String(error.message).slice(0, 300);
         console.error(`backup: ${error.message.slice(0, 200)}; retrying in ${delay / 1000}s`);
         await wait(delay);
       }
     }
     const roomNote = result.roomCheckError ? `; live rooms were not checked: ${result.roomCheckError}` : result.problems ? `; ${result.problems} room entry problem(s) already in the live database` : '';
-    const status = { last_success_at: started.toISOString(), last_backup: result.name, bytes: result.bytes, target: target.kind };
+    // A recovered drop is kept in the status so it stays visible after the
+    // console output is gone (the scheduled task keeps none).
+    const status = { last_success_at: started.toISOString(), last_backup: result.name, bytes: result.bytes, target: target.kind, ...(retries ? { retries, last_retry_error: lastRetryError } : {}) };
     writeJsonAtomic(statusFile, status);
-    out(values.json ? JSON.stringify({ code: 'BACKUP_OK', ...status, pruned: result.pruned.length, live_room_problems: result.problems, room_check_error: result.roomCheckError }) : `backup ${result.name} (${result.bytes} bytes, encrypted) saved to ${target.describe()}${result.pruned.length ? `; removed ${result.pruned.length} older backup(s)` : ''}${roomNote}`);
-    return result;
+    const retryNote = retries ? `; the database connection dropped ${retries} time(s) first: ${lastRetryError}` : '';
+    out(values.json ? JSON.stringify({ code: 'BACKUP_OK', ...status, retries, pruned: result.pruned.length, live_room_problems: result.problems, room_check_error: result.roomCheckError }) : `backup ${result.name} (${result.bytes} bytes, encrypted) saved to ${target.describe()}${result.pruned.length ? `; removed ${result.pruned.length} older backup(s)` : ''}${roomNote}${retryNote}`);
+    return { ...result, retries };
   } catch (error) {
     let previous = {};
     try { previous = JSON.parse(fs.readFileSync(statusFile, 'utf8')); } catch { /* first run */ }

@@ -139,7 +139,8 @@ export function checkBackupStatus(statusPath, { now, maxAgeHours, required, read
   const hours = (now.getTime() - new Date(status.last_success_at).getTime()) / 3_600_000;
   if (hours > maxAgeHours) return { name: 'backup_age', ok: false, detail: `last good backup ${Math.floor(hours)} h ago` };
   const failedSince = status.last_failure_at && status.last_failure_at > status.last_success_at;
-  return { name: 'backup_age', ok: !failedSince, detail: failedSince ? 'the latest backup run failed' : `last good backup ${Math.floor(hours)} h ago` };
+  const retried = Number.isInteger(status.retries) && status.retries > 0 ? `, after ${status.retries} dropped database connection(s)` : '';
+  return { name: 'backup_age', ok: !failedSince, detail: failedSince ? 'the latest backup run failed' : `last good backup ${Math.floor(hours)} h ago${retried}` };
 }
 
 const LABELS = {
