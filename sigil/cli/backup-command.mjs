@@ -213,7 +213,13 @@ function writeJsonAtomic(filePath, value) {
 // Ties a recorded room check to one backup file.
 const roomCheckContext = (manifest) => `sigil-backup room_check v1\n${manifest.file}\n${manifest.sha256}`;
 
-export async function createBackup(values, { env = process.env, now = () => new Date(), run = runTool, makeTarget = createBackupTarget, withRoomSnapshot = withLiveRoomSnapshot, out = console.log } = {}) {
+// One scheduled run a day, so a short database outage must not cost the night.
+const RETRY_DELAYS_MS = [120_000, 600_000];
+const DROPPED_CONNECTION = /server closed the connection|server terminated abnormally|connection to server .* failed|could not connect|connection refused|connection reset|connection terminated|timeout expired/i;
+const NOT_TRANSIENT = /authentication failed|does not exist|no pg_hba/i;
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+export async function createBackup(values, { env = process.env, now = () => new Date(), run = runTool, makeTarget = createBackupTarget, withRoomSnapshot = withLiveRoomSnapshot, out = console.log, wait = sleep } = {}) {
   const ctx = prepareEnvironment(values, { env });
   if (!ctx.databaseUrl) throw usageError('backup create needs --database-url or SIGIL_DATABASE_URL');
   const keep = values.keep === undefined ? DEFAULT_KEEP : Number(values.keep);
@@ -223,7 +229,7 @@ export async function createBackup(values, { env = process.env, now = () => new 
   const key = loadBackupKey(ctx.keyRef, { env, wrapKeyRefs: ctx.wrapKeyRefs });
   const started = now();
   try {
-    const result = await withWorkDir(async (dir) => {
+    const attempt = () => withWorkDir(async (dir) => {
       const name = backupNameFor(started);
       const plain = path.join(dir, 'plain.dump');
       const encrypted = path.join(dir, name);
@@ -263,6 +269,17 @@ export async function createBackup(values, { env = process.env, now = () => new 
       const problems = live.rooms ? live.rooms.reduce((sum, room) => sum + room.problems.length, 0) : null;
       return { name, bytes, pruned, problems, roomCheckError: live.rooms ? null : String(live.error?.message ?? 'unknown error').slice(0, 300) };
     });
+    let result;
+    for (let failures = 0; !result; failures += 1) {
+      try {
+        result = await attempt();
+      } catch (error) {
+        const delay = RETRY_DELAYS_MS[failures];
+        if (delay === undefined || error.code !== 'BACKUP_TOOL' || !DROPPED_CONNECTION.test(error.message) || NOT_TRANSIENT.test(error.message)) throw error;
+        console.error(`backup: ${error.message.slice(0, 200)}; retrying in ${delay / 1000}s`);
+        await wait(delay);
+      }
+    }
     const roomNote = result.roomCheckError ? `; live rooms were not checked: ${result.roomCheckError}` : result.problems ? `; ${result.problems} room entry problem(s) already in the live database` : '';
     const status = { last_success_at: started.toISOString(), last_backup: result.name, bytes: result.bytes, target: target.kind };
     writeJsonAtomic(statusFile, status);
