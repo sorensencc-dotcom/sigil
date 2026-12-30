@@ -8,7 +8,7 @@ Issue #523. Documents the current GitHub token scoping posture for `sorensencc-d
 - **Repository default `GITHUB_TOKEN` permissions:** `read` (`can_approve_pull_request_reviews: false`).
 - **`.github/workflows/release.yml`:** Pins top-level `permissions: contents: read`; the publish job adds `id-token: write` for npm OIDC provenance.
 - **`.github/workflows/wiki-sync.yml`:** Pins `permissions: contents: write` to clone and push `github.repository.wiki.git`.
-- **`.github/workflows/ci.yml`:** Omits an explicit top-level `permissions:` block and inherits the repository default (`read`). Adding an explicit `permissions: contents: read` block is a follow-up item requiring owner approval (`.github/workflows/` is gated in `AGENTS.md`).
+- **`.github/workflows/ci.yml`:** Pins top-level `permissions: contents: read`, matching the repository default (`read`) in code so every CI job runs with read-only repository access regardless of UI setting changes.
 
 ### Local Agent Bridges & Ephemeral Sandboxes
 - **Local bridge isolation (`sigil/bridges/v1/cli-registry.mjs`):** `createCli` constructs a filtered environment via `agentEnv` (`sigil/bridges/v1/cli-runner.mjs`) using per-CLI allowlisted prefixes (`ANTHROPIC_`, `CLAUDE_` for `claude`; `CODEX_`, `OPENAI_` for `codex`; `[]` for `copilot`). `GITHUB_TOKEN`, `GH_TOKEN`, `SIGIL_RELAY_TOKEN`, and `AWS_SECRET_ACCESS_KEY` are never forwarded by default (guarded by `sigil/bridges/v1/cli-registry.test.mjs`).
@@ -18,7 +18,13 @@ Issue #523. Documents the current GitHub token scoping posture for `sorensencc-d
 
 - **Risk:** GitHub's default Git audit-log retention for clone/push events is 7 days, which is shorter than many breach-disclosure windows.
 - **Target control:** Retain Git clone/push and token-access audit events externally for **>30 days** (aligning with the 35-day backup retention in `docs/backup-runbook.md` and 30-day standard retention in `docs/agentmail-ingress.md`).
-- **Current gap:** No automated external GitHub audit-log export (>30 days) is configured for this repository yet. Until configured, export or snapshot GitHub repository/org audit events before the 7-day window rolls over whenever investigating suspicious activity.
+- **External GitHub snapshot archival:** `sigil/scripts/archive-github-audit.mjs` snapshots `activity`, `keys`, `hooks`, and `actions/runs` for `sorensencc-dotcom/sigil` into `github-audit-YYYY-MM-DD.json` and enforces `>30` days retention (`--keep-days 35` default, minimum `31`):
+
+  ```sh
+  node sigil/scripts/archive-github-audit.mjs --out-dir <off-host-sync-dir>
+  ```
+
+- **Sigil relay audit rows:** `sigil backup create` (`docs/backup-runbook.md`) includes Postgres `audit` rows in the encrypted nightly off-host backup (35-day retention).
 
 ## 3. Credential-Rotation Playbook (Third-Party Sandbox Breach)
 
