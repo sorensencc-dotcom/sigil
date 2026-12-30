@@ -215,7 +215,7 @@ const roomCheckContext = (manifest) => `sigil-backup room_check v1\n${manifest.f
 
 // One scheduled run a day, so a short database outage must not cost the night.
 const RETRY_DELAYS_MS = [120_000, 600_000];
-const DROPPED_CONNECTION = /server closed the connection|connection to server .* failed|could not connect|connection refused|connection reset|connection terminated|timeout expired/i;
+const DROPPED_CONNECTION = /server closed the connection|server terminated abnormally|connection to server .* failed|could not connect|connection refused|connection reset|connection terminated|timeout expired/i;
 const NOT_TRANSIENT = /authentication failed|does not exist|no pg_hba/i;
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 

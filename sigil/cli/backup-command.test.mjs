@@ -143,6 +143,10 @@ test('backup create retries a dropped database connection, and nothing else', as
   assert.deepEqual(down.waits, [120_000, 600_000]);
   assert.match(JSON.parse(fs.readFileSync(statusFile, 'utf8')).last_error, /server closed the connection/);
 
+  // A drop partway through the dump: only the last three stderr lines survive.
+  const midDump = await attempt(flaky(1, 'pg_dump exited with code 1: \tThis probably means the server terminated abnormally | \tbefore or while processing the request. | pg_dump: detail: Command was: COPY public.envelopes TO stdout;'), '2026-12-23T03:00:00Z');
+  assert.deepEqual(midDump.waits, [120_000]);
+
   const broken = await attempt(flaky(1, 'pg_dump exited with code 1: permission denied for table humans'), '2026-12-22T03:00:00Z');
   assert.equal(broken.done.code, 'BACKUP_TOOL');
   assert.deepEqual(broken.waits, []);
