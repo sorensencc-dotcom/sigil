@@ -1,0 +1,19 @@
+packages/sigil-rooms-web/e2e/rooms.e2e.ts
+  s_c3a8f0fc02cbbe::t_f2ba7e98221bf3 115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d94f0d9d55adcde760bcffe2fdca23b065c82c73",
+  "prompts": {},
+  "sessions": {
+    "s_c3a8f0fc02cbbe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "87625dad-6ea7-429e-9cea-7d97bbbe6423",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
