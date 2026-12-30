@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-30-adding-a-board-notify-block-just-chris.md
+  s_1a21a661eeefb3::t_b3ecdd8abfe42d 1-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4738585fb1c69297639f4ae5878b614811e57398",
+  "prompts": {},
+  "sessions": {
+    "s_1a21a661eeefb3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "37cacbe2-b4bd-42c5-88b8-b34132466408",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
