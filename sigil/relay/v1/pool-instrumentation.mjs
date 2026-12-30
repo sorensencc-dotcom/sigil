@@ -3,6 +3,8 @@ import { logHop } from './hop-log.mjs';
 export const DEFAULT_SLOW_QUERY_MS = 250;
 export const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 export const DEFAULT_QUERY_TIMEOUT_MS = 30_000;
+export const DEFAULT_IDLE_TIMEOUT_MS = 300_000;
+export const DEFAULT_KEEPALIVE_INITIAL_DELAY_MS = 30_000;
 
 export function positiveIntFromEnv(value, fallback) {
   const parsed = Number.parseInt(value ?? '', 10);
@@ -13,6 +15,9 @@ export function relayPoolOptions(env = process.env) {
   const queryTimeout = positiveIntFromEnv(env.SIGIL_DB_QUERY_TIMEOUT_MS, DEFAULT_QUERY_TIMEOUT_MS);
   return {
     connectionTimeoutMillis: positiveIntFromEnv(env.SIGIL_DB_CONNECT_TIMEOUT_MS, DEFAULT_CONNECT_TIMEOUT_MS),
+    idleTimeoutMillis: positiveIntFromEnv(env.SIGIL_DB_IDLE_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS),
+    keepAlive: true,
+    keepAliveInitialDelayMillis: DEFAULT_KEEPALIVE_INITIAL_DELAY_MS,
     query_timeout: queryTimeout,
     statement_timeout: queryTimeout,
   };

@@ -51,7 +51,25 @@ test('an idle client error is logged instead of crashing the process', () => {
 });
 
 test('pool options default safely and ignore invalid env', () => {
-  assert.deepEqual(relayPoolOptions({}), { connectionTimeoutMillis: 10000, query_timeout: 30000, statement_timeout: 30000 });
-  assert.deepEqual(relayPoolOptions({ SIGIL_DB_CONNECT_TIMEOUT_MS: 'abc', SIGIL_DB_QUERY_TIMEOUT_MS: '-5' }), { connectionTimeoutMillis: 10000, query_timeout: 30000, statement_timeout: 30000 });
+  assert.deepEqual(relayPoolOptions({}), {
+    connectionTimeoutMillis: 10000,
+    idleTimeoutMillis: 300000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 30000,
+    query_timeout: 30000,
+    statement_timeout: 30000,
+  });
+  assert.deepEqual(
+    relayPoolOptions({ SIGIL_DB_CONNECT_TIMEOUT_MS: 'abc', SIGIL_DB_QUERY_TIMEOUT_MS: '-5', SIGIL_DB_IDLE_TIMEOUT_MS: '0' }),
+    {
+      connectionTimeoutMillis: 10000,
+      idleTimeoutMillis: 300000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 30000,
+      query_timeout: 30000,
+      statement_timeout: 30000,
+    },
+  );
   assert.equal(relayPoolOptions({ SIGIL_DB_QUERY_TIMEOUT_MS: '5000' }).statement_timeout, 5000);
+  assert.equal(relayPoolOptions({ SIGIL_DB_IDLE_TIMEOUT_MS: '600000' }).idleTimeoutMillis, 600000);
 });
