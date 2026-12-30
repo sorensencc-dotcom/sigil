@@ -106,4 +106,18 @@ describe('useSend mentions', () => {
     await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
     expect(sendMessage.mock.calls[0]![4]).toBeUndefined();
   });
+
+  it('forwards attachments on send and retry', async () => {
+    const ref = { attachment_id: 'att_1', media_type: 'image/png', bytes: 4, sha256: 'b'.repeat(64) };
+    const sendMessage = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError('NETWORK', 0, 'offline'))
+      .mockResolvedValueOnce({ code: 'OK', message_id: 'm1', room_seq: '1' });
+    const { result } = setup({ sendMessage, history });
+    act(() => result.current.send('', undefined, [ref]));
+    await waitFor(() => expect(result.current.pending[0]?.status).toBe('failed'));
+    act(() => result.current.retry(result.current.pending[0]!.idempotencyKey));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+    expect(sendMessage.mock.calls[1]).toEqual(['room_1', '', expect.any(String), undefined, undefined, [ref]]);
+  });
 });

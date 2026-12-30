@@ -89,7 +89,7 @@ export function RowView({
   if (row.pending) {
     return (
       <li data-mine="true" data-pending={row.pending.status}>
-        <span className="text">{row.pending.text}</span>
+        <span className="text">{row.pending.text || attachmentSummary(row.pending.attachments)}</span>
         <em className="status">{row.pending.status === 'failed' ? `Failed: ${row.pending.error ?? 'send error'}` : 'Sending…'}</em>
       </li>
     );

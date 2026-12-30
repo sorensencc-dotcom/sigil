@@ -7,6 +7,7 @@ import { mergeRows, type PendingMessage } from './mergeRows';
 import { formatMentionText } from './resolveMentions';
 import { RowView } from './RowView';
 import { Attachments } from './Attachments';
+import type { AttachmentRef } from './attachmentRefs';
 import { classifyRow, groupAgentStretches } from './agentStretches';
 import { FoldedRows } from './CollapsedExchange';
 import { SenderChip, senderName } from './SenderChip';
@@ -45,7 +46,7 @@ export function ThreadPanel({
   roomId: string;
   rootId: string;
   pending: PendingMessage[];
-  onSend: (text: string) => void;
+  onSend: (text: string, attachments?: AttachmentRef[]) => void;
   onClose: () => void;
   disabledReason: string | null;
   nameFor?: NameFor;
@@ -127,7 +128,7 @@ export function ThreadPanel({
           )}
         />
       </ul>
-      <Composer send={onSend} disabledReason={disabledReason} label="Reply in thread" members={members} nameFor={nameFor} loginFor={loginFor} viewer={sender} postingAs={postingAs} />
+      <Composer roomId={roomId} send={onSend} disabledReason={disabledReason} label="Reply in thread" members={members} nameFor={nameFor} loginFor={loginFor} viewer={sender} postingAs={postingAs} />
     </aside>
   );
 }

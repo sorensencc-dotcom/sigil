@@ -1,3 +1,4 @@
+import type { AttachmentRef } from '../rooms/attachmentRefs';
 import type { RelayKey } from '../verify/verifyRow';
 import type { Board, BoardMember, BoardWake, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
 import type { AdminHuman, AdminIdentity, AdminInvite, AdminList, AdminRoom, AdminRoomMember, AdminSession, NewAdminInvite } from './types';
@@ -108,7 +109,8 @@ export interface ApiClient extends BoardApi, AdminApi {
   history(roomId: string, afterSeq: string, limit?: number): Promise<HistoryPage>;
   historyBefore(roomId: string, beforeSeq: string | 'latest', limit?: number): Promise<HistoryPage>;
   searchHistory(roomId: string, query: string, beforeSeq?: string | null, limit?: number): Promise<RoomSearchPage>;
-  sendMessage(roomId: string, text: string, idempotencyKey: string, threadRootId?: string, mentions?: string[]): Promise<SendResult>;
+  sendMessage(roomId: string, text: string, idempotencyKey: string, threadRootId?: string, mentions?: string[], attachments?: AttachmentRef[]): Promise<SendResult>;
+  uploadAttachment?(roomId: string, file: Blob, contentType?: string): Promise<AttachmentRef>;
   continueThread(roomId: string, threadRootId: string): Promise<SendResult>;
   listMembers(roomId: string): Promise<Member[]>;
   // Attachment bytes (#276). The caller checks them against the signed reference. Optional so
@@ -218,6 +220,41 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
   return {
     async getAttachment(roomId, attachmentId) {
       return requestBytes(`/v1/rooms/${encodeURIComponent(roomId)}/attachments/${encodeURIComponent(attachmentId)}`);
+    },
+    async uploadAttachment(roomId, file, contentType) {
+      const path = `/v1/rooms/${encodeURIComponent(roomId)}/attachments`;
+      const type = contentType || file.type || 'application/octet-stream';
+      let response: Response;
+      let text: string;
+      try {
+        if (mode === 'cookie') {
+          response = await fetchImpl(path, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': type, 'X-Sigil-CSRF': '1' },
+            body: file,
+          });
+        } else {
+          const token = getToken?.() ?? null;
+          if (!token) throw new ApiError('UNAUTHENTICATED', 401, 'No token');
+          response = await fetchImpl(`${baseUrl}${path}`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${token}`, 'content-type': type },
+            body: file,
+          });
+        }
+        text = await response.text();
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError('NETWORK', 0, mode === 'cookie' ? "Can't reach the server." : `Can't reach relay at ${baseUrl}. Check --browser-origin.`);
+      }
+      let parsed: any = null;
+      try { parsed = text ? JSON.parse(text) : null; } catch { parsed = null; }
+      if (!response.ok) {
+        if (response.status === 401) onUnauthorized?.();
+        throw new ApiError(parsed?.code ?? `HTTP_${response.status}`, response.status, parsed?.message ?? response.statusText, parsed?.request_id);
+      }
+      return parsed as AttachmentRef;
     },
     async listBoards() {
       return (await request<{ items: Board[] }>('GET', '/v1/boards')).items;
@@ -365,12 +402,13 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
       const cursor = beforeSeq == null ? '' : `&before_seq=${encodeURIComponent(beforeSeq)}`;
       return request<RoomSearchPage>('GET', `/v1/rooms/${encodeURIComponent(roomId)}/messages/search?q=${encodeURIComponent(query)}${cursor}&limit=${limit}`);
     },
-    sendMessage(roomId, text, idempotencyKey, threadRootId, mentions) {
+    sendMessage(roomId, text, idempotencyKey, threadRootId, mentions, attachments) {
       return request<SendResult>('POST', `/v1/rooms/${encodeURIComponent(roomId)}/messages`, {
         text,
         idempotency_key: idempotencyKey,
         ...(threadRootId ? { thread_root_id: threadRootId } : {}),
         ...(mentions && mentions.length > 0 ? { mentions } : {}),
+        ...(attachments && attachments.length > 0 ? { attachments } : {}),
       });
     },
     continueThread(roomId, threadRootId) {

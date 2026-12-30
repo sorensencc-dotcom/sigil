@@ -7,9 +7,21 @@ export interface AttachmentRef {
   sha256: string;
 }
 
+export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+export const MAX_ATTACHMENTS_PER_MESSAGE = 3;
+
 const EXTENSIONS: Record<string, string> = {
   'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf',
 };
+
+export const ALLOWED_ATTACHMENT_TYPES = Object.keys(EXTENSIONS);
+
+export function validateAttachmentFile(file: { size: number; type: string }): string | null {
+  if (file.size <= 0) return 'File is empty.';
+  if (file.size > MAX_ATTACHMENT_BYTES) return `File exceeds the ${formatBytes(MAX_ATTACHMENT_BYTES)} limit.`;
+  if (file.type && !(file.type in EXTENSIONS)) return 'Unsupported file type. Allowed: PNG, JPEG, WebP, GIF, PDF.';
+  return null;
+}
 
 export const isImage = (mediaType: string) => mediaType.startsWith('image/') && mediaType in EXTENSIONS;
 

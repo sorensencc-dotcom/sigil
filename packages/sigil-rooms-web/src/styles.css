@@ -642,6 +642,12 @@ ul.attachments { display: grid; gap: var(--space-xs); justify-items: start; marg
 .attachment-label { color: var(--color-ink-2); }
 .attachments > li.attachment[data-state='tampered'] { border-color: var(--color-bad); }
 .attachment[data-state='tampered'] .attachment-problem { color: var(--color-bad); font-weight: 500; }
+.composer-attachments { display: grid; gap: var(--space-2xs); margin: 0 0 var(--space-xs); padding: 0; list-style: none; }
+.composer-attachment { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2xs) var(--space-sm); padding: var(--space-2xs) var(--space-xs); background: var(--color-paper-2); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-card); font-size: var(--text-sm); }
+.composer-attachment[data-state='error'] { border-color: var(--color-bad); }
+.composer-attachment-error, .composer-attachment-notice { color: var(--color-bad); font-size: var(--text-sm); margin: 0 0 var(--space-2xs); }
+.composer-attachment-size, .composer-attachment-status { color: var(--color-muted); }
+.composer-drop-active .composer-pill { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (max-width: 40rem) { .attachment-row a { min-height: 44px; } }
 
 /* ── ADMIN ──────────────────────────────────────────────── */

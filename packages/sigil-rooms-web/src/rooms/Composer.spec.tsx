@@ -1,4 +1,4 @@
-import { act, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
@@ -245,5 +245,53 @@ describe('Composer recipient preview', () => {
     renderWithClient(<Composer send={() => {}} disabledReason={null} viewer="ep_me" />, {});
     await userEvent.type(screen.getByRole('textbox'), 'hello');
     expect(screen.queryByLabelText('Who this message wakes')).not.toBeInTheDocument();
+  });
+});
+
+describe('Composer attachments (#276)', () => {
+  it('uploads a selected file, shows it pending, and sends without text', async () => {
+    const ref = { attachment_id: 'att_1', media_type: 'image/png', bytes: 4, sha256: 'c'.repeat(64) };
+    const uploadAttachment = vi.fn(async () => ref);
+    const send = vi.fn();
+    renderWithClient(<Composer roomId="room_1" send={send} disabledReason={null} />, { uploadAttachment });
+
+    const file = new File([new Uint8Array([1, 2, 3, 4])], 'shot.png', { type: 'image/png' });
+    await userEvent.upload(screen.getByLabelText('Choose attachment'), file);
+
+    await waitFor(() => expect(uploadAttachment).toHaveBeenCalledWith('room_1', file, 'image/png'));
+    expect(screen.getByText('shot.png')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(send).toHaveBeenCalledWith('', [ref]);
+    expect(screen.queryByText('shot.png')).not.toBeInTheDocument();
+  });
+
+  it('disables Send while uploading and shows upload or validation errors inline', async () => {
+    let finishUpload!: (ref: { attachment_id: string; media_type: string; bytes: number; sha256: string }) => void;
+    const uploadAttachment = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { finishUpload = resolve; }))
+      .mockRejectedValueOnce(new ApiError('ROOM_QUOTA', 413, 'Room attachment limit (100 MB) reached.'));
+    const send = vi.fn();
+    renderWithClient(<Composer roomId="room_1" send={send} disabledReason={null} />, { uploadAttachment });
+
+    const good = new File([new Uint8Array([1, 2])], 'first.png', { type: 'image/png' });
+    await userEvent.upload(screen.getByLabelText('Choose attachment'), good);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+    finishUpload({ attachment_id: 'att_1', media_type: 'image/png', bytes: 2, sha256: 'd'.repeat(64) });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+
+    const second = new File([new Uint8Array([3, 4])], 'second.pdf', { type: 'application/pdf' });
+    await userEvent.upload(screen.getByLabelText('Choose attachment'), second);
+    await waitFor(() => expect(screen.getByText('Room attachment limit (100 MB) reached.')).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove second.pdf' }));
+    expect(screen.queryByText('second.pdf')).not.toBeInTheDocument();
+
+    const badType = new File(['<svg/>'], 'bad.svg', { type: 'image/svg+xml' });
+    const input = screen.getByLabelText('Choose attachment');
+    fireEvent.change(input, { target: { files: [badType] } });
+    expect(screen.getByText('Unsupported file type. Allowed: PNG, JPEG, WebP, GIF, PDF.')).toBeInTheDocument();
   });
 });

@@ -1,4 +1,5 @@
 import type { HistoryItem } from '../api/types';
+import type { AttachmentRef } from './attachmentRefs';
 import { toSeq } from './seq';
 
 export interface PendingMessage {
@@ -9,6 +10,7 @@ export interface PendingMessage {
   messageId?: string;
   retryable?: boolean;
   threadRootId?: string;
+  attachments?: AttachmentRef[];
 }
 
 export interface Row {

@@ -84,7 +84,7 @@ function RoomView({ roomId, onGone, focus, live = 'off' }: { roomId: string; onG
               ))}
             <ErrorBanner error={sendError && !disabledReason ? sendError : null} />
           </div>
-          <Composer send={(text) => send(text)} disabledReason={disabledReason} members={membersQuery.data ?? []} nameFor={nameFor} loginFor={loginFor} viewer={sender} postingAs={postingAs} />
+          <Composer roomId={roomId} send={(text, attachments) => send(text, undefined, attachments)} disabledReason={disabledReason} members={membersQuery.data ?? []} nameFor={nameFor} loginFor={loginFor} viewer={sender} postingAs={postingAs} />
         </div>
         {openThread ? (
           <ThreadPanel
@@ -92,7 +92,7 @@ function RoomView({ roomId, onGone, focus, live = 'off' }: { roomId: string; onG
             roomId={roomId}
             rootId={openThread}
             pending={pending}
-            onSend={(text) => send(text, openThread)}
+            onSend={(text, attachments) => send(text, openThread, attachments)}
             onClose={() => setOpenThread(null)}
             disabledReason={disabledReason}
             members={membersQuery.data ?? []}
