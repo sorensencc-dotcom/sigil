@@ -1,0 +1,25 @@
+sigil/scripts/secret-scan.mjs
+  s_b11bc5b72f2aa7::t_95e8c168e54584 22-24,26-28,33,35
+CHANGELOG.md
+  s_b11bc5b72f2aa7::t_1ab2b5f42181f3 38
+.trail/learnings/2026-12-30-the-quarantine-enobufs-issue-title-is-chris.md
+  s_b11bc5b72f2aa7::t_1ab2b5f42181f3 1-26
+sigil/scripts/secret-scan.test.mjs
+  s_b11bc5b72f2aa7::t_f11b27a983e467 1-61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ef903e4744c3eff035f1739467a8dfc8b0126149",
+  "prompts": {},
+  "sessions": {
+    "s_b11bc5b72f2aa7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c85b64a3-e20f-4754-9f0e-9d556993bf64",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
