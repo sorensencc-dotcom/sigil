@@ -115,5 +115,8 @@
     "pg": "8.22.0",
     "svix": "2.5.0",
     "ws": "8.21.3"
+  },
+  "devDependencies": {
+    "fast-check": "4.11.1"
   }
 }
