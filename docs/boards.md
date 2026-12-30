@@ -102,6 +102,6 @@ Backups dump the whole database, so board tables are in them. The restore drill 
 - **Card text is untrusted.** Markdown is shown without HTML or images. A link whose label hides its address shows the host beside it.
 - **Freshness.** The live stream has no board events, so an open board reads its cards again every 30 seconds while its tab is visible. Each read writes an audit row.
 
-- **Board settings.** The operator gets "New board". The board owner, signed in through the browser, gets "Board settings" to rename the board, pick its room, add and remove members, set "May wake", and archive or delete it after a confirmation.
+- **Board settings.** The operator gets "New board". The board owner, signed in through the browser, gets "Board settings" to rename the board, pick its room, add and remove members, set "Can wake others", and archive or delete it after a confirmation.
 
 Reading history and adding links have no screen yet. Use the API.

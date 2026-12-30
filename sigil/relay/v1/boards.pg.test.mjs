@@ -504,3 +504,53 @@ test('only the signed-in owner can rename, attach a room, archive, or delete a b
   const { rows: histRows } = await pool.query(`SELECT count(*)::int AS n FROM board_card_history WHERE card_id = $1`, [c.card.card_id]);
   assert.equal(histRows[0].n, 1);
 });
+
+// Every way of changing a board, for the authorization tests below.
+const BOARD_CHANGES = (path) => [
+  ['attach', 'POST', `${path}/update`, { room_id: ROOM }],
+  ['member put', 'POST', `${path}/members`, { endpoint_id: 'ep_out', may_wake: true }],
+  ['member remove', 'POST', `${path}/members/ep_a/remove`, {}],
+  ['archive', 'POST', `${path}/archive`, {}],
+  ['delete', 'DELETE', path, undefined],
+];
+
+test('a board looks missing to every board change from a non-member or a removed member', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]], room: null });
+  const refused = async (label) => {
+    for (const [name, method, target, body] of BOARD_CHANGES(path)) {
+      assert.deepEqual(code(await call('guest', method, target, body)), [404, 'BOARD_NOT_FOUND'], `${label}: ${name}`);
+    }
+  };
+  await refused('non-member');
+  assert.equal((await call('op', 'POST', `${path}/members`, { endpoint_id: 'ep_guest' })).status, 200);
+  assert.equal((await call('guest', 'GET', path)).status, 200);
+  assert.deepEqual(code(await call('guest', 'POST', `${path}/members/ep_a/remove`, {})), [403, 'ROUTE_NOT_AUTHORIZED']);
+  assert.equal((await call('op', 'POST', `${path}/members/ep_guest/remove`, {})).status, 200);
+  await refused('removed member');
+  const after = await call('op', 'GET', path);
+  assert.equal(after.body.board.room_id, null);
+  assert.deepEqual(after.body.members.map((member) => member.endpoint_id).sort(), ['ep_a', 'ep_op']);
+});
+
+test('a board goes only into a room its owner is in now', { skip }, async () => {
+  const path = await board({ members: [], room: null });
+  for (const [id, removed] of [['room_never', false], ['room_left', true]]) {
+    await repository.createRoom({ conversationId: id, workspaceId: 'ws_usr_guest', name: id, createdByHumanId: 'usr_guest', ownerEndpointId: 'ep_guest', now: clock });
+    if (removed) {
+      await repository.addRoomMember({ conversationId: id, endpointId: 'ep_op', role: 'member', addedByHumanId: 'usr_guest', now: clock });
+      await pool.query(`UPDATE conversation_members SET removed_at = NOW() WHERE conversation_id = $1 AND endpoint_id = 'ep_op'`, [id]);
+    }
+    assert.deepEqual(code(await call('op', 'POST', `${path}/update`, { room_id: id })), [404, 'ROOM_NOT_FOUND'], id);
+    assert.deepEqual(code(await call('op', 'POST', '', { name: `In ${id}`, room_id: id })), [404, 'ROOM_NOT_FOUND'], id);
+  }
+  assert.equal((await call('op', 'GET', path)).body.board.room_id, null);
+});
+
+test('adding a member again changes whether they may wake others', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  const mayWake = async () => (await call('op', 'GET', path)).body.members.find((member) => member.endpoint_id === 'ep_a').may_wake;
+  for (const next of [true, false]) {
+    assert.equal((await call('op', 'POST', `${path}/members`, { endpoint_id: 'ep_a', may_wake: next })).status, 200);
+    assert.equal(await mayWake(), next);
+  }
+});
