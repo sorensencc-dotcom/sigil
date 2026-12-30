@@ -1,0 +1,25 @@
+scripts/windows/README.md
+  s_11c5a2670440ed::t_c7307bf9a5b547 3-19
+docs/service-config.md
+  s_11c5a2670440ed::t_c7307bf9a5b547 9-18
+docs/backup-runbook.md
+  s_11c5a2670440ed::t_c7307bf9a5b547 127-128
+docs/ops-room-runbook.md
+  s_11c5a2670440ed::t_c7307bf9a5b547 34-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0814156ef992522684fae9c329bcba0ec3348c79",
+  "prompts": {},
+  "sessions": {
+    "s_11c5a2670440ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "43706aac-8bf7-49ce-9d69-b673092cf039",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
