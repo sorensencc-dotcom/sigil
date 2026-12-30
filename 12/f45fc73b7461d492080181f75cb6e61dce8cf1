@@ -1,0 +1,19 @@
+packages/sigil-rooms-web/src/rooms/Composer.spec.tsx
+  s_c3a8f0fc02cbbe::t_09823a3d65e377 25-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "12f45fc73b7461d492080181f75cb6e61dce8cf1",
+  "prompts": {},
+  "sessions": {
+    "s_c3a8f0fc02cbbe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "87625dad-6ea7-429e-9cea-7d97bbbe6423",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
