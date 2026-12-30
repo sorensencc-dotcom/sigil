@@ -14,9 +14,9 @@ import { validateRoomMessageBody } from '../../contracts/v1/room-message-schema.
 import { compactRoomMessage } from '../../contracts/v1/compact-room-message.mjs';
 import { createInvite, listRoomInvites, revokeRoomInvite } from './oauth/invites.mjs';
 import { listRoomJoinRequests, listOwnJoinRequests, decideJoinRequestTx, withdrawJoinRequestTx } from './join-requests.mjs';
-import { readAttachmentUpload, newAttachmentId, isAttachmentId, ROOM_ATTACHMENT_ROOM_BYTES_MAX } from './room-attachments.mjs';
+import { readAttachmentUpload, newAttachmentId, isAttachmentId, attachmentLimitExceeded, ATTACHMENT_LIMITS } from './room-attachments.mjs';
 
-const ATTACHMENT_METHODS = ['withTransaction', 'lockRoom', 'sumRoomAttachmentBytes', 'createRoomAttachment', 'claimRoomAttachments'];
+const ATTACHMENT_METHODS = ['withTransaction', 'lockRoom', 'roomAttachmentUsage', 'deleteStalePendingRoomAttachments', 'createRoomAttachment', 'claimRoomAttachments'];
 
 const MANAGER_ROLES = new Set(['owner', 'room_manager']);
 const GRANTABLE_ROLES = new Set(['room_manager', 'member']);
@@ -171,7 +171,7 @@ function isoOrNull(value) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-export async function handleRoomRoute({ request, response, parsedUrl, principal, repository, registry, requestId, now, readBody, stream = null, inboxDepthLimit, systemIdentity = null, logger = null, ticketStore = null, humanSigner = null, buildAcceptOptions = null, resolveRelayOrigin, rpId = null }) {
+export async function handleRoomRoute({ request, response, parsedUrl, principal, repository, registry, requestId, now, readBody, stream = null, inboxDepthLimit, systemIdentity = null, logger = null, ticketStore = null, humanSigner = null, buildAcceptOptions = null, resolveRelayOrigin, rpId = null, attachmentLimits = ATTACHMENT_LIMITS }) {
   const path = parsedUrl.pathname;
   // notifyRoomHumans needs a real client: with client null its member read
   // throws in Postgres mode and no room.updated frame goes out.
@@ -313,19 +313,31 @@ export async function handleRoomRoute({ request, response, parsedUrl, principal,
     const attachmentId = newAttachmentId();
     // The read above happens before the room lock, so a slow upload never
     // holds up other sends in the room.
-    const full = await repository.withTransaction(async (client) => {
+    const refused = await repository.withTransaction(async (client) => {
       await repository.lockRoom(client, attachRoomId);
-      if ((await repository.sumRoomAttachmentBytes(attachRoomId, client)) + file.bytes > ROOM_ATTACHMENT_ROOM_BYTES_MAX) return true;
+      // Purge first: expired uploads must not count, and a row left out of the
+      // count must not stay claimable until the next reaper pass.
+      await repository.deleteStalePendingRoomAttachments({ olderThan: new Date(now.getTime() - attachmentLimits.pendingTtlMs), roomId: attachRoomId }, client);
+      const over = attachmentLimitExceeded(await repository.roomAttachmentUsage(attachRoomId, principal.human_id, client), file.bytes, attachmentLimits);
+      if (over) return over;
       await repository.createRoomAttachment({ attachmentId, roomId: attachRoomId, uploaderEndpointId: principal.endpoint_id, uploaderHumanId: principal.human_id, mediaType: file.mediaType, bytes: file.bytes, sha256: file.sha256, content: file.content, now }, client);
-      return false;
+      return null;
     });
-    if (full) return fail(response, requestId, 413, 'ROOM_ATTACHMENTS_FULL', `This room has reached its ${ROOM_ATTACHMENT_ROOM_BYTES_MAX / (1024 * 1024)} MB attachment limit`);
+    if (refused) return fail(response, requestId, 413, ...refused);
     return send(response, requestId, 201, { code: 'OK', attachment_id: attachmentId, media_type: file.mediaType, bytes: file.bytes, sha256: file.sha256 });
   }
   const attachmentMatch = path.match(/^\/v1\/rooms\/([^/]+)\/attachments\/([^/]+)$/);
   if (attachmentMatch) {
-    if (request.method !== 'GET') return fail(response, requestId, 405, 'METHOD_NOT_ALLOWED', 'Use GET /attachments/{attachment_id}');
     const [, attachRoomId, attachmentId] = attachmentMatch;
+    if (request.method === 'DELETE') {
+      if (typeof repository?.discardRoomAttachment !== 'function') return fail(response, requestId, 503, 'DATABASE_UNAVAILABLE', 'Attachments are unavailable');
+      if ((await isAgentCaller(repository, registry, principal)) || !principal?.human_id) return fail(response, requestId, 403, 'HUMAN_CONTEXT_REQUIRED', 'An authenticated human context is required');
+      const removed = isAttachmentId(attachmentId) && (await membership(repository, attachRoomId, principal))
+        && (await repository.discardRoomAttachment({ roomId: attachRoomId, attachmentId, uploaderEndpointId: principal.endpoint_id }));
+      if (!removed) return fail(response, requestId, 404, 'ATTACHMENT_NOT_FOUND', 'Attachment not found');
+      return send(response, requestId, 200, { code: 'OK' });
+    }
+    if (request.method !== 'GET') return fail(response, requestId, 405, 'METHOD_NOT_ALLOWED', 'Use GET or DELETE /attachments/{attachment_id}');
     if (typeof repository?.lookupAttachedRoomAttachment !== 'function') return fail(response, requestId, 503, 'DATABASE_UNAVAILABLE', 'Attachments are unavailable');
     // Membership is checked on every read, so a removed member loses access at once.
     const row = isAttachmentId(attachmentId) && (await membership(repository, attachRoomId, principal))

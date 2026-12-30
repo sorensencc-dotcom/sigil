@@ -111,6 +111,8 @@ export interface ApiClient extends BoardApi, AdminApi {
   searchHistory(roomId: string, query: string, beforeSeq?: string | null, limit?: number): Promise<RoomSearchPage>;
   sendMessage(roomId: string, text: string, idempotencyKey: string, threadRootId?: string, mentions?: string[], attachments?: AttachmentRef[]): Promise<SendResult>;
   uploadAttachment?(roomId: string, file: Blob, contentType?: string): Promise<AttachmentRef>;
+  // Frees the quota an unsent upload holds.
+  discardAttachment?(roomId: string, attachmentId: string): Promise<void>;
   continueThread(roomId: string, threadRootId: string): Promise<SendResult>;
   listMembers(roomId: string): Promise<Member[]>;
   // Attachment bytes (#276). The caller checks them against the signed reference. Optional so
@@ -220,6 +222,9 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
   return {
     async getAttachment(roomId, attachmentId) {
       return requestBytes(`/v1/rooms/${encodeURIComponent(roomId)}/attachments/${encodeURIComponent(attachmentId)}`);
+    },
+    async discardAttachment(roomId, attachmentId) {
+      await request<void>('DELETE', `/v1/rooms/${encodeURIComponent(roomId)}/attachments/${encodeURIComponent(attachmentId)}`);
     },
     async uploadAttachment(roomId, file, contentType) {
       const path = `/v1/rooms/${encodeURIComponent(roomId)}/attachments`;

@@ -93,6 +93,24 @@ Web:
 Agent context:
 - invocation context lists references and no bytes.
 
+## Quotas (added December 2026)
+
+Per room, counting attached files and unexpired pending ones:
+
+| Limit | Default | Environment variable on the relay | Over it |
+|---|---|---|---|
+| Room total | 100 MB | `SIGIL_ATTACHMENT_ROOM_MAX_BYTES` | `413 ROOM_ATTACHMENTS_FULL` |
+| One human, all endpoints | 50 MB | `SIGIL_ATTACHMENT_USER_MAX_BYTES` | `413 USER_ATTACHMENTS_FULL` |
+| One human, pending only | 30 MB | `SIGIL_ATTACHMENT_USER_PENDING_MAX_BYTES` | `413 ATTACHMENT_PENDING_LIMIT` |
+| Pending lifetime | 3600000 ms | `SIGIL_ATTACHMENT_PENDING_TTL_MS` | upload expires |
+
+- Attached bytes last as long as the room, so the per-human total is half the room, not a smaller share.
+- 30 MB pending is two full messages of 3 x 5 MB.
+- An upload purges the room's expired pending rows under the room lock before it counts, so expiry does not wait for the reaper, and an uncounted upload can no longer be claimed.
+- `DELETE /v1/rooms/{room_id}/attachments/{attachment_id}` discards a pending upload. Only its uploading endpoint may call it. The composer calls it on Remove.
+- Sending an upload that is gone answers `400 ATTACHMENT_NOT_FOUND` with a message to attach the file again. The relay keeps no record of deleted uploads, so it does not tell expired from removed.
+- Not covered: a draft the browser drops without Remove (reload, closed tab) holds quota until it expires.
+
 ## Out of scope
 
-Malware scanning, in-browser preview of PDFs, voice, per-member quotas, object storage, and attachment search.
+Malware scanning, in-browser preview of PDFs, voice, object storage, and attachment search.

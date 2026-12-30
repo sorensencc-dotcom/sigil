@@ -487,6 +487,8 @@ async function cmdRelayUp(argv) {
   // /v1/stream shares its http.Server; the stack reaches `stream` lazily.
   let publicStack = null;
   let publicServer = null;
+  const { attachmentLimitsFromEnv, startAttachmentReaper } = await import('../relay/v1/room-attachments.mjs');
+  const attachmentLimits = attachmentLimitsFromEnv(process.env);
   const publicPortRaw = opt(args, ['public-port']);
   const publicPort = publicPortRaw === undefined ? undefined : Number(publicPortRaw);
   if (publicPort !== undefined && (!Number.isInteger(publicPort) || publicPort < 0 || publicPort > 65535)) throw new Error(`sigil relay up: --public-port must be an integer 0-65535, got "${publicPortRaw}"`);
@@ -505,7 +507,7 @@ async function cmdRelayUp(argv) {
     publicStack = buildOAuthStack({
       repository, publicOrigin, wrapKey: loadWrapKey(opt(args, ['room-key-wrap-key'])), operatorHumanId: operatorEntry.owner_id,
       ticketStore, stream: { closeSession: (sessionId) => stream.closeSession(sessionId) },
-      roomRouteContext: () => ({ repository, registry, now: new Date(), stream, inboxDepthLimit: DEFAULT_INBOX_DEPTH_LIMIT, systemIdentity: roomSystemIdentity, logger: relayLogger, ticketStore, humanSigner, buildAcceptOptions }),
+      roomRouteContext: () => ({ attachmentLimits, repository, registry, now: new Date(), stream, inboxDepthLimit: DEFAULT_INBOX_DEPTH_LIMIT, systemIdentity: roomSystemIdentity, logger: relayLogger, ticketStore, humanSigner, buildAcceptOptions }),
       env: process.env, enableMockOAuth, trustedProxy, metrics: relayMetrics, logger: relayLogger, notifyConfig, providers: oauthProviders,
     });
     publicServer = publicStack.listener;
@@ -717,7 +719,7 @@ async function cmdRelayUp(argv) {
     const addr = server?.address();
     return addr ? `http://127.0.0.1:${addr.port}` : `http://127.0.0.1:${port}`;
   };
-  server = createRelayServer({ floorWardenReplies, notifyConfig, buildAcceptOptions, roomSystemIdentity, registry, repository, authenticate: bearerAuth, stream, ticketStore, allowedOrigins, approvalOrigins, rpId, humanSigner, relayOrigin, enableMockOidc, oidcIssuerAllowList, relayDomain, federationMode, federationIdentity, relayRequestFreshnessMs, stream_seq: { enabled: streamSequenceEnabled }, logger: relayLogger, resendMetrics: relayMetrics, agentmailIngress: agentmailDeployment?.agentmailIngress, agentmailControl: agentmailDeployment?.agentmailControl, registryRefreshAvailable: () => Boolean(registryRefresh?.isAvailable()) });
+  server = createRelayServer({ attachmentLimits, floorWardenReplies, notifyConfig, buildAcceptOptions, roomSystemIdentity, registry, repository, authenticate: bearerAuth, stream, ticketStore, allowedOrigins, approvalOrigins, rpId, humanSigner, relayOrigin, enableMockOidc, oidcIssuerAllowList, relayDomain, federationMode, federationIdentity, relayRequestFreshnessMs, stream_seq: { enabled: streamSequenceEnabled }, logger: relayLogger, resendMetrics: relayMetrics, agentmailIngress: agentmailDeployment?.agentmailIngress, agentmailControl: agentmailDeployment?.agentmailControl, registryRefreshAvailable: () => Boolean(registryRefresh?.isAvailable()) });
   await listenHttp(server, port, 'relay');
   const address = server.address();
   let federationReaperTimer;
@@ -738,8 +740,7 @@ async function cmdRelayUp(argv) {
   if (resendWorkerTimer) console.log('Session resend worker running (60s interval).');
   const { startApprovalExpirySweep } = await import('../relay/v1/approval-expiry-sweep.mjs');
   const approvalExpirySweep = startApprovalExpirySweep({ repository, systemIdentity: roomSystemIdentity, registered: registry, stream, logger: relayLogger });
-  const { startAttachmentReaper } = await import('../relay/v1/room-attachments.mjs');
-  const attachmentReaper = startAttachmentReaper({ repository, logger: relayLogger });
+  const attachmentReaper = startAttachmentReaper({ repository, limits: attachmentLimits, logger: relayLogger });
   const { startQuotaUsageSweep } = await import('../relay/v1/quota-usage-sweep.mjs');
   const quotaUsageSweep = startQuotaUsageSweep({ repository, logger: relayLogger });
   if (enableMockOidc) console.log('WARNING: mock-OIDC login is enabled (--enable-mock-oidc). This is for local development and CI only -- never expose this relay to untrusted networks.');

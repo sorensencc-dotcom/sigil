@@ -49,7 +49,17 @@ test('postgres room attachments: checks, one claim per upload, reaper, and room 
   await assert.rejects(repository.createRoomAttachment(row(4, { attachmentId: 'att_bad' })), /room_attachments/);
   await assert.rejects(repository.createRoomAttachment(row(5, { roomId: `room_missing_${run}` })), /room_attachments/);
   await assert.rejects(pool.query(`UPDATE room_attachments SET state = 'attached' WHERE attachment_id = $1`, [id(1)]), /room_attachments/, 'attached needs a message');
-  assert.equal(await repository.sumRoomAttachmentBytes(roomA), content.length);
+  assert.deepEqual(await repository.roomAttachmentUsage(roomA, human), { room: content.length, user: content.length, userPending: content.length });
+  assert.deepEqual(await repository.roomAttachmentUsage(roomA, 'usr_nobody'), { room: content.length, user: 0, userPending: 0 });
+
+  // Discard: another endpoint cannot, the uploader can once, and a claim racing it wins or loses whole.
+  await repository.createRoomAttachment(row(8));
+  assert.equal(await repository.discardRoomAttachment({ roomId: roomA, attachmentId: id(8), uploaderEndpointId: web2 }), false);
+  assert.equal(await repository.discardRoomAttachment({ roomId: roomA, attachmentId: id(8), uploaderEndpointId: web }), true);
+  await repository.createRoomAttachment(row(9));
+  const [claimed, discarded] = await Promise.all([claim([ref(9)]), repository.discardRoomAttachment({ roomId: roomA, attachmentId: id(9), uploaderEndpointId: web })]);
+  assert.equal(claimed + Number(discarded), 1);
+  await pool.query('DELETE FROM room_attachments WHERE attachment_id = $1', [id(9)]);
 
   // Claims: wrong sender, wrong room, and wrong digest match nothing; a good claim matches once.
   assert.equal(await claim([ref(1)], { senderEndpointId: web2 }), 0);
@@ -65,6 +75,7 @@ test('postgres room attachments: checks, one claim per upload, reaper, and room 
   // Reaper: only an old pending row goes.
   await repository.createRoomAttachment(row(6, { now: new Date(NOW.getTime() - 2 * 3600_000) }));
   await repository.createRoomAttachment(row(7));
+  assert.equal(await repository.deleteStalePendingRoomAttachments({ olderThan: new Date(NOW.getTime() - 3600_000), roomId: roomB }), 0);
   assert.equal(await repository.deleteStalePendingRoomAttachments({ olderThan: new Date(NOW.getTime() - 3600_000) }), 1);
   const left = (await pool.query('SELECT attachment_id FROM room_attachments WHERE room_id = $1 ORDER BY attachment_id', [roomA])).rows.map((r) => r.attachment_id);
   assert.deepEqual(left, [id(1), id(7)]);

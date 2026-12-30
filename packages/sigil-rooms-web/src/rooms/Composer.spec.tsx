@@ -295,6 +295,29 @@ describe('Composer attachments (#276)', () => {
     expect(screen.getByText('Unsupported file type. Allowed: PNG, JPEG, WebP, GIF, PDF.')).toBeInTheDocument();
   });
 
+  it('discards a removed upload, including one removed before the relay answered', async () => {
+    const ref = (id: string) => ({ attachment_id: id, media_type: 'image/png', bytes: 2, sha256: 'd'.repeat(64) });
+    let finishUpload!: (value: ReturnType<typeof ref>) => void;
+    const uploadAttachment = vi
+      .fn()
+      .mockResolvedValueOnce(ref('att_ready'))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishUpload = resolve; }));
+    const discardAttachment = vi.fn(async () => {});
+    renderWithClient(<Composer roomId="room_1" send={() => {}} disabledReason={null} />, { uploadAttachment, discardAttachment });
+    const file = (name: string) => new File([new Uint8Array([1, 2])], name, { type: 'image/png' });
+
+    await userEvent.upload(screen.getByLabelText('Choose attachment'), file('ready.png'));
+    await waitFor(() => expect(screen.queryByText('Uploading…')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Remove ready.png' }));
+    expect(discardAttachment).toHaveBeenCalledWith('room_1', 'att_ready');
+
+    await userEvent.upload(screen.getByLabelText('Choose attachment'), file('slow.png'));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove slow.png' }));
+    await act(async () => finishUpload(ref('att_slow')));
+    expect(discardAttachment).toHaveBeenCalledWith('room_1', 'att_slow');
+    expect(screen.queryByText('slow.png')).not.toBeInTheDocument();
+  });
+
   it('keeps a failed file visible after sending the rest, so it is not dropped silently', async () => {
     const send = vi.fn();
     renderWithClient(<Composer roomId="room_1" send={send} disabledReason={null} />, { uploadAttachment: vi.fn() });

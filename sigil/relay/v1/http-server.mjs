@@ -127,7 +127,7 @@ function fail(response, requestId, status, code, message, details = {}) {
   return response.end(JSON.stringify({ request_id: requestId, code, message, details }));
 }
 
-export function createRelayServer({ registry, idempotency = new Map(), lookupIdempotency, persist, repository, authenticate, tokenHashes, now: configuredNow = () => new Date(), stream, relayOrigin, rpId, approvalChallenges = new Map(), maxPendingApprovals = 100, oidcIssuerAllowList = new Set(), lookupHumanCredential, verifyAssertion, enableMockOidc = false, oidcFetchImpl = fetch, relayDomain, federationMode, federationIdentity, fetchImpl, relayRequestFreshnessMs, stream_seq, resendMetrics, logger, agentmailIngress, agentmailControl, roomSystemIdentity, buildAcceptOptions: injectedBuildAcceptOptions, allowedOrigins = [], approvalOrigins, ticketStore = null, humanSigner = null, floorWardenReplies = null, notifyConfig = null, registryRefreshAvailable } = {}) {
+export function createRelayServer({ registry, idempotency = new Map(), lookupIdempotency, persist, repository, authenticate, tokenHashes, now: configuredNow = () => new Date(), stream, relayOrigin, rpId, approvalChallenges = new Map(), maxPendingApprovals = 100, oidcIssuerAllowList = new Set(), lookupHumanCredential, verifyAssertion, enableMockOidc = false, oidcFetchImpl = fetch, relayDomain, federationMode, federationIdentity, fetchImpl, relayRequestFreshnessMs, stream_seq, resendMetrics, logger, agentmailIngress, agentmailControl, roomSystemIdentity, buildAcceptOptions: injectedBuildAcceptOptions, allowedOrigins = [], approvalOrigins, ticketStore = null, humanSigner = null, floorWardenReplies = null, notifyConfig = null, registryRefreshAvailable, attachmentLimits } = {}) {
   const agUiRunIds = new Map();
   const agUiInterruptedRuns = new Map();
   // B3: one clamped relay-request freshness window for this server. It bounds
@@ -985,7 +985,7 @@ export function createRelayServer({ registry, idempotency = new Map(), lookupIde
       if (handleConnectorOAuthBearerRoute && await handleConnectorOAuthBearerRoute({ request, response, parsedUrl, principal })) return;
       if (await handleContactsRoute({ request, response, parsedUrl, principal, repository, requestId, now, readBody, isAgent: async (p) => (await lookupTrustedEntry(repository, registry, p.endpoint_id))?.kind === 'agent' })) return;
       if (await handleBoardRoute({ request, response, parsedUrl, principal, repository, registry, requestId, now, readBody, humanSigner, notifyConfig, logger, dispatchWake: createBoardWakeDispatcher({ repository, registry, humanSigner, buildAcceptOptions }) })) return;
-      if (await handleRoomRoute({ request, response, parsedUrl, principal, repository, registry, requestId, now, readBody, stream, inboxDepthLimit: DEFAULT_INBOX_DEPTH_LIMIT, systemIdentity: roomSystemIdentity, logger, ticketStore, humanSigner, buildAcceptOptions, resolveRelayOrigin, rpId })) return;
+      if (await handleRoomRoute({ request, response, parsedUrl, principal, repository, registry, requestId, now, readBody, stream, inboxDepthLimit: DEFAULT_INBOX_DEPTH_LIMIT, systemIdentity: roomSystemIdentity, logger, ticketStore, humanSigner, buildAcceptOptions, resolveRelayOrigin, rpId, attachmentLimits })) return;
     } catch (error) {
       logger?.error?.('room route failed', error);
       if (response.headersSent) return response.end();

@@ -15,6 +15,7 @@ import type { LoginFor, NameFor } from './useContacts';
 
 interface PendingAttachment {
   localId: string;
+  roomId: string;
   name: string;
   size: number;
   status: 'uploading' | 'ready' | 'error';
@@ -111,6 +112,8 @@ export function Composer({
   const [dragging, setDragging] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // Uploads removed before the relay answered; their files are discarded when it does.
+  const removedUploads = useRef(new Set<string>());
   const disabled = disabledReason !== null;
   const canAttach = Boolean(roomId && client?.uploadAttachment);
   const uploading = attachments.some((item) => item.status === 'uploading');
@@ -144,6 +147,16 @@ export function Composer({
       textarea.current?.setSelectionRange(cursor, cursor);
     });
   }
+  // Best effort: the relay expires an unsent upload anyway.
+  function discard(uploadRoomId: string, ref: AttachmentRef) {
+    void client?.discardAttachment?.(uploadRoomId, ref.attachment_id).catch(() => {});
+  }
+  function removeAttachment(item: PendingAttachment) {
+    if (item.status === 'uploading') removedUploads.current.add(item.localId);
+    if (item.ref) discard(item.roomId, item.ref);
+    setAttachments((prev) => prev.filter((candidate) => candidate.localId !== item.localId));
+    setAttachmentNotice(null);
+  }
   function addFiles(fileList: FileList | File[]) {
     if (disabled || !roomId || !client?.uploadAttachment) return;
     const incoming = Array.from(fileList);
@@ -162,12 +175,13 @@ export function Composer({
       const localId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
       const validationError = validateAttachmentFile(file);
       if (validationError) {
-        setAttachments((prev) => [...prev, { localId, name: file.name, size: file.size, status: 'error', error: validationError }]);
+        setAttachments((prev) => [...prev, { localId, roomId, name: file.name, size: file.size, status: 'error', error: validationError }]);
         continue;
       }
-      setAttachments((prev) => [...prev, { localId, name: file.name, size: file.size, status: 'uploading' }]);
+      setAttachments((prev) => [...prev, { localId, roomId, name: file.name, size: file.size, status: 'uploading' }]);
       void upload(roomId, file, file.type).then(
         (ref) => {
+          if (removedUploads.current.delete(localId)) return discard(roomId, ref);
           setAttachments((prev) => prev.map((item) => (item.localId === localId ? { ...item, status: 'ready', ref } : item)));
         },
         (error) => {
@@ -224,10 +238,7 @@ export function Composer({
                 type="button"
                 className="ghost"
                 aria-label={`Remove ${item.name}`}
-                onClick={() => {
-                  setAttachments((prev) => prev.filter((candidate) => candidate.localId !== item.localId));
-                  setAttachmentNotice(null);
-                }}
+                onClick={() => removeAttachment(item)}
               >
                 Remove
               </button>
