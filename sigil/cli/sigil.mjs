@@ -786,6 +786,7 @@ async function cmdRelayUp(argv) {
       await new Promise((done) => server.close(() => done()));
       if (publicServer) { const closing = new Promise((done) => publicServer.close(() => done())); publicServer.closeAllConnections?.(); await closing; await publicStack.refusals.close(); }
       if (ingressListener) await new Promise((done) => ingressListener.server.close(() => done()));
+      if (pool) await pool.end();
       resolve();
     };
     process.once('SIGINT', shutdown);
