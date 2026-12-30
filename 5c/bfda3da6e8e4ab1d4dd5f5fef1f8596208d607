@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-30-a-silent-backup-failure-can-mean-chris.md
+  s_180f6c3c1980e0::t_48c88423f8ec7d 1-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5cbfda3da6e8e4ab1d4dd5f5fef1f8596208d607",
+  "prompts": {},
+  "sessions": {
+    "s_180f6c3c1980e0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c825e660-5cd5-4bfc-9515-7c49fbd765b4",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
