@@ -103,7 +103,7 @@ test('backup create records a failure without losing the last success, and refus
     if (invocation.args.includes('--version')) return 'pg_dump 16';
     throw Object.assign(new Error('pg_dump exited with code 1: connection refused'), { code: 'BACKUP_TOOL' });
   };
-  await assert.rejects(createBackup({ 'status-file': statusFile }, { env, run: failing, withRoomSnapshot: withRooms(), out: () => {} }), { code: 'BACKUP_TOOL' });
+  await assert.rejects(createBackup({ 'status-file': statusFile }, { env, run: failing, withRoomSnapshot: withRooms(), out: () => {}, wait: async () => {} }), { code: 'BACKUP_TOOL' });
   const status = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
   assert.equal(status.last_success_at, '2026-12-19T03:00:00.000Z');
   assert.match(status.last_error, /connection refused/);
@@ -111,6 +111,41 @@ test('backup create records a failure without losing the last success, and refus
   await assert.rejects(createBackup({ keep: '0' }, { env, run: failing }), (e) => e.exitCode === 2);
   await assert.rejects(createBackup({}, { env: { ...env, SIGIL_BACKUP_KEY: env.SIGIL_ROOM_KEY_WRAP_KEY }, run: failing }), { code: 'BACKUP_KEY_REUSED' });
   await assert.rejects(createBackup({}, { env: { ...env, SIGIL_DATABASE_URL: undefined }, run: failing }), (e) => e.exitCode === 2);
+});
+
+test('backup create retries a dropped database connection, and nothing else', async (t) => {
+  const dir = tmp(t);
+  const statusFile = path.join(dir, 'status.json');
+  const env = { ...keys(), SIGIL_DATABASE_URL: dbUrl('sigil'), SIGIL_BACKUP_TARGET: `dir:${path.join(dir, 'off-host')}` };
+  // Fails the first `failures` database calls, then behaves.
+  const flaky = (failures, message) => {
+    const tools = fakeTools();
+    let left = failures;
+    return async (invocation, io) => {
+      if (!invocation.args.includes('--version') && left-- > 0) throw Object.assign(new Error(message), { code: 'BACKUP_TOOL' });
+      return tools.run(invocation, io);
+    };
+  };
+  const dropped = 'psql exited with code 2: psql: error: connection to server at "localhost" (::1), port 55432 failed: server closed the connection unexpectedly';
+  const attempt = async (run, at) => {
+    const waits = [];
+    const done = await createBackup({ 'status-file': statusFile }, { env, now: () => new Date(at), run, withRoomSnapshot: withRooms([]), out: () => {}, wait: async (ms) => { waits.push(ms); } }).catch((error) => error);
+    return { done, waits };
+  };
+
+  const recovered = await attempt(flaky(2, dropped), '2026-12-20T03:00:00Z');
+  assert.equal(recovered.done.name, 'sigil-backup-20261220T030000Z.sigilbk');
+  assert.deepEqual(recovered.waits, [120_000, 600_000]);
+  assert.equal(JSON.parse(fs.readFileSync(statusFile, 'utf8')).last_error, undefined);
+
+  const down = await attempt(flaky(Infinity, dropped), '2026-12-21T03:00:00Z');
+  assert.equal(down.done.code, 'BACKUP_TOOL');
+  assert.deepEqual(down.waits, [120_000, 600_000]);
+  assert.match(JSON.parse(fs.readFileSync(statusFile, 'utf8')).last_error, /server closed the connection/);
+
+  const broken = await attempt(flaky(1, 'pg_dump exited with code 1: permission denied for table humans'), '2026-12-22T03:00:00Z');
+  assert.equal(broken.done.code, 'BACKUP_TOOL');
+  assert.deepEqual(broken.waits, []);
 });
 
 test('backup restore decrypts the newest backup into an empty database and refuses a database that has tables', async (t) => {

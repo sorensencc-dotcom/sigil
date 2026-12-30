@@ -100,6 +100,9 @@ key covers. Keep the three apart.
    `-HealthEveryMinutes`. `-Unregister` removes them. On Linux or macOS, run
    the same three commands from cron or a systemd timer.
 
+If the database connection drops during `backup create`, it tries again after
+2 minutes and again after 10, then records the failure.
+
 ## Restore after losing the host
 
 1. Install Node, Postgres (the same major version or newer) and the repo on
