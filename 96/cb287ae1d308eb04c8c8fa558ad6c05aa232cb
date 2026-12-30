@@ -1,0 +1,19 @@
+docs/ops-room-runbook.md
+  s_cadaf7d6c56298::t_130cfb6a0e2136 118,126-129,148-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "96cb287ae1d308eb04c8c8fa558ad6c05aa232cb",
+  "prompts": {},
+  "sessions": {
+    "s_cadaf7d6c56298": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3926cafe-79f7-4187-9d36-bf0b55399547",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
