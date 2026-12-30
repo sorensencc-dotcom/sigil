@@ -1,0 +1,19 @@
+packages/sigil-rooms-web/src/styles.css
+  s_1a6f035fd99824::t_5a6c74ffad9529 529-533
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b3e4951656bac222b7c2ad702ef9fa0a2108fd85",
+  "prompts": {},
+  "sessions": {
+    "s_1a6f035fd99824": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7985736c-d654-4468-a534-3ee48dd20213",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
