@@ -1,0 +1,19 @@
+.trail/learnings/2026-12-30-nssm-services-are-the-chosen-supervisor-chris.md
+  s_11c5a2670440ed::t_62b9397420dc81 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "17c90c29b0533aa3a9c73af04334de85eea0e62d",
+  "prompts": {},
+  "sessions": {
+    "s_11c5a2670440ed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "43706aac-8bf7-49ce-9d69-b673092cf039",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
