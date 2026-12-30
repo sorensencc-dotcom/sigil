@@ -4,6 +4,7 @@ import { ApiError } from '../api/client';
 import type { Contact, Member } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { getSender, setSender } from '../auth/tokenStore';
+import type { AttachmentRef } from './attachmentRefs';
 import { fetchHistory, historyKey, type RoomHistoryWindow } from './historyQuery';
 import type { PendingMessage } from './mergeRows';
 import { extractMentionTokens, normalizeMentions } from './resolveMentions';
@@ -64,7 +65,7 @@ export function useSend(roomId: string) {
   }, []);
 
   const dispatch = useCallback(
-    async (room: string, idempotencyKey: string, text: string, threadRootId?: string) => {
+    async (room: string, idempotencyKey: string, text: string, threadRootId?: string, attachments?: AttachmentRef[]) => {
       // Covers both send and retry: a stale error must not outlive a new attempt.
       setErrorByRoom((all) => (all[room] == null ? all : { ...all, [room]: null }));
       patch(room, idempotencyKey, { status: 'sending', error: undefined, retryable: undefined });
@@ -89,7 +90,9 @@ export function useSend(roomId: string) {
             mentions = undefined;
           }
         }
-        const result = await client.sendMessage(room, sentText, idempotencyKey, threadRootId, mentions);
+        const result = attachments && attachments.length > 0
+          ? await client.sendMessage(room, sentText, idempotencyKey, threadRootId, mentions, attachments)
+          : await client.sendMessage(room, sentText, idempotencyKey, threadRootId, mentions);
         messageId = result.message_id;
         patch(room, idempotencyKey, { messageId });
       } catch (error) {
@@ -126,14 +129,23 @@ export function useSend(roomId: string) {
   );
 
   const send = useCallback(
-    (text: string, threadRootId?: string) => {
+    (text: string, threadRootId?: string, attachments?: AttachmentRef[]) => {
       const idempotencyKey = crypto.randomUUID();
       setErrorByRoom((all) => ({ ...all, [roomId]: null }));
       setRowsByRoom((all) => ({
         ...all,
-        [roomId]: [...(all[roomId] ?? []), { idempotencyKey, text, status: 'sending', ...(threadRootId ? { threadRootId } : {}) }],
+        [roomId]: [
+          ...(all[roomId] ?? []),
+          {
+            idempotencyKey,
+            text,
+            status: 'sending',
+            ...(threadRootId ? { threadRootId } : {}),
+            ...(attachments && attachments.length > 0 ? { attachments } : {}),
+          },
+        ],
       }));
-      void dispatch(roomId, idempotencyKey, text, threadRootId);
+      void dispatch(roomId, idempotencyKey, text, threadRootId, attachments);
     },
     [dispatch, roomId],
   );
@@ -141,7 +153,7 @@ export function useSend(roomId: string) {
   const retry = useCallback(
     (idempotencyKey: string) => {
       const row = pendingRef.current.find((candidate) => candidate.idempotencyKey === idempotencyKey);
-      if (row && row.status === 'failed') void dispatch(roomId, idempotencyKey, row.text, row.threadRootId);
+      if (row && row.status === 'failed') void dispatch(roomId, idempotencyKey, row.text, row.threadRootId, row.attachments);
     },
     [dispatch, roomId],
   );

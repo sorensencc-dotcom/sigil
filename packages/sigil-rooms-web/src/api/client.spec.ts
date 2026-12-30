@@ -212,4 +212,31 @@ describe('api client: room management', () => {
     ]);
     expect(JSON.parse(String(calls[1]![1].body))).toEqual({ endpoint_id: 'ep_other' });
   });
+
+  it('uploads raw attachment bytes in token and cookie mode and sends attachments with messages', async () => {
+    const calls: Array<[string, RequestInit]> = [];
+    const ref = { attachment_id: 'att_1', media_type: 'image/png', bytes: 3, sha256: 'a'.repeat(64) };
+    const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push([url, init]);
+      return jsonResponse(200, ref);
+    });
+    const { client: tokenClient } = make(fetchImpl as unknown as typeof fetch);
+    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
+    await expect(tokenClient.uploadAttachment?.('room_1', blob)).resolves.toEqual(ref);
+    expect(calls[0]![0]).toBe('http://relay.test/v1/rooms/room_1/attachments');
+    expect(calls[0]![1].headers).toEqual({ authorization: 'Bearer tok', 'content-type': 'image/png' });
+
+    const cookieClient = createClient({ mode: 'cookie', baseUrl: '', fetchImpl: fetchImpl as unknown as typeof fetch });
+    await expect(cookieClient.uploadAttachment?.('room_1', blob)).resolves.toEqual(ref);
+    expect(calls[1]![0]).toBe('/v1/rooms/room_1/attachments');
+    expect(calls[1]![1].credentials).toBe('same-origin');
+    expect(calls[1]![1].headers).toEqual({ 'content-type': 'image/png', 'X-Sigil-CSRF': '1' });
+
+    await tokenClient.sendMessage('room_1', '', 'key-att', undefined, undefined, [ref]);
+    expect(JSON.parse(String(calls[2]![1].body))).toEqual({
+      text: '',
+      idempotency_key: 'key-att',
+      attachments: [ref],
+    });
+  });
 });

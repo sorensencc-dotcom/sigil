@@ -1,8 +1,35 @@
 import { useRef, useState } from 'react';
+import { ApiError } from '../api/client';
 import type { Member } from '../api/types';
+import { useAuth } from '../auth/AuthContext';
+import {
+  ALLOWED_ATTACHMENT_TYPES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  formatBytes,
+  validateAttachmentFile,
+  type AttachmentRef,
+} from './attachmentRefs';
 import { previewRecipients, type AgentPreview, type RecipientPreview, type WontWakeReason } from './recipientPreview';
 import { normalizeMentions, roomMemberName } from './resolveMentions';
 import type { LoginFor, NameFor } from './useContacts';
+
+interface PendingAttachment {
+  localId: string;
+  name: string;
+  size: number;
+  status: 'uploading' | 'ready' | 'error';
+  ref?: AttachmentRef;
+  error?: string;
+}
+
+function uploadErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 413) return error.message || 'Room attachment limit (100 MB) or 5 MB file limit exceeded.';
+    if (error.status === 415) return error.message || 'Unsupported file type.';
+    return error.message;
+  }
+  return error instanceof Error ? error.message : 'Upload failed.';
+}
 
 interface MentionRange {
   start: number;
@@ -56,6 +83,7 @@ function coarsePointer(): boolean {
 export function Composer({
   send,
   disabledReason,
+  roomId,
   label = 'Message',
   members = [],
   nameFor,
@@ -63,8 +91,9 @@ export function Composer({
   viewer = null,
   postingAs = null,
 }: {
-  send: (text: string) => void;
+  send: (text: string, attachments?: AttachmentRef[]) => void;
   disabledReason: string | null;
+  roomId?: string;
   label?: string;
   members?: Member[];
   nameFor?: NameFor;
@@ -74,10 +103,18 @@ export function Composer({
   /** Display name for this browser. The signing key is not named here. */
   postingAs?: string | null;
 }) {
+  const { client } = useAuth();
   const [text, setText] = useState('');
   const [mention, setMention] = useState<MentionRange | null>(null);
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const disabled = disabledReason !== null;
+  const canAttach = Boolean(roomId && client?.uploadAttachment);
+  const uploading = attachments.some((item) => item.status === 'uploading');
+  const readyRefs = attachments.flatMap((item) => (item.status === 'ready' && item.ref ? [item.ref] : []));
   // The same resolution useSend applies, so the preview and the sent mentions agree.
   const preview = disabled || !text.trim() ? null : previewRecipients(normalizeMentions(text, members, nameFor, loginFor).mentions, members, viewer);
   const suggestions = mention && !disabled
@@ -107,20 +144,94 @@ export function Composer({
       textarea.current?.setSelectionRange(cursor, cursor);
     });
   }
+  function addFiles(fileList: FileList | File[]) {
+    if (disabled || !roomId || !client?.uploadAttachment) return;
+    const incoming = Array.from(fileList);
+    if (incoming.length === 0) return;
+    const available = MAX_ATTACHMENTS_PER_MESSAGE - attachments.length;
+    if (available <= 0) {
+      setAttachmentNotice(`At most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments per message.`);
+      return;
+    }
+    const accepted = incoming.slice(0, available);
+    setAttachmentNotice(
+      incoming.length > available ? `At most ${MAX_ATTACHMENTS_PER_MESSAGE} attachments per message.` : null,
+    );
+    const upload = client.uploadAttachment;
+    for (const file of accepted) {
+      const localId = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+      const validationError = validateAttachmentFile(file);
+      if (validationError) {
+        setAttachments((prev) => [...prev, { localId, name: file.name, size: file.size, status: 'error', error: validationError }]);
+        continue;
+      }
+      setAttachments((prev) => [...prev, { localId, name: file.name, size: file.size, status: 'uploading' }]);
+      void upload(roomId, file, file.type).then(
+        (ref) => {
+          setAttachments((prev) => prev.map((item) => (item.localId === localId ? { ...item, status: 'ready', ref } : item)));
+        },
+        (error) => {
+          setAttachments((prev) =>
+            prev.map((item) => (item.localId === localId ? { ...item, status: 'error', error: uploadErrorMessage(error) } : item)),
+          );
+        },
+      );
+    }
+  }
   return (
     <form
-      className="composer"
+      className={`composer${dragging ? ' composer-drop-active' : ''}`}
+      onDragOver={(event) => {
+        if (!canAttach || disabled) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => {
+        if (!canAttach || disabled) return;
+        event.preventDefault();
+        setDragging(false);
+        if (event.dataTransfer?.files?.length) addFiles(event.dataTransfer.files);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         const trimmed = text.trim();
-        if (!trimmed || disabled) return;
-        send(trimmed);
+        if (disabled || uploading) return;
+        if (!trimmed && readyRefs.length === 0) return;
+        if (readyRefs.length > 0) send(trimmed, readyRefs);
+        else send(trimmed);
         setText('');
         setMention(null);
+        setAttachments([]);
+        setAttachmentNotice(null);
       }}
     >
       {disabledReason ? <p className="reason">{disabledReason}</p> : null}
       {postingAs ? <p className="posting-as">Posting as {postingAs}</p> : null}
+      {attachmentNotice ? <p className="composer-attachment-notice" role="alert">{attachmentNotice}</p> : null}
+      {attachments.length > 0 ? (
+        <ul className="composer-attachments" aria-label="Pending attachments">
+          {attachments.map((item) => (
+            <li key={item.localId} className="composer-attachment" data-state={item.status}>
+              <span className="composer-attachment-name">{item.name}</span>
+              <span className="composer-attachment-size">{formatBytes(item.size)}</span>
+              {item.status === 'uploading' ? <span className="composer-attachment-status">Uploading…</span> : null}
+              {item.status === 'error' ? <span className="composer-attachment-error" role="alert">{item.error}</span> : null}
+              <button
+                type="button"
+                className="ghost"
+                aria-label={`Remove ${item.name}`}
+                onClick={() => {
+                  setAttachments((prev) => prev.filter((candidate) => candidate.localId !== item.localId));
+                  setAttachmentNotice(null);
+                }}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="composer-pill">
       <textarea
         ref={textarea}
@@ -164,8 +275,33 @@ export function Composer({
           })}
         </ul>
       ) : null}
+      {canAttach ? (
+        <>
+          <input
+            ref={fileInput}
+            type="file"
+            hidden
+            multiple
+            accept={ALLOWED_ATTACHMENT_TYPES.join(',')}
+            aria-label="Choose attachment"
+            onChange={(event) => {
+              if (event.target.files?.length) addFiles(event.target.files);
+              event.target.value = '';
+            }}
+          />
+          <button
+            type="button"
+            className="ghost composer-attach"
+            aria-label="Attach file"
+            disabled={disabled || attachments.length >= MAX_ATTACHMENTS_PER_MESSAGE}
+            onClick={() => fileInput.current?.click()}
+          >
+            Attach
+          </button>
+        </>
+      ) : null}
       <button type="button" className="ghost composer-at" aria-label="Mention someone" disabled={disabled} onClick={insertAt}>@</button>
-      <button type="submit" disabled={disabled}>Send</button>
+      <button type="submit" disabled={disabled || uploading}>Send</button>
       </div>
       {preview ? (
         <Recipients
