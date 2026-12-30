@@ -1,0 +1,29 @@
+packages/sigil-rooms-web/e2e/rooms.e2e.ts
+  s_178b85060d2927::t_6a6680c8556fc2 103-119
+packages/sigil-rooms-web/src/api/client.spec.ts
+  s_178b85060d2927::t_6a6680c8556fc2 221-222
+packages/sigil-rooms-web/src/api/client.ts
+  s_178b85060d2927::t_978028c3611527 257-259
+packages/sigil-rooms-web/src/rooms/Composer.tsx
+  s_178b85060d2927::t_978028c3611527 184-185,187,189,193,207-208
+packages/sigil-rooms-web/src/styles.css
+  s_178b85060d2927::t_978028c3611527 650
+packages/sigil-rooms-web/src/rooms/Composer.spec.tsx
+  s_178b85060d2927::t_0eb2454c4c27c2 297-321
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "131d209b2146801d74e7b162189bdd174ba77e35",
+  "prompts": {},
+  "sessions": {
+    "s_178b85060d2927": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fa5b8743-4353-4904-9fcc-f9e3f20cc13e",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
