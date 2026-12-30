@@ -100,6 +100,23 @@ test('the relay answers a preflight from an unlisted origin without CORS headers
   expect((await preflight(`http://localhost:${WEB_PORT}`))['access-control-allow-origin']).toBeUndefined();
 });
 
+test('attach a file, send it, and see it in the timeline', async ({ page }) => {
+  await page.goto(harness.webOrigin);
+  await page.getByLabel('Bearer token').fill(harness.humanToken);
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page.getByLabel('New room name').fill('with-files');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'with-files' })).toBeVisible();
+
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  await page.getByLabel('Choose attachment').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png });
+  await page.getByLabel('Message', { exact: true }).fill('with a file');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(timeline(page).getByText('with a file', { exact: true })).toBeVisible();
+  await expect(timeline(page).locator('.attachment img')).toBeVisible();
+  await expect(timeline(page).locator('[data-pending="failed"]')).toHaveCount(0);
+});
+
 test('rename, thread reply, Stop, and a response-mode change', async ({ page }) => {
   await page.goto(harness.webOrigin);
   await page.getByLabel('Bearer token').fill(harness.humanToken);

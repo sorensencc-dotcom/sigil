@@ -647,6 +647,7 @@ ul.attachments { display: grid; gap: var(--space-xs); justify-items: start; marg
 .composer-attachment[data-state='error'] { border-color: var(--color-bad); }
 .composer-attachment-error, .composer-attachment-notice { color: var(--color-bad); font-size: var(--text-sm); margin: 0 0 var(--space-2xs); }
 .composer-attachment-size, .composer-attachment-status { color: var(--color-muted); }
+.composer-attach { min-height: 44px; border-radius: 999px; }
 .composer-drop-active .composer-pill { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (max-width: 40rem) { .attachment-row a { min-height: 44px; } }
 

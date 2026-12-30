@@ -254,7 +254,9 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
         if (response.status === 401) onUnauthorized?.();
         throw new ApiError(parsed?.code ?? `HTTP_${response.status}`, response.status, parsed?.message ?? response.statusText, parsed?.request_id);
       }
-      return parsed as AttachmentRef;
+      // The answer also carries `code`; the relay rejects a signed reference with any extra field.
+      const { attachment_id, media_type, bytes, sha256 } = parsed as AttachmentRef;
+      return { attachment_id, media_type, bytes, sha256 };
     },
     async listBoards() {
       return (await request<{ items: Board[] }>('GET', '/v1/boards')).items;
