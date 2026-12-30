@@ -1,0 +1,31 @@
+sigil/scripts/register-ops-room-tasks.ps1
+  s_cadaf7d6c56298::t_55e5bebc3cf48c 6,51-57,83,113-114,125,131,142
+CHANGELOG.md
+  s_cadaf7d6c56298::t_e54260a1cf2a5e 19
+sigil/scripts/register-ops-room-tasks.test.mjs
+  s_cadaf7d6c56298::t_d0a6a576115219 46,55,57,71-73
+docs/ops-room-runbook.md
+  s_cadaf7d6c56298::t_55e5bebc3cf48c 106,108,111-112,123-150,233-235
+sigil/cli/ops-metrics-command.mjs
+  s_cadaf7d6c56298::t_55e5bebc3cf48c 13,16-17,402-413,424,464,466-469
+sigil/cli/sigil.mjs
+  s_cadaf7d6c56298::t_55e5bebc3cf48c 158
+sigil/cli/ops-metrics-command.test.mjs
+  s_cadaf7d6c56298::t_d0a6a576115219 337-369
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3a2a27350ddad6afef967b26b14a2c54a5143775",
+  "prompts": {},
+  "sessions": {
+    "s_cadaf7d6c56298": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3926cafe-79f7-4187-9d36-bf0b55399547",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
