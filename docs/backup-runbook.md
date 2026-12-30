@@ -101,7 +101,11 @@ key covers. Keep the three apart.
    the same three commands from cron or a systemd timer.
 
 If the database connection drops during `backup create`, it tries again after
-2 minutes and again after 10, then records the failure.
+2 minutes and again after 10, then records the failure. When a later try
+works, `.sigil/backup-status.json` keeps `retries` and `last_retry_error`
+until the next backup, and `sigil health check` adds the count to its backup
+line. A recovered drop does not alert, but it is worth a look, because the
+cause of the 2026-12-29 drop is not known.
 
 ## Restore after losing the host
 

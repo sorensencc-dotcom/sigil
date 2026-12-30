@@ -58,6 +58,9 @@ test('checkBackupStatus is skipped when no backups are set up and fails a stale 
   assert.equal(checkBackupStatus('x', { now: NOW, maxAgeHours: 36, required: true, readFile: missing }).ok, false);
   assert.equal(checkBackupStatus('x', { now: NOW, maxAgeHours: 36, readFile: read({ last_success_at: '2026-12-20T03:00:00Z' }) }).ok, true);
   assert.equal(checkBackupStatus('x', { now: NOW, maxAgeHours: 36, readFile: read({ last_success_at: '2026-12-18T03:00:00Z' }) }).detail, 'last good backup 57 h ago');
+  const retried = checkBackupStatus('x', { now: NOW, maxAgeHours: 36, readFile: read({ last_success_at: '2026-12-20T03:00:00Z', retries: 2, last_retry_error: 'server closed the connection' }) });
+  assert.equal(retried.ok, true);
+  assert.match(retried.detail, /after 2 dropped database connection\(s\)$/);
   assert.equal(checkBackupStatus('x', { now: NOW, maxAgeHours: 36, readFile: read({ last_success_at: '2026-12-20T03:00:00Z', last_failure_at: '2026-12-20T04:00:00Z' }) }).ok, false);
 });
 
