@@ -294,4 +294,29 @@ describe('Composer attachments (#276)', () => {
     fireEvent.change(input, { target: { files: [badType] } });
     expect(screen.getByText('Unsupported file type. Allowed: PNG, JPEG, WebP, GIF, PDF.')).toBeInTheDocument();
   });
+
+  it('keeps a failed file visible after sending the rest, so it is not dropped silently', async () => {
+    const send = vi.fn();
+    renderWithClient(<Composer roomId="room_1" send={send} disabledReason={null} />, { uploadAttachment: vi.fn() });
+    fireEvent.change(screen.getByLabelText('Choose attachment'), { target: { files: [new File(['<svg/>'], 'bad.svg', { type: 'image/svg+xml' })] } });
+    await userEvent.type(screen.getByRole('textbox'), 'hello');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(send).toHaveBeenCalledWith('hello');
+    expect(screen.getByText('bad.svg')).toBeInTheDocument();
+  });
+
+  it('takes over file drags only, and never lets a dropped file navigate away', () => {
+    const uploadAttachment = vi.fn();
+    const { unmount } = renderWithClient(<Composer roomId="room_1" send={() => {}} disabledReason={null} />, { uploadAttachment });
+    const text = { dataTransfer: { types: ['text/plain'], files: [] } };
+    const files = { dataTransfer: { types: ['Files'], files: [new File(['x'], 'a.png', { type: 'image/png' })] } };
+    // fireEvent returns false when the handler called preventDefault.
+    expect(fireEvent.dragOver(screen.getByRole('textbox'), text)).toBe(true);
+    expect(fireEvent.drop(screen.getByRole('textbox'), text)).toBe(true);
+    unmount();
+    renderWithClient(<Composer roomId="room_1" send={() => {}} disabledReason="Removed." />, { uploadAttachment });
+    expect(fireEvent.dragOver(screen.getByRole('textbox'), files)).toBe(false);
+    expect(fireEvent.drop(screen.getByRole('textbox'), files)).toBe(false);
+    expect(uploadAttachment).not.toHaveBeenCalled();
+  });
 });

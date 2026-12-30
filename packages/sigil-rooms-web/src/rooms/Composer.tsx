@@ -181,14 +181,16 @@ export function Composer({
   return (
     <form
       className={`composer${dragging ? ' composer-drop-active' : ''}`}
+      // Only file drags are ours: text still drops into the box. A file is always claimed,
+      // even while disabled, or the browser would leave the page to open it.
       onDragOver={(event) => {
-        if (!canAttach || disabled) return;
+        if (!event.dataTransfer?.types?.includes('Files')) return;
         event.preventDefault();
-        setDragging(true);
+        if (canAttach && !disabled) setDragging(true);
       }}
       onDragLeave={() => setDragging(false)}
       onDrop={(event) => {
-        if (!canAttach || disabled) return;
+        if (!event.dataTransfer?.types?.includes('Files')) return;
         event.preventDefault();
         setDragging(false);
         if (event.dataTransfer?.files?.length) addFiles(event.dataTransfer.files);
@@ -202,7 +204,8 @@ export function Composer({
         else send(trimmed);
         setText('');
         setMention(null);
-        setAttachments([]);
+        // Failed files stay, so none disappears as if it had been sent.
+        setAttachments((prev) => prev.filter((item) => item.status === 'error'));
         setAttachmentNotice(null);
       }}
     >

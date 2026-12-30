@@ -218,7 +218,8 @@ describe('api client: room management', () => {
     const ref = { attachment_id: 'att_1', media_type: 'image/png', bytes: 3, sha256: 'a'.repeat(64) };
     const fetchImpl = vi.fn(async (url: string, init: RequestInit) => {
       calls.push([url, init]);
-      return jsonResponse(200, ref);
+      // The relay's real upload answer carries `code` beside the four reference fields.
+      return jsonResponse(201, { code: 'OK', ...ref });
     });
     const { client: tokenClient } = make(fetchImpl as unknown as typeof fetch);
     const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
