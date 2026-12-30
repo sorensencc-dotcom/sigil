@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { isAgentMember, type Board, type BoardMember } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import type { NameFor } from '../rooms/useContacts';
+import { roomMemberName } from '../rooms/resolveMentions';
 import { membersKey } from '../rooms/useMembers';
 import { BoardConfirm } from './BoardConfirm';
 import { describeBoardError } from './cards';
@@ -25,11 +26,12 @@ function useCandidates(board: Board, members: BoardMember[], nameFor: NameFor) {
   for (const roster of rosters) {
     for (const member of roster.data ?? []) {
       if (taken.has(member.endpoint_id) || found.has(member.endpoint_id)) continue;
-      found.set(member.endpoint_id, { endpoint_id: member.endpoint_id, name: nameFor(member.endpoint_id, member.display_name), agent: isAgentMember(member) });
+      found.set(member.endpoint_id, { endpoint_id: member.endpoint_id, name: roomMemberName(member, rosters.flatMap((each) => each.data ?? []), nameFor), agent: isAgentMember(member) });
     }
   }
   return {
     candidates: [...found.values()].sort((a, b) => Number(b.agent) - Number(a.agent) || a.name.localeCompare(b.name)),
+    hasRooms: (rooms.data ?? []).length > 0,
     loading: rooms.isLoading || rosters.some((roster) => roster.isLoading),
     error: rooms.error ?? rosters.find((roster) => roster.error)?.error ?? null,
     retry: () => {
@@ -39,11 +41,12 @@ function useCandidates(board: Board, members: BoardMember[], nameFor: NameFor) {
   };
 }
 
-export function BoardMembers({ board, members, loading, error, nameFor }: {
+export function BoardMembers({ board, members, loading, error, onRetry, nameFor }: {
   board: Board;
   members: BoardMember[];
   loading: boolean;
   error: Error | null;
+  onRetry: () => void;
   nameFor: NameFor;
 }) {
   const { client, session } = useAuth();
@@ -57,16 +60,18 @@ export function BoardMembers({ board, members, loading, error, nameFor }: {
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['board', board.board_id, 'members'] });
   const toggle = useMutation({
+    networkMode: 'always',
     mutationFn: (input: { endpoint_id: string; may_wake: boolean; name: string }) => client.putBoardMember(board.board_id, { endpoint_id: input.endpoint_id, may_wake: input.may_wake }),
-    onMutate: () => { setDone(null); add.reset(); },
+    onMutate: () => { setDone(null); if (!add.isPending) add.reset(); },
     onSuccess: async (_result, input) => {
       await refresh();
       setDone(input.may_wake ? `${input.name} can now wake other agents.` : `${input.name} can no longer wake other agents.`);
     },
   });
   const add = useMutation({
+    networkMode: 'always',
     mutationFn: (input: { endpoint_id: string; may_wake: boolean; name: string }) => client.putBoardMember(board.board_id, { endpoint_id: input.endpoint_id, may_wake: input.may_wake }),
-    onMutate: () => { setDone(null); toggle.reset(); },
+    onMutate: () => { setDone(null); if (!toggle.isPending) toggle.reset(); },
     onSuccess: async (_result, input) => {
       await refresh();
       setPicked('');
@@ -84,7 +89,7 @@ export function BoardMembers({ board, members, loading, error, nameFor }: {
   // An id typed by hand has no known kind, so the permission is offered for it.
   const offerWake = byId || Boolean(choice?.agent);
   // Changing a permission moves the member to the end of the relay's list, so sort here.
-  const rows = members.map((member) => ({ ...member, name: nameFor(member.endpoint_id, member.display_name) }))
+  const rows = members.map((member) => ({ ...member, name: roomMemberName(member, members, nameFor) }))
     .sort((a, b) => Number(a.kind === 'agent') - Number(b.kind === 'agent') || a.name.localeCompare(b.name));
   const failure = toggle.error ?? add.error;
 
@@ -92,7 +97,12 @@ export function BoardMembers({ board, members, loading, error, nameFor }: {
     <section aria-label="Board members">
       <h3>Members</h3>
       {loading ? <p className="card-muted">Loading members…</p> : null}
-      {error ? <p role="alert" className="board-settings__alert">Couldn’t load members: {describeBoardError(error)}</p> : null}
+      {error ? (
+        <div className="board-settings__problem">
+          <p role="alert" className="board-settings__alert">Couldn’t load members: {describeBoardError(error)}</p>
+          <button type="button" className="ghost" onClick={onRetry}>Try again</button>
+        </div>
+      ) : null}
       {!loading && !error && rows.length === 0 ? <p className="card-muted">This board has no members.</p> : null}
       <ul className="board-members">
         {rows.map((member) => (
@@ -112,7 +122,7 @@ export function BoardMembers({ board, members, loading, error, nameFor }: {
               </label>
             ) : null}
             {member.endpoint_id !== session?.endpoint_id ? (
-              <button type="button" className="ghost board-members__remove" aria-label={`Remove ${member.name}`} onClick={() => { setDone(null); setRemoving({ id: member.endpoint_id, name: member.name }); }}>
+              <button type="button" className="ghost board-members__remove" aria-label={`Remove ${member.name}`} onClick={() => { setDone(null); if (!toggle.isPending) toggle.reset(); if (!add.isPending) add.reset(); setRemoving({ id: member.endpoint_id, name: member.name }); }}>
                 Remove
               </button>
             ) : null}
@@ -126,7 +136,7 @@ export function BoardMembers({ board, members, loading, error, nameFor }: {
         className="card-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!targetId || already || add.isPending) return;
+          if (!targetId || already || loading || error || add.isPending) return;
           add.mutate({ endpoint_id: targetId, may_wake: offerWake && mayWake, name: choice?.name ?? targetId });
         }}
       >
@@ -146,7 +156,7 @@ export function BoardMembers({ board, members, loading, error, nameFor }: {
             <button type="button" className="ghost" onClick={source.retry}>Try again</button>
           </div>
         ) : null}
-        {!source.loading && !source.error && candidates.length === 0 ? <p className="card-muted">Everyone in your rooms is already on this board.</p> : null}
+        {source.hasRooms && !source.loading && !source.error && candidates.length === 0 ? <p className="card-muted">Everyone in your rooms is already on this board.</p> : null}
         {byId ? (
           <label>Endpoint ID
             <input required placeholder="ep_..." value={typedId} onChange={(event) => setTypedId(event.target.value)} />
@@ -160,7 +170,7 @@ export function BoardMembers({ board, members, loading, error, nameFor }: {
           </label>
         ) : null}
         <div className="card-actions">
-          <button type="submit" disabled={!targetId || already || add.isPending}>Add member</button>
+          <button type="submit" disabled={!targetId || already || loading || Boolean(error) || add.isPending}>Add member</button>
         </div>
       </form>
 

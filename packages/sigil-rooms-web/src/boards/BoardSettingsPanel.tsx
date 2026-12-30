@@ -20,6 +20,7 @@ export function NewBoardDialog({ onCreated, onClose }: {
 
   const create = useMutation({
     mutationFn: () => client.createBoard({ name: name.trim(), room_id: roomId || null }),
+    networkMode: 'always',
     onSuccess: async ({ board }) => {
       await queryClient.invalidateQueries({ queryKey: ['boards'] });
       onCreated(board);
@@ -67,11 +68,12 @@ const LIFECYCLE = {
   },
 } as const;
 
-export function BoardSettingsPanel({ board, members, membersLoading, membersError, nameFor, onDone, onRemoved }: {
+export function BoardSettingsPanel({ board, members, membersLoading, membersError, onRetryMembers, nameFor, onDone, onRemoved }: {
   board: Board;
   members: BoardMember[];
   membersLoading: boolean;
   membersError: Error | null;
+  onRetryMembers: () => void;
   nameFor: NameFor;
   onDone: () => void;
   onRemoved: (message: string) => void;
@@ -89,6 +91,7 @@ export function BoardSettingsPanel({ board, members, membersLoading, membersErro
   const dirty = (nameChanged || roomChanged) && trimmedName !== '';
 
   const update = useMutation({
+    networkMode: 'always',
     mutationFn: () => client.updateBoard(board.board_id, {
       ...(nameChanged ? { name: trimmedName } : {}),
       ...(roomChanged ? { room_id: nextRoomId } : {}),
@@ -112,9 +115,9 @@ export function BoardSettingsPanel({ board, members, membersLoading, membersErro
         }}
       >
         <label>Board name
-          <input required maxLength={80} value={name} onChange={(event) => { setName(event.target.value); update.reset(); }} />
+          <input required maxLength={80} value={name} onChange={(event) => { setName(event.target.value); if (!update.isPending) update.reset(); }} />
         </label>
-        <RoomSelect value={roomId} attached={board.room_id} onChange={(next) => { setRoomId(next); update.reset(); }} />
+        <RoomSelect value={roomId} attached={board.room_id} onChange={(next) => { setRoomId(next); if (!update.isPending) update.reset(); }} />
         {update.isSuccess ? <p role="status" className="board-settings__done">Board saved.</p> : null}
         {update.error ? <p role="alert" className="board-settings__alert">{describeBoardError(update.error)}</p> : null}
         <div className="card-actions">
@@ -123,7 +126,7 @@ export function BoardSettingsPanel({ board, members, membersLoading, membersErro
         </div>
       </form>
 
-      <BoardMembers board={board} members={members} loading={membersLoading} error={membersError} nameFor={nameFor} />
+      <BoardMembers board={board} members={members} loading={membersLoading} error={membersError} onRetry={onRetryMembers} nameFor={nameFor} />
 
       <section aria-label="Board lifecycle">
         <h3>Lifecycle</h3>
@@ -141,6 +144,7 @@ export function BoardSettingsPanel({ board, members, membersLoading, membersErro
           confirm={action.confirm}
           run={() => (confirming === 'archive' ? client.archiveBoard(board.board_id) : client.deleteBoard(board.board_id))}
           onDone={() => {
+            queryClient.setQueryData<Board[]>(['boards'], (old) => old?.filter((item) => item.board_id !== board.board_id));
             onRemoved(action.done(board.name));
             void queryClient.invalidateQueries({ queryKey: ['boards'] });
           }}

@@ -496,7 +496,7 @@ describe('board management', () => {
     expect(panel.getByText('Loading rooms…')).toBeInTheDocument();
     release([]);
     expect(await panel.findByText('You are not in any room yet.')).toBeInTheDocument();
-    expect(panel.getByText('Everyone in your rooms is already on this board.')).toBeInTheDocument();
+    expect(panel.queryByText('Everyone in your rooms is already on this board.')).toBeNull();
     first.unmount();
 
     show(writes({ listRooms: vi.fn(async () => { throw new ApiError('DATABASE_UNAVAILABLE', 503, 'Boards temporarily unavailable'); }) }).client);

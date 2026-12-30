@@ -12,7 +12,7 @@ export function BoardConfirm({ title, effect, confirm, run, onDone, onClose }: {
   onClose: () => void;
 }) {
   // onDone belongs to the hook, not to mutate(): it still runs if the refetched list unmounts this.
-  const write = useMutation({ mutationFn: run, onSuccess: onDone });
+  const write = useMutation({ mutationFn: run, networkMode: 'always', onSuccess: onDone });
   return (
     <AdminDialog title={title} busy={write.isPending} onClose={onClose}>
       <p>{effect}</p>

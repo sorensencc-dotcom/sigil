@@ -138,6 +138,7 @@ function BoardView({ board, cardId, onOpen, onRemoved }: { board: Board; cardId:
               members={members}
               membersLoading={detail.isLoading}
               membersError={detail.error}
+              onRetryMembers={() => void detail.refetch()}
               nameFor={nameFor}
               onDone={() => setSettingsOpen(false)}
               onRemoved={(message) => {
