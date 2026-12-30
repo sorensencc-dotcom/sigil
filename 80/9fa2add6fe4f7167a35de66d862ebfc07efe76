@@ -1,0 +1,16 @@
+sigil/relay/v1/pool-instrumentation.mjs
+  h_5c172e9b435f5a 6-7,18-20
+sigil/relay/v1/pool-instrumentation.test.mjs
+  h_5c172e9b435f5a 54-72,74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "809fa2add6fe4f7167a35de66d862ebfc07efe76",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
