@@ -2607,9 +2607,25 @@ export class PostgresRepository {
       [attachmentId, roomId, uploaderEndpointId, uploaderHumanId, mediaType, bytes, sha256, content, now],
     );
   }
-  async sumRoomAttachmentBytes(roomId, client = this.pool) {
-    const result = await client.query('SELECT COALESCE(SUM(bytes), 0)::bigint AS total FROM room_attachments WHERE room_id = $1', [roomId]);
-    return Number(result.rows[0].total);
+  async roomAttachmentUsage(roomId, humanId, client = this.pool) {
+    const result = await client.query(
+      `SELECT COALESCE(SUM(bytes), 0)::bigint AS room,
+              COALESCE(SUM(bytes) FILTER (WHERE uploader_human_id = $2), 0)::bigint AS "user",
+              COALESCE(SUM(bytes) FILTER (WHERE uploader_human_id = $2 AND state = 'pending'), 0)::bigint AS pending
+         FROM room_attachments WHERE room_id = $1`,
+      [roomId, humanId],
+    );
+    const row = result.rows[0];
+    return { room: Number(row.room), user: Number(row.user), userPending: Number(row.pending) };
+  }
+  // Only the uploading endpoint, and only while unsent. One conditional DELETE,
+  // so it cannot remove a file a concurrent send has claimed.
+  async discardRoomAttachment({ roomId, attachmentId, uploaderEndpointId }, client = this.pool) {
+    const result = await client.query(
+      "DELETE FROM room_attachments WHERE attachment_id = $2 AND room_id = $1 AND uploader_endpoint_id = $3 AND state = 'pending'",
+      [roomId, attachmentId, uploaderEndpointId],
+    );
+    return result.rowCount === 1;
   }
   // One conditional UPDATE, so two sends racing for one upload cannot both
   // claim it. Returns how many rows matched; the caller requires all of them.
@@ -2635,8 +2651,8 @@ export class PostgresRepository {
     );
     return result.rows[0] ?? null;
   }
-  async deleteStalePendingRoomAttachments({ olderThan }, client = this.pool) {
-    const result = await client.query("DELETE FROM room_attachments WHERE state = 'pending' AND created_at < $1", [olderThan]);
+  async deleteStalePendingRoomAttachments({ olderThan, roomId = null }, client = this.pool) {
+    const result = await client.query("DELETE FROM room_attachments WHERE state = 'pending' AND created_at < $1 AND ($2::text IS NULL OR room_id = $2)", [olderThan, roomId]);
     return result.rowCount;
   }
   // Window column is envelopes.created_at (Task 9). Can be off by up to 5 minutes vs relay clock.

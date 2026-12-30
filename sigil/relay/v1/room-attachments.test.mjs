@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { Readable } from 'node:stream';
-import { sniffMediaType, readAttachmentUpload, isAttachmentId, newAttachmentId, ROOM_ATTACHMENT_ROOM_BYTES_MAX, runAttachmentReaperPass } from './room-attachments.mjs';
+import { sniffMediaType, readAttachmentUpload, isAttachmentId, newAttachmentId, ATTACHMENT_LIMITS, runAttachmentReaperPass } from './room-attachments.mjs';
 import { ROOM_ATTACHMENT_BYTES_MAX } from '../../contracts/v1/room-message-schema.mjs';
 
 const SAMPLES = {
@@ -76,7 +76,7 @@ test('attachment ids are att_ plus 32 hex characters and the format check is str
   assert.match(id, /^att_[0-9a-f]{32}$/);
   assert.equal(isAttachmentId(id), true);
   for (const bad of ['att_', 'att_../x', `att_${'A'.repeat(32)}`, 'msg_1', 7, null]) assert.equal(isAttachmentId(bad), false, String(bad));
-  assert.equal(ROOM_ATTACHMENT_ROOM_BYTES_MAX, 100 * 1024 * 1024);
+  assert.deepEqual(ATTACHMENT_LIMITS, { roomBytes: 100 * 1024 * 1024, userBytes: 50 * 1024 * 1024, userPendingBytes: 30 * 1024 * 1024, pendingTtlMs: 60 * 60_000 });
 });
 
 test('the reaper pass deletes pending rows older than an hour and tolerates a repository without the method', async () => {

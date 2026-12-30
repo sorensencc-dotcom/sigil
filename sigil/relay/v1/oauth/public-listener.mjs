@@ -66,6 +66,8 @@ export function matchPublicRoute(method, rawUrl) {
   if (b === 'me' && c === 'contacts' && segments.length === 3) return method === 'GET' || method === 'POST' ? 'contacts' : null;
   if (b === 'me' && c === 'contacts' && d && segments.length === 4) return method === 'PUT' || method === 'DELETE' ? 'contacts' : null;
   if (b === 'connector-oauth' && c === 'authorize' && segments.length === 3) return method === 'GET' || method === 'POST' ? 'connector_authorize' : null;
+  // Discarding an unsent upload is the one DELETE under rooms.
+  if (b === 'rooms' && d === 'attachments' && e && segments.length === 5 && method === 'DELETE') return 'rooms';
   if (b === 'rooms') return method === 'GET' || method === 'POST' ? 'rooms' : null;
   if (b === 'boards') return matchBoardRoute(method, pathname) ? 'boards' : null;
   if (b === 'admin') return matchAdminRoute(method, pathname) ? 'admin' : null;

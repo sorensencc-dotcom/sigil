@@ -692,10 +692,21 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
         created_at: new Date(now), attached_at: null,
       });
     },
-    async sumRoomAttachmentBytes(roomId) {
-      let total = 0;
-      for (const row of roomAttachments.values()) if (row.room_id === roomId) total += row.bytes;
-      return total;
+    async roomAttachmentUsage(roomId, humanId) {
+      const usage = { room: 0, user: 0, userPending: 0 };
+      for (const row of roomAttachments.values()) {
+        if (row.room_id !== roomId) continue;
+        usage.room += row.bytes;
+        if (row.uploader_human_id !== humanId) continue;
+        usage.user += row.bytes;
+        if (row.state === 'pending') usage.userPending += row.bytes;
+      }
+      return usage;
+    },
+    async discardRoomAttachment({ roomId, attachmentId, uploaderEndpointId }) {
+      const row = roomAttachments.get(attachmentId);
+      if (!row || row.room_id !== roomId || row.uploader_endpoint_id !== uploaderEndpointId || row.state !== 'pending') return false;
+      return roomAttachments.delete(attachmentId);
     },
     async claimRoomAttachments({ roomId, senderEndpointId, messageId, attachments, now }) {
       let claimed = 0;
@@ -713,10 +724,10 @@ export function createMemoryRepository({ registry = new Map() } = {}) {
       const row = roomAttachments.get(attachmentId);
       return row && row.room_id === roomId && row.state === 'attached' ? row : null;
     },
-    async deleteStalePendingRoomAttachments({ olderThan }) {
+    async deleteStalePendingRoomAttachments({ olderThan, roomId = null }) {
       let removed = 0;
       for (const [id, row] of roomAttachments) {
-        if (row.state === 'pending' && row.created_at < olderThan) { roomAttachments.delete(id); removed += 1; }
+        if (row.state === 'pending' && row.created_at < olderThan && (roomId === null || row.room_id === roomId)) { roomAttachments.delete(id); removed += 1; }
       }
       return removed;
     },

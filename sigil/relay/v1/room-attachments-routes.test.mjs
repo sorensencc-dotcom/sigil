@@ -9,7 +9,8 @@ import { createMemoryRepository } from '../../cli/memory-repository.mjs';
 import { createIdentity } from '../../cli/identity.mjs';
 import { entryFromRegistryRow } from './trusted-endpoint.mjs';
 import { ROOM_ATTACHMENT_BYTES_MAX } from '../../contracts/v1/room-message-schema.mjs';
-import { ROOM_ATTACHMENT_ROOM_BYTES_MAX } from './room-attachments.mjs';
+import { ATTACHMENT_LIMITS, attachmentLimitsFromEnv } from './room-attachments.mjs';
+import { matchPublicRoute } from './oauth/public-listener.mjs';
 
 const SAMPLES = {
   png: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('rest-of-png')]),
@@ -38,6 +39,7 @@ const principals = {
   'Bearer web': { endpoint_id: 'ep_web', owner_id: 'usr_chris', human_id: 'usr_chris' },
   'Bearer web2': { endpoint_id: 'ep_web2', owner_id: 'usr_chris', human_id: 'usr_chris' },
   'Bearer claude': { endpoint_id: 'ep_claude', owner_id: 'usr_chris' },
+  'Bearer mate': { endpoint_id: 'ep_mate', owner_id: 'usr_mate', human_id: 'usr_mate' },
   'Bearer stranger': { endpoint_id: 'ep_stranger', owner_id: 'usr_other', human_id: 'usr_other' },
 };
 
@@ -59,19 +61,22 @@ function raw(port, method, path, authorization, { body, headers = {} } = {}) {
   });
 }
 
-async function withWorld(fn) {
+async function withWorld(fn, { attachmentLimits } = {}) {
+  let clock = NOW;
   const human = createIdentity({ ownerId: 'usr_chris', endpointId: 'ep_web', kind: 'human' });
   const web2 = createIdentity({ ownerId: 'usr_chris', endpointId: 'ep_web2', kind: 'human' });
   const registry = new Map([
     ['ep_web', withKeys({ owner_id: 'usr_chris', status: 'active', kind: 'human', key_id: human.key_id, public_key: crypto.createPublicKey(human.public_key_pem) })],
     ['ep_web2', withKeys({ owner_id: 'usr_chris', status: 'active', kind: 'human', key_id: web2.key_id, public_key: crypto.createPublicKey(web2.public_key_pem) })],
     ['ep_claude', { owner_id: 'usr_chris', status: 'active', kind: 'agent' }],
+    ['ep_mate', { owner_id: 'usr_mate', status: 'active', kind: 'human' }],
     ['ep_stranger', { owner_id: 'usr_other', status: 'active', kind: 'human' }],
   ]);
   const repository = createMemoryRepository({ registry });
   for (const id of ['room_1', 'room_2']) {
     await repository.createRoom({ conversationId: id, workspaceId: 'ws_usr_chris', name: id, createdByHumanId: 'usr_chris', ownerEndpointId: 'ep_web', now: NOW });
     await repository.addRoomMember({ conversationId: id, endpointId: 'ep_web2', role: 'member', responseMode: null, addedByHumanId: 'usr_chris', now: NOW });
+    await repository.addRoomMember({ conversationId: id, endpointId: 'ep_mate', role: 'member', responseMode: null, addedByHumanId: 'usr_chris', now: NOW });
     await repository.addRoomMember({ conversationId: id, endpointId: 'ep_claude', role: 'member', responseMode: 'mentions_only', addedByHumanId: 'usr_chris', now: NOW });
   }
   const systemIdentity = createIdentity({ ownerId: 'relay_system', endpointId: 'ep_relay_system', kind: 'system' });
@@ -79,14 +84,15 @@ async function withWorld(fn) {
   const stream = { notify() {}, notifyReceipt() {}, notifyRoom: () => true };
   const base = createRoomHumanSigner({ identity: human, repository });
   const humanSigner = { ...base, signForEndpoint: async (id) => (id === 'ep_web2' ? { privateKey: crypto.createPrivateKey(web2.private_key_pem), endpoint: { owner_id: 'usr_chris', endpoint_id: 'ep_web2', kind: 'human', key_id: web2.key_id } } : base.signForEndpoint(id)) };
-  const server = createRelayServer({ registry, repository, stream, now: () => NOW, roomSystemIdentity: systemIdentity, humanSigner, authenticate: async (request) => principals[request.headers.authorization] ?? null });
+  const server = createRelayServer({ registry, repository, stream, now: () => clock, attachmentLimits, roomSystemIdentity: systemIdentity, humanSigner, authenticate: async (request) => principals[request.headers.authorization] ?? null });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  try { await fn({ port: server.address().port, repository }); } finally { await new Promise((resolve) => server.close(resolve)); }
+  try { await fn({ port: server.address().port, repository, advance: (ms) => { clock = new Date(clock.getTime() + ms); } }); } finally { await new Promise((resolve) => server.close(resolve)); }
 }
 
 const upload = (w, room, body, auth = 'Bearer web', headers = { 'content-type': 'application/octet-stream' }) => raw(w.port, 'POST', `/v1/rooms/${room}/attachments`, auth, { body, headers });
 const fetchAttachment = (w, room, id, auth = 'Bearer web') => raw(w.port, 'GET', `/v1/rooms/${room}/attachments/${id}`, auth);
 const send = (w, room, body, auth = 'Bearer web') => raw(w.port, 'POST', `/v1/rooms/${room}/messages`, auth, { body: { idempotency_key: `k_${crypto.randomUUID()}`, ...body }, headers: { 'content-type': 'application/json' } });
+const discard = (w, room, id, auth = 'Bearer web') => raw(w.port, 'DELETE', `/v1/rooms/${room}/attachments/${id}`, auth);
 const ref = (res) => ({ attachment_id: res.body.attachment_id, media_type: res.body.media_type, bytes: res.body.bytes, sha256: res.body.sha256 });
 
 test('a human member uploads a file and gets the sniffed reference back', async () => {
@@ -121,8 +127,8 @@ test('upload refuses an unsupported type, an empty body, an oversized body, a no
 
 test('upload refuses a file that would take the room past 100 MB', async () => {
   await withWorld(async (w) => {
-    const filler = { attachmentId: `att_${'0'.repeat(32)}`, roomId: 'room_1', uploaderEndpointId: 'ep_web', uploaderHumanId: 'usr_chris', mediaType: 'application/pdf', sha256: 'a'.repeat(64), now: NOW };
-    const bytes = ROOM_ATTACHMENT_ROOM_BYTES_MAX - 4;
+    const filler = { attachmentId: `att_${'0'.repeat(32)}`, roomId: 'room_1', uploaderEndpointId: 'ep_mate', uploaderHumanId: 'usr_mate', mediaType: 'application/pdf', sha256: 'a'.repeat(64), now: NOW };
+    const bytes = ATTACHMENT_LIMITS.roomBytes - 4;
     await w.repository.createRoomAttachment({ ...filler, bytes, content: Buffer.alloc(0) });
     const full = await upload(w, 'room_1', SAMPLES.png);
     assert.equal(full.status, 413);
@@ -248,4 +254,88 @@ test('the reaper removes an unclaimed upload after an hour and keeps attached on
     assert.equal((await fetchAttachment(w, 'room_1', claimed.body.attachment_id)).status, 200);
     assert.equal(await w.repository.claimRoomAttachments({ roomId: 'room_1', senderEndpointId: 'ep_web', messageId: 'm', attachments: [ref(orphan)], now: NOW }), 0);
   });
+});
+
+// Every PNG sample is the same size, so limits are counted in files.
+const FILE = SAMPLES.png.length;
+const limits = (over) => ({ attachmentLimits: { ...ATTACHMENT_LIMITS, ...over } });
+const HOUR = 60 * 60_000;
+
+test('one human is capped across endpoints and another member can still upload', async () => {
+  await withWorld(async (w) => {
+    const first = await upload(w, 'room_1', SAMPLES.png);
+    assert.equal((await send(w, 'room_1', { text: 'x', attachments: [ref(first)] })).status, 201);
+    assert.equal((await upload(w, 'room_1', SAMPLES.png, 'Bearer web2')).status, 201);
+    for (const auth of ['Bearer web', 'Bearer web2']) {
+      const over = await upload(w, 'room_1', SAMPLES.png, auth);
+      assert.equal(over.status, 413, auth);
+      assert.equal(over.body.code, 'USER_ATTACHMENTS_FULL', auth);
+    }
+    assert.equal((await upload(w, 'room_1', SAMPLES.png, 'Bearer mate')).status, 201);
+    assert.equal((await upload(w, 'room_2', SAMPLES.png)).status, 201, 'the cap is per room');
+  }, limits({ userBytes: 2 * FILE }));
+});
+
+test('unsent uploads are capped, and sending one frees the allowance', async () => {
+  await withWorld(async (w) => {
+    const first = await upload(w, 'room_1', SAMPLES.png);
+    const over = await upload(w, 'room_1', SAMPLES.png);
+    assert.equal(over.status, 413);
+    assert.equal(over.body.code, 'ATTACHMENT_PENDING_LIMIT');
+    assert.equal((await send(w, 'room_1', { text: 'x', attachments: [ref(first)] })).status, 201);
+    assert.equal((await upload(w, 'room_1', SAMPLES.png)).status, 201);
+  }, limits({ userPendingBytes: FILE }));
+});
+
+test('an abandoned upload stops counting once it expires, without waiting for the reaper', async () => {
+  await withWorld(async (w) => {
+    const abandoned = await upload(w, 'room_1', SAMPLES.png);
+    w.advance(HOUR);
+    assert.equal((await upload(w, 'room_1', SAMPLES.png, 'Bearer mate')).body.code, 'ROOM_ATTACHMENTS_FULL', 'still live at exactly the limit');
+    w.advance(1);
+    assert.equal((await upload(w, 'room_1', SAMPLES.png, 'Bearer mate')).status, 201);
+    const late = await send(w, 'room_1', { text: 'x', attachments: [ref(abandoned)] });
+    assert.equal(late.status, 400, 'what was not counted cannot be sent');
+  }, limits({ roomBytes: FILE }));
+});
+
+test('retrying a send after the upload expired says to attach the file again', async () => {
+  await withWorld(async (w) => {
+    const up = await upload(w, 'room_1', SAMPLES.png);
+    w.advance(HOUR + 1);
+    await upload(w, 'room_1', SAMPLES.pdf, 'Bearer mate');
+    const res = await send(w, 'room_1', { text: 'x', attachments: [ref(up)] });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.code, 'ATTACHMENT_NOT_FOUND');
+    assert.match(res.body.message, /Unsent uploads expire.*Attach the file again/);
+  });
+});
+
+test('the uploader can discard an unsent upload, which frees its quota', async () => {
+  await withWorld(async (w) => {
+    const up = await upload(w, 'room_1', SAMPLES.png);
+    const id = up.body.attachment_id;
+    for (const auth of ['Bearer web2', 'Bearer mate', 'Bearer stranger']) assert.equal((await discard(w, 'room_1', id, auth)).status, 404, auth);
+    assert.equal((await discard(w, 'room_1', id, 'Bearer claude')).status, 403);
+    assert.equal((await discard(w, 'room_2', id)).status, 404);
+    assert.equal((await upload(w, 'room_1', SAMPLES.png)).body.code, 'ROOM_ATTACHMENTS_FULL');
+    assert.equal((await discard(w, 'room_1', id)).status, 200);
+    assert.equal((await discard(w, 'room_1', id)).status, 404);
+    const next = await upload(w, 'room_1', SAMPLES.png);
+    assert.equal(next.status, 201);
+    assert.equal((await send(w, 'room_1', { text: 'x', attachments: [ref(next)] })).status, 201);
+    assert.equal((await discard(w, 'room_1', next.body.attachment_id)).status, 404, 'a sent file stays');
+    assert.equal((await fetchAttachment(w, 'room_1', next.body.attachment_id)).status, 200);
+  }, limits({ roomBytes: FILE }));
+});
+
+test('the browser listener lets DELETE through for an attachment only', () => {
+  assert.equal(matchPublicRoute('DELETE', '/v1/rooms/room_1/attachments/att_1'), 'rooms');
+  assert.equal(matchPublicRoute('DELETE', '/v1/rooms/room_1/attachments'), null);
+  assert.equal(matchPublicRoute('DELETE', '/v1/rooms/room_1/messages/msg_1'), null);
+});
+
+test('limits come from the environment, and a bad value keeps the default', () => {
+  const read = attachmentLimitsFromEnv({ SIGIL_ATTACHMENT_ROOM_MAX_BYTES: '10', SIGIL_ATTACHMENT_USER_MAX_BYTES: '-1', SIGIL_ATTACHMENT_PENDING_TTL_MS: '5' });
+  assert.deepEqual(read, { ...ATTACHMENT_LIMITS, roomBytes: 10, pendingTtlMs: 5 });
 });

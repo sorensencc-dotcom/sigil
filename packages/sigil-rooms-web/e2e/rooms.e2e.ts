@@ -109,6 +109,11 @@ test('attach a file, send it, and see it in the timeline', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'with-files' })).toBeVisible();
 
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  // Removing an unsent file frees its quota on the relay.
+  await page.getByLabel('Choose attachment').setInputFiles({ name: 'oops.png', mimeType: 'image/png', buffer: png });
+  const discarded = page.waitForResponse((response) => response.request().method() === 'DELETE' && response.url().includes('/attachments/'));
+  await page.getByRole('button', { name: 'Remove oops.png', exact: true }).click();
+  expect((await discarded).status()).toBe(200);
   await page.getByLabel('Choose attachment').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png });
   await page.getByLabel('Message', { exact: true }).fill('with a file');
   await page.getByRole('button', { name: 'Send', exact: true }).click();

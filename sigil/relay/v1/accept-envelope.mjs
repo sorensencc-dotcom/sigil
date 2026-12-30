@@ -440,7 +440,7 @@ async function acceptWithRepository(envelope, options) {
     if (attachments?.length) {
       if (!roomPlan || !allowRoomAttachments) throw reject('INVALID_ENVELOPE', 'Attachments are not accepted here', { field: 'attachments', reason: 'not accepted' });
       const claimed = await repository.claimRoomAttachments({ roomId: envelope.conversation_id, senderEndpointId: envelope.sender.endpoint_id, messageId: envelope.message_id, attachments, now }, client);
-      if (claimed !== attachments.length) throw reject('ATTACHMENT_NOT_FOUND', 'An attachment is missing, already sent, or does not match its upload', { field: 'attachments' });
+      if (claimed !== attachments.length) throw reject('ATTACHMENT_NOT_FOUND', 'An attachment is not available. Unsent uploads expire; it may also have been removed, already sent, or not match its upload. Attach the file again and resend.', { field: 'attachments' });
     }
     const completing = roomPlan ? await assertAgentMayPost(envelope, roomPlan.senderMember, repository, client, { expectedTriggerMessageId: options.expectedTriggerMessageId ?? null, now }) : null;
     // High-risk capability + approval gate already ran once for this
