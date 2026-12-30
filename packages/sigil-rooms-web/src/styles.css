@@ -426,8 +426,8 @@ li[data-kind='event'] .ghost { background: var(--color-paper-2); border-color: v
 .retry { color: var(--color-bad); border-color: color-mix(in oklab, var(--color-bad) 55%, var(--color-paper)); background: transparent; font-size: var(--text-sm); }
 
 /* ── COMPOSER ───────────────────────────────────────────── */
-.composer { position: relative; display: grid; gap: var(--space-xs); width: min(var(--column-max), calc(100% - 2rem)); margin: 0 auto var(--space-sm); padding: var(--space-xs); background: transparent; border: 0; }
-.composer-pill { display: flex; gap: var(--space-xs); align-items: flex-end; padding: var(--space-2xs); background: var(--color-paper-2); border-radius: 999px; }
+.composer { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); width: min(var(--column-max), calc(100% - 2rem)); margin: 0 auto var(--space-sm); padding: var(--space-xs); background: transparent; border: 0; }
+.composer-pill { display: flex; min-width: 0; gap: var(--space-xs); align-items: flex-end; padding: var(--space-2xs); background: var(--color-paper-2); border-radius: 999px; }
 .composer-at { flex: 0 0 auto; min-width: 44px; min-height: 44px; border-radius: 999px; }
 .composer-pill .composer-at:hover:not(:disabled) { background: var(--color-paper-3); }
 .composer textarea { flex: 1; min-width: 0; min-height: 44px; max-height: 10rem; resize: vertical; border: 0; background: transparent; }
