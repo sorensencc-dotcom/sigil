@@ -334,3 +334,36 @@ test('workaround appends one JSON line per note and survives a file without a fi
   assert.throws(() => run('   '), { exitCode: 2 });
   assert.throws(() => runOpsWorkaround([], {}), { exitCode: 2 });
 });
+
+const snapshot = (out) => JSON.parse(fs.readFileSync(path.join(out, 'ops-metrics-room_ops-2026-12-24.json'), 'utf8'));
+const down = () => fakeDb({ fail: Object.assign(new Error('down'), { code: 'ECONNREFUSED' }) });
+
+test('metrics: --out-dir writes one dated JSON snapshot per UTC day and a rerun replaces it', async (t) => {
+  const out = path.join(tmp(t), 'nested', 'snapshots');
+  const first = await report(t, { args: ['--out-dir', out] });
+  assert.equal(first.code, 0);
+  assert.deepEqual(snapshot(out), first.json, 'stdout stays one JSON document');
+  const second = await metrics(t, { db: fakeDb({ rows: { messages: [{ day: '2026-12-23', conversation: 2, reports: 1 }] } }), args: ['--out-dir', out] });
+  assert.match(second.text, /Snapshot written: .*ops-metrics-room_ops-2026-12-24\.json/);
+  assert.deepEqual(snapshot(out).messages, { conversation: 2, reports: 1 });
+  assert.equal(fs.readdirSync(out).length, 1);
+});
+
+test('metrics: a database failure records unknown for a new day but never replaces that day\'s snapshot', async (t) => {
+  const out = tmp(t);
+  const failed = await metrics(t, { db: down(), args: ['--out-dir', out] });
+  assert.equal(failed.code, 1);
+  assert.equal(snapshot(out).messages, UNKNOWN);
+  await metrics(t, { args: ['--out-dir', out] });
+  assert.equal(snapshot(out).database.ok, true);
+  const again = await metrics(t, { db: down(), args: ['--out-dir', out] });
+  assert.equal(again.code, 1);
+  assert.match(again.text, /Snapshot kept/);
+  assert.equal(snapshot(out).database.ok, true);
+});
+
+test('metrics: an unknown room writes no snapshot', async (t) => {
+  const out = tmp(t);
+  await assert.rejects(metrics(t, { db: fakeDb({ room: false }), args: ['--out-dir', out] }), { exitCode: 1 });
+  assert.deepEqual(fs.readdirSync(out), []);
+});

@@ -155,7 +155,7 @@ Commands:
   backup list | restore | drill [options]                  List backups; restore one into an empty database; or run the restore drill (restore into a *_drill database, export and verify every room, record the result)
   health check [--service-config path] [--relay-url url] [--public-url url]... [--json]
                                                             Relay health, dead letters, relay_jobs backlog and backup age; alerts a webhook and pings a heartbeat URL. Exit 0: all passed. Exit 1: a check failed
-  ops metrics --room id [--days 30] [--service-config path] [--database-url url] [--json]
+  ops metrics --room id [--days 30] [--service-config path] [--database-url url] [--out-dir dir] [--json]
                                                             Report the 30-day daily-use figures for one room. Exit 0: report printed. Exit 1: the database could not be read, or there is no such room. Exit 2: usage
   ops workaround --note text [--workarounds path]
                                                             Record a time we went around Sigil to get something done
