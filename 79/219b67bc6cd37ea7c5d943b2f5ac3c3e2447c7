@@ -1,0 +1,19 @@
+.github/workflows/ci.yml
+  s_969d52943c3aca::t_db6ee113306053 13-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "79219b67bc6cd37ea7c5d943b2f5ac3c3e2447c7",
+  "prompts": {},
+  "sessions": {
+    "s_969d52943c3aca": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d187672f-3649-45a1-b820-8753219a46c9",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
