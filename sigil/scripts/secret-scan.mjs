@@ -24,7 +24,10 @@ const GIT_OPTIONS = { encoding: 'utf8', maxBuffer: Infinity };
 
 function stagedFiles() {
   // -z keeps non-ASCII names unquoted. Submodule entries have no content to show.
-  return execFileSync('git', ['diff', '--cached', '--name-only', '-z', '--ignore-submodules=all', '--diff-filter=ACM'], GIT_OPTIONS)
+  // R and T: a file renamed and edited in one commit, or one whose type changed
+  // (a symlink replaced by a file), carries new content too. -z lists a rename's
+  // new path only with --name-only.
+  return execFileSync('git', ['diff', '--cached', '--name-only', '-z', '--ignore-submodules=all', '--diff-filter=ACMRT'], GIT_OPTIONS)
     .split('\0')
     .filter(Boolean)
     .filter((f) => !/\.(png|jpg|jpeg|gif|ico|lock)$/i.test(f));
