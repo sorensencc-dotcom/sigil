@@ -330,6 +330,39 @@ describe('Composer attachments (#276)', () => {
     expect(screen.queryByText('slow.png')).not.toBeInTheDocument();
   });
 
+  it('discards unsent uploads when the composer goes away, including one still uploading', async () => {
+    const ref = (id: string) => ({ attachment_id: id, media_type: 'image/png', bytes: 2, sha256: 'e'.repeat(64) });
+    let finishUpload!: (value: ReturnType<typeof ref>) => void;
+    const uploadAttachment = vi
+      .fn()
+      .mockResolvedValueOnce(ref('att_left'))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishUpload = resolve; }));
+    const discardAttachment = vi.fn(async () => {});
+    const { unmount } = renderWithClient(<Composer roomId="room_1" send={() => {}} disabledReason={null} />, { uploadAttachment, discardAttachment });
+    const file = (name: string) => new File([new Uint8Array([1, 2])], name, { type: 'image/png' });
+
+    await userEvent.upload(screen.getByLabelText('Choose attachment'), file('left.png'));
+    await waitFor(() => expect(screen.queryByText('Uploading…')).not.toBeInTheDocument());
+    await userEvent.upload(screen.getByLabelText('Choose attachment'), file('slow.png'));
+    unmount();
+    expect(discardAttachment).toHaveBeenCalledWith('room_1', 'att_left');
+    await act(async () => finishUpload(ref('att_slow')));
+    expect(discardAttachment).toHaveBeenCalledWith('room_1', 'att_slow');
+  });
+
+  it('does not discard files that were sent', async () => {
+    const ref = { attachment_id: 'att_sent', media_type: 'image/png', bytes: 2, sha256: 'f'.repeat(64) };
+    const discardAttachment = vi.fn(async () => {});
+    const send = vi.fn();
+    const { unmount } = renderWithClient(<Composer roomId="room_1" send={send} disabledReason={null} />, { uploadAttachment: vi.fn(async () => ref), discardAttachment });
+    await userEvent.upload(screen.getByLabelText('Choose attachment'), new File([new Uint8Array([1, 2])], 'sent.png', { type: 'image/png' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(send).toHaveBeenCalledWith('', [ref]);
+    unmount();
+    expect(discardAttachment).not.toHaveBeenCalled();
+  });
+
   it('keeps a failed file visible after sending the rest, so it is not dropped silently', async () => {
     const send = vi.fn();
     renderWithClient(<Composer roomId="room_1" send={send} disabledReason={null} />, { uploadAttachment: vi.fn() });

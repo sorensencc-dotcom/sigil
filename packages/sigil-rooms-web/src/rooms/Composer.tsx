@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import type { Member } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -114,6 +114,19 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   // Uploads removed before the relay answered; their files are discarded when it does.
   const removedUploads = useRef(new Set<string>());
+  // Latest list and client for the unmount cleanup below.
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+  const clientRef = useRef(client);
+  clientRef.current = client;
+  // Leaving the room or closing the thread drops unsent files. Discard them so they
+  // stop counting against the sender's unsent-upload limit right away, not after an hour.
+  useEffect(() => () => {
+    for (const item of attachmentsRef.current) {
+      if (item.status === 'uploading') removedUploads.current.add(item.localId);
+      else if (item.status === 'ready' && item.ref) void clientRef.current?.discardAttachment?.(item.roomId, item.ref.attachment_id).catch(() => {});
+    }
+  }, []);
   const disabled = disabledReason !== null;
   const canAttach = Boolean(roomId && client?.uploadAttachment);
   const uploading = attachments.some((item) => item.status === 'uploading');
@@ -149,7 +162,7 @@ export function Composer({
   }
   // Best effort: the relay expires an unsent upload anyway.
   function discard(uploadRoomId: string, ref: AttachmentRef) {
-    void client?.discardAttachment?.(uploadRoomId, ref.attachment_id).catch(() => {});
+    void clientRef.current?.discardAttachment?.(uploadRoomId, ref.attachment_id).catch(() => {});
   }
   function removeAttachment(item: PendingAttachment) {
     if (item.status === 'uploading') removedUploads.current.add(item.localId);
