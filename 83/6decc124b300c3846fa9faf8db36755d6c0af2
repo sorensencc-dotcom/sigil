@@ -1,0 +1,30 @@
+sigil/cli/agent-daemon.mjs
+  h_5c172e9b435f5a 12,233,252
+sigil/contracts/v1/task-result-schema.mjs
+  h_5c172e9b435f5a 3,15-30,33-39
+sigil/contracts/v1/trace-context.mjs
+  h_5c172e9b435f5a 1-127
+sigil/contracts/v1/trace-context.test.mjs
+  h_5c172e9b435f5a 1-67
+sigil/migrations/055_merge_queue.sql
+  h_5c172e9b435f5a 1-31
+sigil/relay/v1/accept-envelope.mjs
+  h_5c172e9b435f5a 12-13,497-519
+sigil/relay/v1/merge-queue.mjs
+  h_5c172e9b435f5a 1-195
+sigil/relay/v1/merge-queue.test.mjs
+  h_5c172e9b435f5a 1-103
+sigil/relay/v1/validate-envelope.mjs
+  h_5c172e9b435f5a 8,119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "836decc124b300c3846fa9faf8db36755d6c0af2",
+  "prompts": {},
+  "humans": {
+    "h_5c172e9b435f5a": {
+      "author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
