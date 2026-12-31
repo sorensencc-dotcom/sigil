@@ -226,11 +226,22 @@ export async function runSuitesSequentially(files, { runSuite = defaultRunSuite,
   return results;
 }
 
+export async function defaultResetWorkerSchema(workerConnectionString) {
+  assertDisposableTestDatabase(workerConnectionString);
+  const pool = new pg.Pool({ connectionString: workerConnectionString, max: 1 });
+  try {
+    await pool.query('DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;');
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
 export async function runSuitesInParallel(files, {
   concurrency = resolveConcurrency(files.length),
   baseConnectionString,
   createWorkerDb = defaultCreateWorkerDb,
   dropWorkerDb = defaultDropWorkerDb,
+  resetWorkerSchema = createWorkerDb === defaultCreateWorkerDb ? defaultResetWorkerSchema : null,
   runSuite = defaultRunSuite,
   env = process.env,
 } = {}) {
@@ -272,9 +283,14 @@ export async function runSuitesInParallel(files, {
     // are still running when a sibling rejects.
     const workers = await Promise.allSettled(workerUrls.map(async (workerUrl) => {
       const workerEnv = { ...env, SIGIL_TEST_DATABASE_URL: workerUrl };
+      let ranOnWorker = false;
       while (true) {
         const idx = nextIndex++;
         if (idx >= files.length) break;
+        if (ranOnWorker && resetWorkerSchema) {
+          await resetWorkerSchema(workerUrl);
+        }
+        ranOnWorker = true;
         results[idx] = await runSuite(files[idx], workerEnv, { bufferOutput: true });
       }
     }));

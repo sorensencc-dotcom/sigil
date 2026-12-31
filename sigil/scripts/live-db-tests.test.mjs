@@ -270,3 +270,23 @@ test('resolveConcurrency respects SIGIL_LIVE_CONCURRENCY and caps at filesCount'
   const auto = resolveConcurrency(100, {});
   assert.ok(auto >= 1 && auto <= 8);
 });
+
+test('runSuitesInParallel resets worker schema between suites on the same worker', async () => {
+  const resets = [];
+  const runs = [];
+  await runSuitesInParallel(['a.test.mjs', 'b.test.mjs', 'c.test.mjs', 'd.test.mjs'], {
+    concurrency: 2,
+    baseConnectionString: 'postgres://localhost:5432/sigil_test',
+    createWorkerDb: async () => {},
+    dropWorkerDb: async () => {},
+    resetWorkerSchema: async (workerUrl) => {
+      resets.push(new URL(workerUrl).pathname);
+    },
+    runSuite: async (file, workerEnv) => {
+      runs.push(`${file}:${new URL(workerEnv.SIGIL_TEST_DATABASE_URL).pathname}`);
+      return { file, code: 0, summary: { tests: 1, suites: 0, pass: 1, fail: 0, cancelled: 0, skipped: 0, todo: 0 } };
+    },
+  });
+  assert.equal(runs.length, 4);
+  assert.equal(resets.length, 2);
+});
