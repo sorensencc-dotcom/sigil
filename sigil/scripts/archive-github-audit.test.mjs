@@ -35,6 +35,18 @@ test('parseArgs reads flags and env defaults', () => {
   assert.throws(() => parseArgs([], {}), /Missing output directory/);
 });
 
+function fakePages(endpoints) {
+  return (endpoint) => {
+    endpoints.push(endpoint);
+    if (endpoint.includes('/actions/runs')) {
+      return [{ total_count: 3, workflow_runs: [{ id: 1 }, { id: 2 }] }, { total_count: 3, workflow_runs: [{ id: 3 }] }];
+    }
+    if (endpoint.includes('/traffic/clones')) return [{ count: 4, uniques: 2, clones: [] }];
+    if (endpoint.includes('/activity')) return [[{ id: 'a1' }], [{ id: 'a2' }]];
+    return [[{ id: endpoint }]];
+  };
+}
+
 test('archiveGithubAudit writes snapshot and prunes files older than keepDays', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigil-gh-audit-'));
   try {
@@ -48,24 +60,63 @@ test('archiveGithubAudit writes snapshot and prunes files older than keepDays', 
       outDir: tmpDir,
       keepDays: 35,
       now: new Date('2026-12-30T14:00:00.000Z'),
-      fetchJson: (endpoint) => {
-        endpoints.push(endpoint);
-        if (endpoint.includes('/actions/runs')) return { workflow_runs: [{ id: 1 }] };
-        return [{ id: endpoint }];
-      },
+      fetchPages: fakePages(endpoints),
     });
 
-    assert.equal(endpoints.length, 4);
+    assert.deepEqual(endpoints, [
+      'repos/sorensencc-dotcom/sigil/activity?per_page=100&time_period=week',
+      'repos/sorensencc-dotcom/sigil/traffic/clones?per=day',
+      'repos/sorensencc-dotcom/sigil/keys?per_page=100',
+      'repos/sorensencc-dotcom/sigil/hooks?per_page=100',
+      'repos/sorensencc-dotcom/sigil/actions/runs?per_page=100&created=%3E%3D2026-12-27',
+    ]);
     assert.equal(path.basename(result.targetPath), 'github-audit-2026-12-30.json');
     assert.deepEqual(result.pruned, ['github-audit-2026-10-01.json']);
+    assert.deepEqual(result.counts, { activity: 2, keys: 1, hooks: 1, workflowRuns: 3 });
     assert.ok(fs.existsSync(path.join(tmpDir, 'github-audit-2026-12-20.json')));
     assert.ok(fs.existsSync(path.join(tmpDir, 'unrelated.json')));
 
     const saved = JSON.parse(fs.readFileSync(result.targetPath, 'utf8'));
-    assert.equal(saved.schema, 'sigil.github-audit.v1');
+    assert.equal(saved.schema, 'sigil.github-audit.v2');
     assert.equal(saved.repo, 'sorensencc-dotcom/sigil');
     assert.equal(saved.keepDays, 35);
-    assert.deepEqual(saved.workflowRuns, [{ id: 1 }]);
+    assert.equal(saved.workflowRunsSince, '2026-12-27');
+    // Every page is kept, not just the first.
+    assert.deepEqual(saved.activity, [{ id: 'a1' }, { id: 'a2' }]);
+    assert.deepEqual(saved.workflowRuns, [{ id: 1 }, { id: 2 }, { id: 3 }]);
+    assert.deepEqual(saved.clones, { count: 4, uniques: 2, clones: [] });
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('archiveGithubAudit writes and prunes nothing when an endpoint fails', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigil-gh-audit-fail-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'github-audit-2026-10-01.json'), '{}');
+    const pages = fakePages([]);
+    assert.throws(() => archiveGithubAudit({
+      outDir: tmpDir,
+      now: new Date('2026-12-30T14:00:00.000Z'),
+      fetchPages: (endpoint) => {
+        if (endpoint.includes('/hooks')) throw new Error('HTTP 404: Not Found');
+        return pages(endpoint);
+      },
+    }), /HTTP 404/);
+    assert.deepEqual(fs.readdirSync(tmpDir), ['github-audit-2026-10-01.json']);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('archiveGithubAudit refuses a runs page without workflow_runs', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigil-gh-audit-shape-'));
+  try {
+    assert.throws(() => archiveGithubAudit({
+      outDir: tmpDir,
+      fetchPages: (endpoint) => (endpoint.includes('/actions/runs') ? [{ message: 'Bad' }] : [[]]),
+    }), /Expected workflow_runs/);
+    assert.deepEqual(fs.readdirSync(tmpDir), []);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

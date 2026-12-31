@@ -9,6 +9,11 @@ const DEFAULT_KEEP_DAYS = 35;
 const MIN_KEEP_DAYS = 31;
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const SNAPSHOT_FILE_RE = /^github-audit-(\d{4}-\d{2}-\d{2})\.json$/;
+// Each daily snapshot overlaps the ones before it, so a missed day loses nothing:
+// activity covers the last week (GitHub's time_period=week) and workflow runs
+// the last RUN_LOOKBACK_DAYS days. Clone counts come from GitHub's 14-day traffic window.
+const RUN_LOOKBACK_DAYS = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Validate an owner/repo slug. */
 export function validateRepo(repo) {
@@ -59,13 +64,39 @@ export function parseArgs(argv, env = process.env) {
   };
 }
 
-function defaultFetchJson(endpoint) {
-  const stdout = execFileSync('gh', ['api', endpoint], {
+// Paginated output for a week of activity and a few days of CI runs can pass
+// execFileSync's 1 MB default and end the run with ENOBUFS.
+const GH_MAX_BUFFER = 256 * 1024 * 1024;
+
+/**
+ * Fetch every page of a GitHub API endpoint with `gh api --paginate --slurp`
+ * (gh 2.48 or later), which follows the Link header, so cursor-paged endpoints
+ * such as /activity work too. Returns the array of page bodies.
+ */
+function defaultFetchPages(endpoint) {
+  const stdout = execFileSync('gh', ['api', '--paginate', '--slurp', endpoint], {
     encoding: 'utf8',
     windowsHide: true,
+    maxBuffer: GH_MAX_BUFFER,
     env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
   });
-  return JSON.parse(stdout);
+  const pages = JSON.parse(stdout);
+  if (!Array.isArray(pages)) throw new Error(`gh api --slurp returned a non-array for ${endpoint}`);
+  return pages;
+}
+
+function flattenArrayPages(pages, endpoint) {
+  return pages.flatMap((page) => {
+    if (!Array.isArray(page)) throw new Error(`Expected an array page from ${endpoint}`);
+    return page;
+  });
+}
+
+function flattenRunPages(pages, endpoint) {
+  return pages.flatMap((page) => {
+    if (!Array.isArray(page?.workflow_runs)) throw new Error(`Expected workflow_runs from ${endpoint}`);
+    return page.workflow_runs;
+  });
 }
 
 /** Remove snapshot files older than keepDays relative to now. */
@@ -85,8 +116,13 @@ export function pruneOldSnapshots(outDir, keepDays, now = new Date()) {
 }
 
 /**
- * Snapshot GitHub repo activity, deploy keys, webhooks, and recent workflow runs
- * to outDir/github-audit-YYYY-MM-DD.json and prune snapshots older than keepDays.
+ * Snapshot GitHub repo activity (pushes and branch changes for the last week),
+ * clone counts for the last 14 days, deploy keys, webhooks, and workflow runs
+ * from the last RUN_LOOKBACK_DAYS days to outDir/github-audit-YYYY-MM-DD.json,
+ * then prune snapshots older than keepDays. Every endpoint is read in full
+ * before anything is written, and pruning runs only after the new snapshot is
+ * on disk. Webhooks and deploy keys need an admin token; clone traffic needs
+ * push access.
  */
 export function archiveGithubAudit(options) {
   const repo = validateRepo(options.repo ?? DEFAULT_REPO);
@@ -95,38 +131,56 @@ export function archiveGithubAudit(options) {
   if (!outDir) throw new Error('outDir is required');
 
   const now = options.now instanceof Date ? options.now : new Date();
-  const fetchJson = options.fetchJson ?? defaultFetchJson;
+  const fetchPages = options.fetchPages ?? defaultFetchPages;
+  const runsSince = new Date(now.getTime() - RUN_LOOKBACK_DAYS * DAY_MS).toISOString().slice(0, 10);
 
-  const activity = fetchJson(`repos/${repo}/activity?per_page=100`);
-  const keys = fetchJson(`repos/${repo}/keys`);
-  const hooks = fetchJson(`repos/${repo}/hooks`);
-  const runsPayload = fetchJson(`repos/${repo}/actions/runs?per_page=30`);
+  const endpoints = {
+    activity: `repos/${repo}/activity?per_page=100&time_period=week`,
+    clones: `repos/${repo}/traffic/clones?per=day`,
+    keys: `repos/${repo}/keys?per_page=100`,
+    hooks: `repos/${repo}/hooks?per_page=100`,
+    runs: `repos/${repo}/actions/runs?per_page=100&created=${encodeURIComponent(`>=${runsSince}`)}`,
+  };
+
+  const activity = flattenArrayPages(fetchPages(endpoints.activity), endpoints.activity);
+  const clonePages = fetchPages(endpoints.clones);
+  const clones = clonePages.length === 1 ? clonePages[0] : clonePages;
+  const keys = flattenArrayPages(fetchPages(endpoints.keys), endpoints.keys);
+  const hooks = flattenArrayPages(fetchPages(endpoints.hooks), endpoints.hooks);
+  const workflowRuns = flattenRunPages(fetchPages(endpoints.runs), endpoints.runs);
 
   const dateStamp = now.toISOString().slice(0, 10);
   const targetPath = path.join(outDir, `github-audit-${dateStamp}.json`);
 
   const snapshot = {
-    schema: 'sigil.github-audit.v1',
+    schema: 'sigil.github-audit.v2',
     capturedAt: now.toISOString(),
     repo,
     keepDays,
+    workflowRunsSince: runsSince,
     activity,
+    clones,
     keys,
     hooks,
-    workflowRuns: Array.isArray(runsPayload?.workflow_runs) ? runsPayload.workflow_runs : runsPayload,
+    workflowRuns,
   };
 
   writeFileAtomicSync(targetPath, `${JSON.stringify(snapshot, null, 2)}\n`);
 
   const pruned = pruneOldSnapshots(outDir, keepDays, now);
-  return { targetPath, pruned, counts: { activity: activity.length, keys: keys.length, hooks: hooks.length } };
+  return {
+    targetPath,
+    pruned,
+    counts: { activity: activity.length, keys: keys.length, hooks: hooks.length, workflowRuns: workflowRuns.length },
+  };
 }
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     process.stdout.write(
-      'Usage: node sigil/scripts/archive-github-audit.mjs --out-dir <path> [--repo owner/repo] [--keep-days 35]\n',
+      'Usage: node sigil/scripts/archive-github-audit.mjs --out-dir <path> [--repo owner/repo] [--keep-days 35]\n' +
+        'Needs gh 2.48 or later, signed in with admin access to the repository.\n',
     );
     return;
   }
