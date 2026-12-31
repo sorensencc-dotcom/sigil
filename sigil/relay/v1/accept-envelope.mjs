@@ -9,6 +9,8 @@ import { writeRejectionAudit } from './rejection-audit.mjs';
 import { decideRoute, buildForwardRequest, signForwardRequest, postForward } from './federation-router.mjs';
 import { enforceCapabilityRiskGate } from './capability-risk-gate.mjs';
 import { entryFromMap, keyVerifies, lookupTrustedEntry } from './trusted-endpoint.mjs';
+import { enqueueCompletedTaskResult } from './merge-queue.mjs';
+import { emitOtelSpan } from '../../contracts/v1/trace-context.mjs';
 
 // Rejection codes that represent a real, attributable security-relevant
 // rejection worth auditing (design §9, round 3 blocker 5). A malformed-JSON
@@ -492,6 +494,29 @@ async function acceptWithRepository(envelope, options) {
       && roomPlan.senderMember?.response_mode === 'report_only'
     );
     const persisted = await repository.persistAcceptedEnvelope({ envelope, ...result, canonical_bytes: signedBytes(envelope), action_hash: result.canonical_hash, streamSeq, roomSeq, roomFanout, reportPost }, client);
+    if (envelope.message_type === 'task.result' && !persisted?.duplicate) {
+      const mergeTarget = options.mergeQueue ?? (typeof repository.enqueueMergeQueue === 'function' ? repository : null);
+      if (mergeTarget) {
+        await enqueueCompletedTaskResult(mergeTarget, envelope, { now });
+      }
+    }
+    if (envelope.trace && !persisted?.duplicate) {
+      await emitOtelSpan({
+        endpoint: options.otelEndpoint,
+        spanName: `sigil.relay.accept.${envelope.message_type}`,
+        trace: envelope.trace,
+        startTimeMs: now instanceof Date ? now.getTime() : Date.now(),
+        endTimeMs: Date.now(),
+        attributes: {
+          'sigil.message_id': envelope.message_id,
+          'sigil.conversation_id': envelope.conversation_id,
+          'sigil.message_type': envelope.message_type,
+          'sigil.task_id': envelope.body?.task_id,
+          'sigil.sender_endpoint_id': envelope.sender?.endpoint_id,
+          'sigil.recipient_endpoint_id': envelope.recipient?.endpoint_id,
+        },
+      });
+    }
     if (room && envelope.message_type === 'room.message' && !persisted?.duplicate) {
       await notifyRoomHumans({ repository, stream: options.stream, registered: options.registered, client, roomId: envelope.conversation_id, roomSeq, changed: 'messages', logger: options.logger });
     }

@@ -5,6 +5,7 @@ import { validateTaskResultBody } from '../../contracts/v1/task-result-schema.mj
 import { validateSessionResendRequestBody } from '../../contracts/v1/session-resend-request-schema.mjs';
 import { validateRoomMessageBody } from '../../contracts/v1/room-message-schema.mjs';
 import { isHandoffBody, validateHandoffBody } from '../../contracts/v1/handoff-body-schema.mjs';
+import { validateTraceContext } from '../../contracts/v1/trace-context.mjs';
 import { isAncestorScope } from './scope.mjs';
 import { parseFederatedId, isLocalDomain } from './federated-id.mjs';
 import { keyVerifies } from './trusted-endpoint.mjs';
@@ -115,6 +116,7 @@ export function validateEnvelope(envelope, { now = new Date(), registered = new 
   if (hasRecipient) checkRecipientLocality(envelope, relayDomain);
   if (hasBroadcast && (typeof broadcastAuthorizer !== 'function' || !broadcastAuthorizer(envelope.broadcast_scope, envelope))) throw reject('ROUTE_NOT_AUTHORIZED', 'Broadcast scope is not authorized for this conversation');
   if (!Array.isArray(envelope.context_refs) || !Array.isArray(envelope.capabilities)) throw reject('INVALID_ENVELOPE', 'context_refs and capabilities must be arrays');
+  if ('trace' in envelope && envelope.trace !== undefined && envelope.trace !== null) validateTraceContext(envelope.trace);
   if (envelope.message_type === 'task.request') validateTaskRequestBody(envelope.body);
   if (envelope.message_type === 'task.result') validateTaskResultBody(envelope.body);
   if ((envelope.message_type === 'task.request' || envelope.message_type === 'task.result') && isHandoffBody(envelope.body)) validateHandoffBody(envelope.body);

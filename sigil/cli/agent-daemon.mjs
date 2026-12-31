@@ -9,6 +9,7 @@ import { ConnectorDatabase } from '../connectors/v1/connector-db-adapter.mjs';
 import { agentEnv } from '../bridges/v1/cli-runner.mjs';
 import { identityKeys } from './identity.mjs';
 import { logHop } from '../relay/v1/hop-log.mjs';
+import { deriveChildTraceContext } from '../contracts/v1/trace-context.mjs';
 import {
   createEphemeralWorkerCredential,
   createTaskBudgetGuard,
@@ -229,6 +230,7 @@ export function createAgentDaemon({
         const taskResult = await executeWorker(envelope.body);
         if (autoReply && envelope.sender?.endpoint_id) {
           const now = new Date();
+          const childTrace = deriveChildTraceContext(envelope.trace);
           const unsignedReply = {
             protocol: 'sigil/1',
             message_id: `msg_${crypto.randomUUID()}`,
@@ -247,6 +249,7 @@ export function createAgentDaemon({
             body: taskResult,
             context_refs: [],
             capabilities: [],
+            ...(childTrace ? { trace: childTrace } : {}),
             idempotency_key: `reply_${envelope.message_id}`,
             created_at: now.toISOString(),
             expires_at: new Date(now.getTime() + 24 * 3600_000).toISOString(),
