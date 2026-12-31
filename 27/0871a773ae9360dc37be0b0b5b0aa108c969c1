@@ -1,0 +1,57 @@
+.github/workflows/ci.yml
+  s_fc51f67b23386f::t_a1d7d2b3984cbb 42-43,49,85-87,109-117,125,129,146-148,170-178,246,287
+package.json
+  s_949070ec76ac96::t_bf5819b36a3507 55,118,122-124
+packages/sigil-rooms-web/package.json
+  s_fc51f67b23386f::t_0c976fed70ba4e 15
+packages/sigil-rooms-web/src/App.spec.tsx
+  s_fc51f67b23386f::t_e2d2e5a3cc65ea 18,144,176-177
+packages/sigil-rooms-web/src/live/useLive.spec.tsx
+  s_fc51f67b23386f::t_30678f29862afd 2,119
+packages/sigil-rooms-web/src/pages/pages.spec.tsx
+  s_fc51f67b23386f::t_559ab677b7ceac 64-65,81,167-170,172-173,175,179-180,182
+packages/sigil-rooms-web/vite.config.ts
+  s_fc51f67b23386f::t_79e8d584a6eaa3 20-21
+sigil/scripts/ci-changed-tests.mjs
+  s_e8de43d23eab13::t_d9f7b638390635 1-292
+sigil/scripts/ci-changed-tests.test.mjs
+  s_e8de43d23eab13::t_487d38d8e613c7 1-86
+sigil/scripts/ci-changes.mjs
+  s_fc51f67b23386f::t_b604144ac7e3f4 8-40,49-50
+sigil/scripts/ci-changes.test.mjs
+  s_fc51f67b23386f::t_0bce888ef6af17 12-14,18-20,23-35,41-43,47-56,71-76
+verify/pre-push-gate/PrePushGate.tla
+  s_fc51f67b23386f::t_a21daadbe6c651 24-25,27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "270871a773ae9360dc37be0b0b5b0aa108c969c1",
+  "prompts": {},
+  "sessions": {
+    "s_949070ec76ac96": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1308a937-2241-4fca-bee4-c45fc0001465",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_e8de43d23eab13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ca56-1d85-7150-834c-b7d8d74d0c66",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    },
+    "s_fc51f67b23386f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ca56-0450-7cd2-8728-529fc42cb359",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
