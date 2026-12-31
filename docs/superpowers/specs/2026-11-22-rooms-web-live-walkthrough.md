@@ -38,7 +38,7 @@ The JavaScript bundles have the same length (295054 bytes). The CSS differs by s
 
 **Effect.** On a wide window the live client lets each card grow to 85% of the pane, so rows stretch across the screen. Main caps them at 704 px. If the "tired" feeling came from looking at the live client, part of it is this stale CSS.
 
-**Fix.** Rebuild and restart: run `npm run build` in `packages/sigil-rooms-web` of `C:\dev\sigil-repo`, then run `sigil service stop` and `sigil service start` (or restart the `SigilStack_rooms-web` task) so the process serves the new `dist`. The scheduled task serves `dist` as built, so a merge to main does not reach the running client by itself. Do this before judging the redesign against the live UI.
+**Fix.** Rebuild and restart: run `npm run build` in `packages/sigil-rooms-web` of `C:\dev\sigil-repo`, then restart rooms-web so the process serves the new `dist`. On the live Windows host that is the NSSM service (`Restart-Service SigilStack_rooms-web` from an elevated PowerShell); do not run `sigil service stop` there or start the deprecated `SigilStack_*` scheduled tasks (see `scripts/windows/README.md`). Elsewhere, use `sigil service stop` and `sigil service start`. The running process serves `dist` as built, so a merge to main does not reach the running client by itself. Do this before judging the redesign against the live UI.
 
 **Docs drift.** `AGENTS.md` lists the relay at port 8765. The running relay is on 8791 (stream 8792, ingress 8796, public 8797), from `.sigil/service.json`.
 

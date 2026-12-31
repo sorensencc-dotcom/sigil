@@ -59,3 +59,28 @@ test('ignores a staged submodule entry, which has no content to scan', () => {
   });
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('blocks a key added to a file renamed in the same commit', () => {
+  const body = `${'line\n'.repeat(40)}`;
+  const result = scan({ 'old.txt': body }, (git) => {
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'base');
+    git('mv', 'old.txt', 'new.txt');
+    fs.appendFileSync(path.join(git('rev-parse', '--show-toplevel').trim(), 'new.txt'), `${KEY}\n`);
+    git('add', 'new.txt');
+    assert.match(git('diff', '--cached', '--name-status'), /^R\d+\told\.txt\tnew\.txt$/m);
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /new\.txt: aws-access-key-id/);
+});
+
+test('blocks a key in a file that replaced a symlink', () => {
+  const result = scan({ 'small.txt': 'hello\n' }, (git) => {
+    git('update-index', '--add', '--cacheinfo', `120000,${git('hash-object', '-w', 'small.txt').trim()},link`);
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'base');
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: git('rev-parse', '--show-toplevel').trim(), env, input: `${KEY}\n`, encoding: 'utf8' }).trim();
+    git('update-index', '--cacheinfo', `100644,${blob},link`);
+    assert.match(git('diff', '--cached', '--name-status'), /^T\tlink$/m);
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /link: aws-access-key-id/);
+});
