@@ -115,12 +115,9 @@
     "libp2p": "3.3.11",
     "pg": "8.22.0",
     "svix": "2.5.0",
-    "ws": "^8.23.4"
+    "ws": "8.21.3"
   },
   "devDependencies": {
     "fast-check": "4.11.1"
-  },
-  "allowScripts": {
-    "better-sqlite3@13.0.3": true
   }
 }
