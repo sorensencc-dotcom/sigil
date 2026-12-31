@@ -147,7 +147,7 @@ export async function startDisposablePostgres({
 
     let initRes;
     try {
-      initRes = await run(initdbBin, ['-D', dataDir, '-U', 'sigil', '--auth=trust', '-E', 'UTF8']);
+      initRes = await run(initdbBin, ['-D', dataDir, '-U', 'sigil', '--auth=trust', '-E', 'UTF8', '--no-sync']);
     } catch {
       throw new Error('initdb failed');
     }
@@ -161,7 +161,7 @@ export async function startDisposablePostgres({
         '-D',
         dataDir,
         '-o',
-        `-p ${port} -k ${dir} -c listen_addresses=127.0.0.1`,
+        `-p ${port} -k ${dir} -c listen_addresses=127.0.0.1 -c fsync=off -c synchronous_commit=off -c full_page_writes=off`,
         '-l',
         logFile,
         '-w',

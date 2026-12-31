@@ -15,6 +15,7 @@ function stubFetch(config: unknown, me: { status: number; body?: unknown }, room
       if (url.includes('/v1/rooms/room_1/messages')) return new Response(JSON.stringify({ items: [], next_after_seq: 0 }), { status: 200 });
       if (url === '/v1/boards') return new Response(JSON.stringify({ items: [] }), { status: 200 });
       if (url === '/v1/me/contacts') return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      if (url === '/v1/join-requests' || url.includes('/approvals')) return new Response(JSON.stringify({ items: [] }), { status: 200 });
       return new Response('{}', { status: 200 });
     }),
   );
@@ -140,7 +141,7 @@ describe('App', () => {
       if (url === '/v1/mentions') return json({ code: 'OK', items: [{ conversation_id: 'room_1', message_id: 'm1', room_seq: '1', sender_endpoint_id: 'ep_claude', text: 'look @ep' }] });
       if (url.includes('/v1/rooms/room_1/invocations?status=')) return json({ items: [] });
       if (url.startsWith('/v1/rooms/room_1/messages')) return json({ code: 'OK', items: [message], next_after_seq: '1' });
-      if (url === '/v1/rooms/room_1/members' || url === '/v1/me/contacts') return json({ items: [] });
+      if (url === '/v1/rooms/room_1/members' || url === '/v1/me/contacts' || url === '/v1/join-requests' || url.includes('/approvals')) return json({ items: [] });
       return json({});
     }));
     render(<App />);
@@ -172,7 +173,8 @@ describe('App', () => {
       if (url === '/v1/auth/me') return new Response(JSON.stringify({ human_id: 'h', endpoint_id: 'ep_h', display_name: 'Ada', is_operator: false }), { status: 200 });
       if (url === '/v1/rooms') return new Response(JSON.stringify({ items: [{ conversation_id: 'room_1', workspace_id: 'w', name: 'Room 1', description: null, created_at: 't', max_agent_turns: 5 }] }), { status: 200 });
       if (url === '/v1/me/contacts') return new Response(JSON.stringify({ items: [] }), { status: 200 });
-      if (url === '/v1/rooms/room_1/members') return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      if (url === '/v1/rooms/room_1/members' || url === '/v1/join-requests' || url.includes('/approvals')) return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      if (url.includes('/keys/')) return new Response(JSON.stringify({ keys: [] }), { status: 200 });
       if (url.includes('/invocations?status=')) return new Response(JSON.stringify({ items: [] }), { status: 200 });
       if (url.startsWith('/v1/rooms/room_1/messages')) return new Response(JSON.stringify({ code: 'OK', items: [root, reply], next_after_seq: '2' }), { status: 200 });
       return new Response('{}', { status: 200 });

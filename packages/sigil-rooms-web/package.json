@@ -12,6 +12,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:changed": "vitest run --changed",
     "test:e2e": "npm run build && playwright test",
     "test:design": "playwright test --project=design"
   },

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../api/client';
@@ -116,7 +116,7 @@ describe('useLive', () => {
   it('invalidates everything after a reconnect and reports status', async () => {
     const { spy, result } = setup();
     await waitFor(() => expect(sockets.length).toBe(1));
-    sockets[0]!.onStatus('live');
+    act(() => sockets[0]!.onStatus('live'));
     await waitFor(() => expect(result.current).toBe('live'));
     sockets[0]!.onReconnect();
     expect(spy).toHaveBeenCalledWith();

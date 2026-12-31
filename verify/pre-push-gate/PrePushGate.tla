@@ -21,10 +21,10 @@ Req(a) == CASE a = "docs" -> {} [] a = "web" -> {"web"}
 LocalReq(a) == CASE a = "docs" -> {} [] a = "web" -> {"web"}
                  [] a = "core" -> {"core"} [] a = "db" -> {"core"}
 
-\* Gates CI runs for an area under the path filter. Core and db changes run the whole
-\* Linux/Windows/TLC set plus the web job, a superset of Req: the filter may over-run, never under-run.
+\* Gates CI runs for an area under the path filter. Core and db changes run the
+\* Linux/Windows/TLC set without forcing the web job unless web files also changed.
 FilterReq(a) == CASE a = "docs" -> {} [] a = "web" -> {"web"}
-                  [] a = "core" -> {"core", "live", "web"} [] a = "db" -> {"core", "live", "web"}
+                  [] a = "core" -> {"core", "live"} [] a = "db" -> {"core", "live"}
 
 UReq(S) == UNION {Req(a) : a \in S}
 UFilter(S) == UNION {FilterReq(a) : a \in S}

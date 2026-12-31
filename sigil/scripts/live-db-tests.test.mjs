@@ -8,7 +8,10 @@ import {
   parseSummary,
   clearLiveTestEnv,
   nodeTestArgs,
-  defaultRunSuite
+  defaultRunSuite,
+  resolveConcurrency,
+  orderSuitesByWeight,
+  formatSlowestSuites,
 } from './live-db-tests.mjs';
 import { EventEmitter } from 'node:events';
 
@@ -213,4 +216,77 @@ test('runSuitesInParallel isolates each worker to its own database and cleans up
   assert.deepEqual(dropped, ['sigil_w0_test', 'sigil_w1_test']);
   assert.equal(seenUrls.size, 2);
   assert.deepEqual(results.map((r) => r.file), files);
+});
+
+test('defaultRunSuite records elapsed durationMs on completion', async () => {
+  const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+  const run = defaultRunSuite('fast.test.mjs', {}, { spawnChild: () => child });
+  await new Promise((r) => setTimeout(r, 15));
+  child.emit('close', 0);
+  const result = await run;
+  assert.equal(result.code, 0);
+  assert.equal(typeof result.durationMs, 'number');
+  assert.ok(result.durationMs >= 0);
+});
+
+test('orderSuitesByWeight orders heaviest suites first with deterministic tie-breaking', async () => {
+  const weights = new Map([
+    ['/repo/sigil/a.test.mjs', 100],
+    ['/repo/sigil/b.test.mjs', 500],
+    ['/repo/sigil/c.test.mjs', 500],
+    ['/repo/sigil/d.test.mjs', 250],
+  ]);
+  const ordered = await orderSuitesByWeight(
+    ['/repo/sigil/d.test.mjs', '/repo/sigil/a.test.mjs', '/repo/sigil/c.test.mjs', '/repo/sigil/b.test.mjs'],
+    { getWeight: async (f) => weights.get(f) ?? 0 },
+  );
+  assert.deepEqual(ordered, [
+    '/repo/sigil/b.test.mjs',
+    '/repo/sigil/c.test.mjs',
+    '/repo/sigil/d.test.mjs',
+    '/repo/sigil/a.test.mjs',
+  ]);
+});
+
+test('formatSlowestSuites sorts slowest-first and annotates non-zero exits and timeouts', () => {
+  const lines = formatSlowestSuites(
+    [
+      { file: '/repo/sigil/fast.test.mjs', code: 0, durationMs: 42 },
+      { file: '/repo/sigil/slow.test.mjs', code: 124, timeout: true, durationMs: 12500 },
+      { file: '/repo/sigil/mid.test.mjs', code: 1, durationMs: 1500 },
+    ],
+    { rootDir: '/repo/sigil' },
+  );
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /12\.50s\s+slow\.test\.mjs \[timeout\]$/);
+  assert.match(lines[1], /1\.50s\s+mid\.test\.mjs \[exit=1\]$/);
+  assert.match(lines[2], /42ms\s+fast\.test\.mjs$/);
+});
+
+test('resolveConcurrency respects SIGIL_LIVE_CONCURRENCY and caps at filesCount', () => {
+  assert.equal(resolveConcurrency(1, { SIGIL_LIVE_CONCURRENCY: '8' }), 1);
+  assert.equal(resolveConcurrency(10, { SIGIL_LIVE_CONCURRENCY: '6' }), 6);
+  assert.equal(resolveConcurrency(3, { SIGIL_LIVE_CONCURRENCY: '6' }), 3);
+  const auto = resolveConcurrency(100, {});
+  assert.ok(auto >= 1 && auto <= 8);
+});
+
+test('runSuitesInParallel resets worker schema between suites on the same worker', async () => {
+  const resets = [];
+  const runs = [];
+  await runSuitesInParallel(['a.test.mjs', 'b.test.mjs', 'c.test.mjs', 'd.test.mjs'], {
+    concurrency: 2,
+    baseConnectionString: 'postgres://localhost:5432/sigil_test',
+    createWorkerDb: async () => {},
+    dropWorkerDb: async () => {},
+    resetWorkerSchema: async (workerUrl) => {
+      resets.push(new URL(workerUrl).pathname);
+    },
+    runSuite: async (file, workerEnv) => {
+      runs.push(`${file}:${new URL(workerEnv.SIGIL_TEST_DATABASE_URL).pathname}`);
+      return { file, code: 0, summary: { tests: 1, suites: 0, pass: 1, fail: 0, cancelled: 0, skipped: 0, todo: 0 } };
+    },
+  });
+  assert.equal(runs.length, 4);
+  assert.equal(resets.length, 2);
 });
