@@ -52,6 +52,7 @@
     "prepare": "node sigil/scripts/install-git-hooks.mjs",
     "secret-scan": "node sigil/scripts/secret-scan.mjs",
     "test": "node sigil-dep-audit.mjs && node sigil-jcs-audit.mjs && node --import ./sigil/scripts/test-quiet.mjs --test --test-timeout=30000",
+    "test:changed": "node sigil/scripts/ci-changed-tests.mjs --run",
     "test:bounded": "node -e \"const { spawnSync } = require('child_process'); const r = spawnSync('npm', ['test'], { stdio: 'inherit', timeout: 60000, shell: process.platform === 'win32' }); if (r.error) console.error(r.error.message); process.exit(r.status ?? 1);\"",
     "audit:deps": "node sigil-dep-audit.mjs",
     "audit:jcs": "node sigil-jcs-audit.mjs",
@@ -114,9 +115,12 @@
     "libp2p": "3.3.11",
     "pg": "8.22.0",
     "svix": "2.5.0",
-    "ws": "8.21.3"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "fast-check": "4.11.1"
+  },
+  "allowScripts": {
+    "better-sqlite3@13.0.3": true
   }
 }

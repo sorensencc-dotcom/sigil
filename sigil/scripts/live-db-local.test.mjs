@@ -264,6 +264,7 @@ test('startDisposablePostgres builds a loopback trust cluster with a _test datab
   const initArgsStr = initdbCall.args.join(' ');
   assert.match(initArgsStr, /-U sigil/);
   assert.match(initArgsStr, /--auth=trust/);
+  assert.match(initArgsStr, /--no-sync/);
 
   const startCall = calls.find((c) => c.cmd.endsWith('pg_ctl') && c.args.includes('start'));
   assert.ok(startCall, 'pg_ctl start must be called');
@@ -271,6 +272,9 @@ test('startDisposablePostgres builds a loopback trust cluster with a _test datab
   assert.notEqual(oIndex, -1, 'pg_ctl start must pass -o');
   const oVal = startCall.args[oIndex + 1];
   assert.match(oVal, /listen_addresses=127\.0\.0\.1/);
+  assert.match(oVal, /fsync=off/);
+  assert.match(oVal, /synchronous_commit=off/);
+  assert.match(oVal, /full_page_writes=off/);
   assert.ok(oVal.includes(String(testPort)));
 
   await cluster.stop();

@@ -39,11 +39,14 @@ jobs:
     outputs:
       core: ${{ steps.filter.outputs.core }}
       web: ${{ steps.filter.outputs.web }}
+      relay_jobs: ${{ steps.filter.outputs.relay_jobs }}
+      formal: ${{ steps.filter.outputs.formal }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: tree:0
 
       - name: Classify changed paths
         id: filter
@@ -79,6 +82,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Set up Node.js ${{ matrix.node-version }}
         if: needs.changes.outputs.core == 'true'
@@ -100,7 +106,15 @@ jobs:
 
       - name: Run Unit & Contract Tests
         if: needs.changes.outputs.core == 'true'
-        run: npm test
+        shell: bash
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            npm run test:changed
+          else
+            npm test
+          fi
 
       - name: Verify test suites were read-only
         if: needs.changes.outputs.core == 'true'
@@ -108,11 +122,11 @@ jobs:
 
       # sigil/integration/oauth-login.e2e.test.mjs serves the built web client; without dist/ it times out.
       - name: Build web client for the live gate
-        if: needs.changes.outputs.core == 'true'
+        if: needs.changes.outputs.core == 'true' && (github.event_name != 'pull_request' || matrix.node-version == '24.x')
         run: npm --prefix packages/sigil-rooms-web ci && npm --prefix packages/sigil-rooms-web run build
 
       - name: Run Live PostgreSQL Gate
-        if: needs.changes.outputs.core == 'true'
+        if: needs.changes.outputs.core == 'true' && (github.event_name != 'pull_request' || matrix.node-version == '24.x')
         env:
           SIGIL_TEST_DATABASE_URL: postgres://sigil:sigil_password@localhost:${{job.services.postgres.ports['5432']}}/sigil_test
         run: npm run test:live
@@ -129,6 +143,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Set up Node.js ${{ matrix.node-version }}
         if: needs.changes.outputs.core == 'true'
@@ -150,7 +167,15 @@ jobs:
 
       - name: Run Unit & Contract Tests
         if: needs.changes.outputs.core == 'true'
-        run: npm test
+        shell: bash
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            npm run test:changed
+          else
+            npm test
+          fi
 
       - name: Verify test suites were read-only
         if: needs.changes.outputs.core == 'true'
@@ -218,7 +243,7 @@ jobs:
   relay-jobs-verification:
     name: Relay jobs schedule checker
     needs: changes
-    if: needs.changes.outputs.core == 'true'
+    if: needs.changes.outputs.core == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.relay_jobs == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -259,7 +284,7 @@ jobs:
   formal-verification:
     name: Formal TLA+ Verification (TLC)
     needs: changes
-    if: needs.changes.outputs.core == 'true'
+    if: needs.changes.outputs.core == 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.formal == 'true')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

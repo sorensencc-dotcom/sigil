@@ -61,7 +61,8 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'Continue with GitHub' })).toBeInTheDocument();
   });
 
-  it('shows neutral copy per error code and never says whether an identity is linked', () => {
+  it('shows neutral copy per error code and never says whether an identity is linked', async () => {
+    stubProviders({ providers: [{ name: 'github', label: 'GitHub' }] });
     const seen = new Map<string, string>();
     for (const code of ['denied', 'invite_required', 'invite_expired', 'provider_error']) {
       window.history.replaceState(null, '', `/login?error=${code}`);
@@ -77,6 +78,7 @@ describe('LoginPage', () => {
     expect(seen.get('provider_error')).not.toMatch(/GitHub|Google/);
     window.history.replaceState(null, '', '/login?error=bogus');
     const { container } = render(<LoginPage />);
+    await screen.findByRole('button', { name: 'Continue with GitHub' });
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 });
@@ -162,15 +164,22 @@ describe.each([
   ['LoginPage', LoginPage],
   ['InvitePage', InvitePage],
 ])('%s gate header', (_name, Page) => {
-  afterEach(() => window.history.replaceState(null, '', '/'));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.history.replaceState(null, '', '/');
+  });
 
-  it('renders the branded title inside .gate-header', () => {
+  it('renders the branded title inside .gate-header', async () => {
+    stubProviders({ providers: [{ name: 'github', label: 'GitHub' }] });
     const { container } = render(<Page />);
+    await screen.findByRole('button', { name: 'Continue with GitHub' });
     expect(container.querySelector('.gate-header h1')).toHaveTextContent('Sigil rooms');
   });
 
-  it('omits the theme toggle when no theme handler is given', () => {
+  it('omits the theme toggle when no theme handler is given', async () => {
+    stubProviders({ providers: [{ name: 'github', label: 'GitHub' }] });
     render(<Page />);
+    await screen.findByRole('button', { name: 'Continue with GitHub' });
     expect(screen.queryByRole('button', { name: /theme/i })).toBeNull();
   });
 
