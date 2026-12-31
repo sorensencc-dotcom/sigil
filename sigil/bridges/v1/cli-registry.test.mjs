@@ -53,7 +53,7 @@ test('registry exposes immutable per-kind auth prefixes', () => {
 });
 
 test('explicit auth prefixes narrow agentEnv without leaking unrelated auth', () => {
-  const source = { Path: 'runtime', SystemRoot: 'system', claude_X: 'fixture', ANTHROPIC_X: 'fixture', CODEX_X: 'fixture', OPENAI_X: 'fixture', GITHUB_TOKEN: 'fixture', SIGIL_RELAY_TOKEN: 'fixture', AWS_SECRET_ACCESS_KEY: 'fixture' };
+  const source = { Path: 'runtime', SystemRoot: 'system', claude_X: 'fixture', ANTHROPIC_X: 'fixture', CODEX_X: 'fixture', OPENAI_X: 'fixture', GITHUB_TOKEN: 'fixture', GH_TOKEN: 'fixture', SIGIL_RELAY_TOKEN: 'fixture', AWS_SECRET_ACCESS_KEY: 'fixture' };
   assert.deepEqual(agentEnv(source, { extraPrefixes: ['CLAUDE_'] }), { Path: 'runtime', SystemRoot: 'system', claude_X: 'fixture' });
   assert.deepEqual(agentEnv(source, { extraPrefixes: [] }), { Path: 'runtime', SystemRoot: 'system' });
   assert.deepEqual(Object.keys(agentEnv(source)), ['Path', 'SystemRoot']);
@@ -61,7 +61,7 @@ test('explicit auth prefixes narrow agentEnv without leaking unrelated auth', ()
 
 for (const [kind, allowed] of [['claude', ['ANTHROPIC_X', 'CLAUDE_X']], ['codex', ['CODEX_X', 'OPENAI_X']]]) {
   test(`${kind} registry adapter filters explicit env and preserves runner options`, async () => {
-    const source = { Path: 'runtime', ANTHROPIC_X: 'fixture', CLAUDE_X: 'fixture', CODEX_X: 'fixture', OPENAI_X: 'fixture', GITHUB_TOKEN: 'fixture', SIGIL_RELAY_TOKEN: 'fixture', AWS_SECRET_ACCESS_KEY: 'fixture' };
+    const source = { Path: 'runtime', ANTHROPIC_X: 'fixture', CLAUDE_X: 'fixture', CODEX_X: 'fixture', OPENAI_X: 'fixture', GITHUB_TOKEN: 'fixture', GH_TOKEN: 'fixture', SIGIL_RELAY_TOKEN: 'fixture', AWS_SECRET_ACCESS_KEY: 'fixture' };
     const controller = new AbortController();
     let seen;
     const cli = createCli(kind, {
@@ -97,6 +97,7 @@ test('registry filters inherited environments by kind when no env is supplied', 
       assert.deepEqual(names.filter((name) => passedNames.includes(name)), kind === 'claude' ? names.slice(0, 2) : kind === 'codex' ? names.slice(2, 4) : []);
       assert.equal(passedNames.includes('SIGIL_RELAY_TOKEN'), false);
       assert.equal(passedNames.includes('GITHUB_TOKEN'), false);
+      assert.equal(passedNames.includes('GH_TOKEN'), false);
     }
   } finally {
     names.forEach((name, index) => { if (saved[index] === undefined) delete process.env[name]; else process.env[name] = saved[index]; });
