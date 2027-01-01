@@ -3,6 +3,9 @@
 // commit together. Rules live in boards.mjs; this file only reads and writes.
 import crypto from 'node:crypto';
 const iso = (value) => (value == null ? null : (value instanceof Date ? value : new Date(value)).toISOString());
+// A bridge send may still be in flight while the wake is already old enough
+// to redeliver. The claim expires after this many minutes so a crash can recover.
+const DISPATCH_CLAIM_MINUTES = 30;
 
 const CARD_FIELDS = ['card_type', 'title', 'body', 'state', 'owner_endpoint_id', 'labels', 'due_at', 'source', 'evidence_url', 'evidence_note',
   'decision_question', 'decision_options', 'decision_pick', 'decided_by_human_id', 'decided_at',
@@ -225,8 +228,28 @@ export const boardStore = {
   },
   async finishWake(client, { wakeId, status, reason = null, messageId = null, now }) {
     await client.query(
-      `UPDATE board_wakes SET status = $2, reason = $3, message_id = $4, finished_at = $5 WHERE wake_id = $1 AND status = 'pending'`,
+      `UPDATE board_wakes SET status = $2, reason = $3, message_id = $4, finished_at = $5, dispatch_claimed_at = NULL
+        WHERE wake_id = $1 AND status = 'pending'`,
       [wakeId, status, reason, messageId, iso(now)]);
+  },
+  // Row lock, then the claim. False when this wake must not be sent: it is not
+  // a pending bridge wake, a redelivery already replaced it, or a live claim
+  // already belongs to another attempt.
+  async claimBridgeDispatch(client, { wakeId, now }) {
+    const { rows } = await client.query(
+      `SELECT status, channel, dispatch_claimed_at,
+              EXISTS (SELECT 1 FROM board_wakes child WHERE child.redelivered_from = board_wakes.wake_id) AS replaced
+         FROM board_wakes WHERE wake_id = $1 FOR UPDATE`,
+      [wakeId]);
+    const row = rows[0];
+    if (!row || row.replaced || row.status !== 'pending' || row.channel !== 'bridge') return false;
+    const claimedAt = row.dispatch_claimed_at == null ? null : new Date(row.dispatch_claimed_at).getTime();
+    if (claimedAt !== null && claimedAt > new Date(now).getTime() - DISPATCH_CLAIM_MINUTES * 60_000) return false;
+    await client.query(`UPDATE board_wakes SET dispatch_claimed_at = $2 WHERE wake_id = $1`, [wakeId, iso(now)]);
+    return true;
+  },
+  async clearDispatchClaim(client, wakeId) {
+    await client.query(`UPDATE board_wakes SET dispatch_claimed_at = NULL WHERE wake_id = $1`, [wakeId]);
   },
   async insertInboxItem(client, { inboxItemId, boardId, cardId, commentId = null, wakeId = null, targetEndpointId, actorEndpointId, reason, now }) {
     const id = inboxItemId ?? `binb_${crypto.randomBytes(16).toString('hex')}`;
@@ -397,9 +420,10 @@ export const boardStore = {
       wake_channel: row.wake_channel ?? null,
     }));
   },
-  async listBoardWakes(client, { boardId, attentionOnly = false, status = null, cardId = null, staleBefore, beforeWakeId = null, limit }) {
+  async listBoardWakes(client, { boardId, attentionOnly = false, status = null, cardId = null, staleBefore, beforeWakeId = null, limit, now }) {
+    const inFlight = inFlightSql(8, 9);
     const { rows } = await client.query(
-      `SELECT ${attentionColumns(5)}
+      `SELECT ${attentionColumns(5, 8, 9)}
          ${ATTENTION_FROM}
         WHERE w.board_id = $1
           AND ($2::text IS NULL OR w.status = $2)
@@ -407,6 +431,8 @@ export const boardStore = {
           AND (
             NOT $4::boolean OR (
               NOT EXISTS (SELECT 1 FROM board_wakes newer WHERE newer.redelivered_from = w.wake_id)
+              AND ${targetOkSql()}
+              AND NOT ${inFlight}
               AND (
                 (w.status IN ('refused', 'failed') AND i.acked_at IS NULL)
                 OR (i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $5::timestamptz)
@@ -421,15 +447,15 @@ export const boardStore = {
           )
         ORDER BY w.created_at DESC, w.wake_id DESC
         LIMIT $7`,
-      [boardId, status, cardId, attentionOnly, iso(staleBefore), beforeWakeId, limit]);
+      [boardId, status, cardId, attentionOnly, iso(staleBefore), beforeWakeId, limit, iso(now), DISPATCH_CLAIM_MINUTES]);
     return rows.map(wakeRow);
   },
-  async getAttentionWake(client, { boardId, wakeId, staleBefore }) {
+  async getAttentionWake(client, { boardId, wakeId, staleBefore, now }) {
     const { rows } = await client.query(
-      `SELECT ${attentionColumns(3)}
+      `SELECT ${attentionColumns(3, 4, 5)}
          ${ATTENTION_FROM}
         WHERE w.board_id = $1 AND w.wake_id = $2`,
-      [boardId, wakeId, iso(staleBefore)]);
+      [boardId, wakeId, iso(staleBefore), iso(now), DISPATCH_CLAIM_MINUTES]);
     return rows[0] ? wakeRow(rows[0]) : null;
   },
   async boardHasWake(client, { boardId, wakeId }) {
@@ -451,12 +477,20 @@ export const boardStore = {
       [wakeId]);
     return rows[0] ?? null;
   },
-  async wakeIsYoungOpen(client, { wakeId, staleBefore }) {
+  // Board, then inbox, then this row. dispatch_in_flight is a claim younger than the lease.
+  async lockWake(client, { wakeId, now }) {
     const { rows } = await client.query(
-      `SELECT (status IN ('pending', 'sent') AND created_at > $2::timestamptz) AS young
-         FROM board_wakes WHERE wake_id = $1`,
-      [wakeId, iso(staleBefore)]);
-    return rows[0]?.young === true;
+      `SELECT status, created_at,
+              (channel = 'bridge' AND dispatch_claimed_at IS NOT NULL
+                AND dispatch_claimed_at > $2::timestamptz - ($3::int * interval '1 minute')) AS dispatch_in_flight
+         FROM board_wakes WHERE wake_id = $1 FOR UPDATE`,
+      [wakeId, iso(now), DISPATCH_CLAIM_MINUTES]);
+    if (!rows[0]) return null;
+    return {
+      status: rows[0].status,
+      created_at: iso(rows[0].created_at),
+      dispatch_in_flight: rows[0].dispatch_in_flight === true,
+    };
   },
   async getBoardWake(client, { boardId, wakeId }) {
     const { rows } = await client.query(
@@ -471,14 +505,26 @@ export const boardStore = {
 
 const ATTENTION_FROM = `FROM board_wakes w
          JOIN board_cards c ON c.card_id = w.card_id
-         LEFT JOIN board_inbox_items i ON i.wake_id = w.wake_id`;
+         LEFT JOIN board_inbox_items i ON i.wake_id = w.wake_id
+         LEFT JOIN board_members tm ON tm.board_id = w.board_id AND tm.endpoint_id = w.target_endpoint_id AND tm.removed_at IS NULL
+         LEFT JOIN endpoints te ON te.endpoint_id = w.target_endpoint_id`;
 
-function attentionColumns(staleParam) {
+function inFlightSql(nowParam, claimParam) {
+  return `(w.channel = 'bridge' AND w.dispatch_claimed_at IS NOT NULL AND w.dispatch_claimed_at > $${nowParam}::timestamptz - ($${claimParam}::int * interval '1 minute'))`;
+}
+
+function targetOkSql() {
+  return `(tm.endpoint_id IS NOT NULL AND te.kind = 'agent' AND te.status = 'active')`;
+}
+
+function attentionColumns(staleParam, nowParam, claimParam) {
+  const inFlight = inFlightSql(nowParam, claimParam);
   return `w.wake_id, w.board_id, w.card_id, w.actor_endpoint_id, w.actor_kind, w.target_endpoint_id,
               w.trigger, w.channel, w.status, w.reason, w.message_id, w.created_at, w.finished_at,
               c.title AS card_title, c.state AS card_state,
               i.inbox_item_id, i.acked_at, i.acked_by_endpoint_id,
               CASE
+                WHEN ${inFlight} THEN NULL
                 WHEN i.acked_at IS NULL AND w.status = 'refused' THEN 'refused'
                 WHEN i.acked_at IS NULL AND w.status = 'failed' THEN 'failed'
                 WHEN i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $${staleParam}::timestamptz THEN 'unacked'

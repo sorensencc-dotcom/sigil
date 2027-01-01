@@ -63,6 +63,7 @@ describe('board client', () => {
       'board.wakes_list', 'board.wake_redeliver',
     ]);
     expect(calls[20]!.url.search).toBe('?attention=true');
+    expect(calls[21]!.body).toEqual({});
     expect(calls[8]!.url.search).toBe('?limit=100&changed_since=7');
     expect(calls[10]!.url.search).toBe('?before=9');
     expect(calls[14]!.body).toEqual({ body: 'hi', mentions: ['ep_a'] });
@@ -84,5 +85,13 @@ describe('board client', () => {
     expect(calls[0]!.url.search).toBe(`?stale_minutes=0&limit=0&before=${cursor}`);
     await client.listBoardWakes('board_1', { stale_minutes: null, limit: null, before: null });
     expect(calls[1]!.url.search).toBe('');
+  });
+
+  it('sends stale_minutes when redelivering a wake', async () => {
+    const { calls, client } = recorder();
+    await client.redeliverBoardWake('board_1', 'bwake_1', { stale_minutes: 10 });
+    expect(calls[0]!.method).toBe('POST');
+    expect(calls[0]!.url.pathname).toBe('/v1/boards/board_1/wakes/bwake_1/redeliver');
+    expect(calls[0]!.body).toEqual({ stale_minutes: 10 });
   });
 });
