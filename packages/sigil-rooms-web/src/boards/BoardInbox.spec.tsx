@@ -167,6 +167,7 @@ describe('board inbox', () => {
     await attention.findByRole('button', { name: 'Rotate keys' });
     await userEvent.click(attention.getByRole('button', { name: 'Load older wakes' }));
     expect(await attention.findByRole('button', { name: 'Older card' })).toBeInTheDocument();
+    expect(attention.getByRole('button', { name: 'Rotate keys' })).toBeInTheDocument();
     await waitFor(() => expect(client.listBoardWakes).toHaveBeenCalledWith('board_d', { attention: true, before_wake_id: 'bwake_attn' }));
   });
 

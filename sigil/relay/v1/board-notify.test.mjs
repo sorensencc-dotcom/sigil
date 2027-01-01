@@ -163,10 +163,11 @@ test('worker: sends pointer email with Reply-To, handles retryable + dead_letter
   const calls = [];
   const finalized = [];
   const wakeUpdates = [];
-  const makeRepo = (jobs, memberActive = true, boardOpen = true) => ({
+  const makeRepo = (jobs, memberActive = true, boardOpen = true, superseded = false) => ({
     pool: {
       query: async (sql, params) => {
         if (sql.includes('FROM boards WHERE board_id')) return { rows: boardOpen ? [{ '?column?': 1 }] : [] };
+        if (sql.includes('superseded_by IS NOT NULL')) return { rows: superseded ? [{ '?column?': 1 }] : [] };
         if (sql.includes('FROM board_members')) {
           return {
             rows: memberActive
@@ -264,6 +265,21 @@ test('worker: sends pointer email with Reply-To, handles retryable + dead_letter
   assert.equal(res4.refused, 1);
   assert.equal(fetchCalled, false);
   assert.equal(finalized[0].patch.reasonCode, 'board_closed');
+  assert.equal(wakeUpdates[0][1], 'refused');
+
+  // 5. A wake the owner delivered again is not sent; the replacement has its own job
+  finalized.length = 0;
+  wakeUpdates.length = 0;
+  fetchCalled = false;
+  const res5 = await runBoardNotifyWorkerPass({
+    repository: makeRepo([{ id: 5, claimToken: 'tok5', attemptCount: 1, payload: jobPayload }], true, true, true),
+    notifyConfig,
+    now: new Date('2026-12-27T12:00:05.000Z'),
+    fetchImpl: async () => { fetchCalled = true; return new Response('{}', { status: 200 }); },
+  });
+  assert.equal(res5.refused, 1);
+  assert.equal(fetchCalled, false);
+  assert.equal(finalized[0].patch.reasonCode, 'wake_superseded');
   assert.equal(wakeUpdates[0][1], 'refused');
 });
 

@@ -611,13 +611,15 @@ const HANDLERS = {
     const afterSeq = seqParam(query, 'after_seq');
     const asked = query.has('endpoint_id') ? text(query.get('endpoint_id'), 'endpoint_id', { min: 1, max: 200 }) : null;
     const owner = actor.kind === 'human' && actor.humanId === board.owner_human_id;
-    // No endpoint_id: a human sees every human endpoint of theirs. Naming one,
-    // even their own, narrows the list to that endpoint.
+    // No endpoint_id: a human sees every human endpoint of theirs. Naming one of
+    // theirs, the current one or another, narrows the list to that endpoint.
     const ownHuman = actor.kind === 'human' && asked === null;
-    let targetEndpointId = ownHuman ? null : actor.endpointId;
-    let positionEndpointId = actor.endpointId;
+    const namedOwn = asked !== null && asked !== 'all' && (asked === actor.endpointId
+      || (actor.kind === 'human' && await store.isHumanEndpointOf(client, { endpointId: asked, humanId: actor.humanId })));
+    let targetEndpointId = ownHuman ? null : (namedOwn ? asked : actor.endpointId);
+    let positionEndpointId = namedOwn ? asked : actor.endpointId;
     let matchHuman = ownHuman;
-    if (asked !== null && asked !== actor.endpointId) {
+    if (asked !== null && !namedOwn) {
       if (!owner) refuse(403, 'FORBIDDEN', 'Only the board owner can read another member\'s inbox');
       matchHuman = false;
       if (asked === 'all') targetEndpointId = null;

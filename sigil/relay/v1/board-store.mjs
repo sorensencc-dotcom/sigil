@@ -243,6 +243,17 @@ export const boardStore = {
       `UPDATE board_inbox_items SET wake_id = $3 WHERE board_id = $1 AND inbox_item_id = $2`,
       [boardId, inboxItemId, wakeId]);
   },
+  async wakeIsSuperseded(client, wakeId) {
+    const { rows } = await client.query(
+      `SELECT 1 FROM board_wakes WHERE wake_id = $1 AND superseded_by IS NOT NULL`, [wakeId]);
+    return rows.length > 0;
+  },
+  async isHumanEndpointOf(client, { endpointId, humanId }) {
+    if (!humanId) return false;
+    const { rows } = await client.query(
+      `SELECT 1 FROM endpoints WHERE endpoint_id = $1 AND kind = 'human' AND owner_id = $2`, [endpointId, humanId]);
+    return rows.length > 0;
+  },
   async supersedeWake(client, { boardId, wakeId, supersededBy }) {
     await client.query(
       `UPDATE board_wakes SET superseded_by = $3 WHERE board_id = $1 AND wake_id = $2 AND superseded_by IS NULL`,
@@ -328,12 +339,13 @@ export const boardStore = {
   // from the first email) follows superseded_by to the item.
   async lookupInboxItem(client, { boardId, itemId }) {
     const { rows } = await client.query(
-      `WITH RECURSIVE chain (wake_id, depth) AS (
-         SELECT $2::text, 0
-         UNION ALL
-         SELECT w.superseded_by, chain.depth + 1
+      // superseded_by is set once and names a newer wake; UNION also stops any loop.
+      `WITH RECURSIVE chain (wake_id) AS (
+         SELECT $2::text
+         UNION
+         SELECT w.superseded_by
            FROM board_wakes w JOIN chain ON w.wake_id = chain.wake_id
-          WHERE w.board_id = $1 AND w.superseded_by IS NOT NULL AND chain.depth < 50
+          WHERE w.board_id = $1 AND w.superseded_by IS NOT NULL
        )
        SELECT i.*, c.state AS card_state, c.title AS card_title,
               w.status AS wake_status, w.reason AS wake_reason, w.channel AS wake_channel

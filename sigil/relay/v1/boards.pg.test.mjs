@@ -992,8 +992,12 @@ test('a human lists and acks an item addressed to their other endpoint', { skip 
   assert.equal(listed.status, 200, JSON.stringify(listed.body));
   assert.equal(listed.body.items.length, 1);
   assert.equal(listed.body.items[0].target_endpoint_id, 'ep_guest');
-  // Naming an endpoint, even your own, narrows the list to it.
+  // Naming one of your endpoints, this one or another, narrows the list to it.
   assert.equal((await call('guest2', 'GET', `${path}/inbox?endpoint_id=ep_guest2`)).body.items.length, 0);
+  const sibling = await call('guest2', 'GET', `${path}/inbox?endpoint_id=ep_guest`);
+  assert.equal(sibling.status, 200, JSON.stringify(sibling.body));
+  assert.equal(sibling.body.items.length, 1);
+  assert.deepEqual(code(await call('guest2', 'GET', `${path}/inbox?endpoint_id=ep_op`)), [403, 'FORBIDDEN']);
   assert.equal(listed.body.items[0].card_id, made.card.card_id);
   const acked = await call('guest2', 'POST', `${path}/inbox/${listed.body.items[0].inbox_item_id}/ack`, {});
   assert.equal(acked.status, 200, JSON.stringify(acked.body));

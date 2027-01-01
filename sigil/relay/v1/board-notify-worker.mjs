@@ -36,6 +36,9 @@ async function preSendFailure(repository, notifyConfig, payload) {
   // A wake queued before the board was archived or deleted is not sent.
   if (!(await boardStore.boardIsOpen(repository.pool, payload.board_id))) return 'board_closed';
 
+  // The owner delivered this wake again; the replacement has its own job.
+  if (await boardStore.wakeIsSuperseded(repository.pool, payload.wake_id)) return 'wake_superseded';
+
   const target = await boardStore.lookupMember(repository.pool, payload.board_id, payload.target_endpoint_id);
   if (!target || target.status !== 'active') return 'target_not_board_member';
 
