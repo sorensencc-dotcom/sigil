@@ -4,6 +4,7 @@ import type { Board, CardWrite } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { useContacts } from '../rooms/useContacts';
 import { BoardColumns, tileId } from './BoardColumns';
+import { BoardInbox } from './BoardInbox';
 import { BoardSettingsPanel, NewBoardDialog } from './BoardSettingsPanel';
 import { CardForm } from './CardForm';
 import { CardPanel, Panel } from './CardPanel';
@@ -123,6 +124,7 @@ function BoardView({ board, cardId, onOpen, onRemoved }: { board: Board; cardId:
         <button type="button" className="primary" onClick={() => { setSettingsOpen(false); setCreating(true); }}>New card</button>
       </div>
       {error ? <p role="alert" className="board-message">{describeBoardError(error)}</p> : null}
+      <BoardInbox board={board} members={members} nameFor={nameFor} onOpen={(id) => show(id)} />
       <div className="board-body">
         {cards.isLoading ? <p className="empty">Loading cards…</p> : null}
         {cards.data ? <BoardColumns cards={shown} openId={creating || settingsOpen ? null : cardId} onOpen={(id) => show(id)} members={members} nameFor={nameFor} /> : null}

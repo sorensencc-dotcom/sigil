@@ -1,6 +1,6 @@
 import type { AttachmentRef } from '../rooms/attachmentRefs';
 import type { RelayKey } from '../verify/verifyRow';
-import type { Board, BoardMember, BoardWake, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
+import type { Board, BoardInboxPage, BoardMember, BoardWake, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
 import type { AdminHuman, AdminIdentity, AdminInvite, AdminList, AdminRoom, AdminRoomMember, AdminSession, NewAdminInvite } from './types';
 import type { AckResult, ReadCursor,AgentRoomInvite, Contact, CreatedAgentRoomInvite, CreatedRoomInvite, GrantableRole, JoinRequest, JoinRequestQueue, OwnJoinRequest, RoomInvite, Session, HistoryPage, Invocation, InvokableBy, Member, MentionPage, ResponseMode, Room, RoomSearchPage, SendResult, StopResult, TicketResult } from './types';
 
@@ -80,6 +80,9 @@ export interface BoardApi {
   proposeDecision(boardId: string, cardId: string, proposal: { question: string; options: DecisionOption[]; version: number }): Promise<CardWrite>;
   // Human only. The relay takes this from the board owner's own browser session and nothing else.
   pickDecision(boardId: string, cardId: string, optionId: string, version: number): Promise<CardWrite>;
+  listBoardInbox(boardId: string, query?: { include_acked?: boolean; card_id?: string; reason?: 'assignment' | 'mention'; endpoint_id?: string; limit?: number }): Promise<BoardInboxPage>;
+  ackBoardInboxItem(boardId: string, itemId: string): Promise<{ item: BoardInboxPage['items'][number]; already_acked: boolean; read_position: BoardInboxPage['read_position'] }>;
+  ackBoardInboxThrough(boardId: string, seq: number): Promise<{ acked_count: number; read_position: BoardInboxPage['read_position'] }>;
 }
 
 // The operator's lists and writes (README, "Sign in with Google or GitHub"). Cookie mode only. The relay
@@ -313,6 +316,22 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
     },
     pickDecision(boardId, cardId, optionId, version) {
       return request('POST', `${cardPath(boardId, cardId)}/decision/pick`, { option_id: optionId, version });
+    },
+    listBoardInbox(boardId, query = {}) {
+      const params = new URLSearchParams();
+      if (query.include_acked) params.set('include_acked', 'true');
+      if (query.card_id) params.set('card_id', query.card_id);
+      if (query.reason) params.set('reason', query.reason);
+      if (query.endpoint_id) params.set('endpoint_id', query.endpoint_id);
+      if (query.limit) params.set('limit', String(query.limit));
+      const search = params.toString();
+      return request('GET', `${boardPath(boardId)}/inbox${search ? `?${search}` : ''}`);
+    },
+    ackBoardInboxItem(boardId, itemId) {
+      return request('POST', `${boardPath(boardId)}/inbox/${encodeURIComponent(itemId)}/ack`, {});
+    },
+    ackBoardInboxThrough(boardId, seq) {
+      return request('POST', `${boardPath(boardId)}/inbox/ack-through`, { seq });
     },
     adminHumans() {
       return request('GET', '/v1/admin/humans');

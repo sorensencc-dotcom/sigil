@@ -42,7 +42,10 @@ function fake(cards: Card[], over: Partial<ApiClient> = {}) {
     listBoards: vi.fn(async () => [sigilBoard, dayBoard]),
     readBoard: vi.fn(async (id: string) => ({ board: id === 'board_s' ? sigilBoard : dayBoard, members })),
     listCards: vi.fn(async (id: string) => ({ items: [...store.values()].filter((card) => card.board_id === id), has_more: false, next_changed_since: 0 })),
-    readCard: vi.fn(async (_board: string, id: string) => ({ card: store.get(id)!, links: [], comments: [], comments_truncated: false })),
+    readCard: vi.fn(async (_board: string, id: string) => ({ card: store.get(id)!, links: [], comments: [], comments_truncated: false, inbox_receipts: [] })),
+    listBoardInbox: vi.fn(async () => ({ items: [], read_position: { last_acked_seq: 0, updated_at: null } })),
+    ackBoardInboxItem: vi.fn(async () => ({ item: {}, already_acked: false, read_position: { last_acked_seq: 0, updated_at: null } })),
+    ackBoardInboxThrough: vi.fn(async () => ({ acked_count: 0, read_position: { last_acked_seq: 0, updated_at: null } })),
     listComments: vi.fn(async () => ({ items: [], has_more: false })),
     createCard: vi.fn(async (_board: string, input: { title: string }) => {
       const card = makeCard({ card_id: 'card_new', title: input.title });

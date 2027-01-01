@@ -400,6 +400,54 @@ export interface CardDetail {
   /** The newest 50, newest first. */
   comments: CardComment[];
   comments_truncated: boolean;
+  inbox_receipts?: InboxReceipt[];
+}
+
+export type InboxReason = 'assignment' | 'mention';
+
+export interface BoardReadPosition {
+  last_acked_seq: number;
+  updated_at: string | null;
+}
+
+export interface BoardInboxItem {
+  inbox_item_id: string;
+  seq: number;
+  board_id: string;
+  card_id: string;
+  comment_id: number | null;
+  wake_id: string | null;
+  target_endpoint_id: string;
+  actor_endpoint_id: string;
+  reason: InboxReason;
+  created_at: string;
+  acked_at: string | null;
+  acked_by_endpoint_id: string | null;
+  card_state: CardState;
+  card_title: string;
+  wake_status: 'pending' | 'sent' | 'refused' | 'failed' | null;
+  wake_reason: string | null;
+  wake_channel: NotifyChannel | null;
+}
+
+export interface InboxReceipt {
+  inbox_item_id: string;
+  seq: number;
+  wake_id: string | null;
+  target_endpoint_id: string;
+  actor_endpoint_id: string;
+  reason: InboxReason;
+  created_at: string;
+  acked_at: string | null;
+  acked_by_endpoint_id: string | null;
+  wake_status: 'pending' | 'sent' | 'refused' | 'failed' | null;
+  wake_reason: string | null;
+  wake_channel: NotifyChannel | null;
+}
+
+export interface BoardInboxPage {
+  items: BoardInboxItem[];
+  read_position: BoardReadPosition;
 }
 
 export interface CommentPage {

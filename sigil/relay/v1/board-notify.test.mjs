@@ -146,7 +146,9 @@ test('pointer email: IDs-only, includes state + how-to-read/answer steps + repli
   assert.match(mail.text, /Card state: in_progress \(Running\)/);
   assert.match(mail.text, new RegExp(`GET /v1/boards/${boardId}/cards/${cardId}`));
   assert.match(mail.text, new RegExp(`POST /v1/boards/${boardId}/cards/${cardId}/comments`));
+  assert.match(mail.text, new RegExp(`POST /v1/boards/${boardId}/inbox/${wakeId}/ack`));
   assert.match(mail.text, /"schema": "sigil\.board_wake\/1"/);
+  assert.equal(/Rotate|SECRET|display_name|Bearer /.test(mail.text), false);
   assert.match(mail.text, /"comment_id": 42/);
   assert.equal(KANBAN_STATE_LABELS.inbox, 'Queued');
   assert.equal(KANBAN_STATE_LABELS.done, 'Completed');

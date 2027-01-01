@@ -49,11 +49,15 @@ describe('board client', () => {
     await client.commentCard('board_1', 'card_1', 'hi', ['ep_a']);
     await client.proposeDecision('board_1', 'card_1', { question: 'q', options: [], version: 1 });
     await client.pickDecision('board_1', 'card_1', 'yes', 1);
+    await client.listBoardInbox('board_1');
+    await client.ackBoardInboxThrough('board_1', 4);
+    await client.ackBoardInboxItem('board_1', 'binb_1');
     expect(calls.map(({ method, url }) => matchBoardRoute(method, url.pathname)?.name)).toEqual([
       'board.list', 'board.create', 'board.read', 'board.update', 'board.archive', 'board.delete',
       'board.member_put', 'board.member_remove',
       'board.cards_list', 'board.card_read', 'board.comments_list', 'board.card_create',
       'board.card_move', 'board.card_update', 'board.card_comment', 'board.decision_propose', 'board.decision_pick',
+      'board.inbox_list', 'board.inbox_ack_through', 'board.inbox_ack',
     ]);
     expect(calls[8]!.url.search).toBe('?limit=100&changed_since=7');
     expect(calls[10]!.url.search).toBe('?before=9');

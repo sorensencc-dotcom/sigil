@@ -29,7 +29,7 @@ const MENTIONS_MAX = 10;
 const LIST_LIMIT_MAX = 100;
 const PAGE = 50;
 const AUDIT_ID_MAX = 128;
-const UNTRUSTED_FIELDS = Object.freeze(['board.name', 'card.title', 'card.body', 'card.source', 'card.labels', 'card.evidence_note', 'card.decision_question', 'card.decision_options', 'card.material_change', 'links[].label', 'comments[].body', 'history[].changes', '*.display_name']);
+const UNTRUSTED_FIELDS = Object.freeze(['board.name', 'card.title', 'card.body', 'card.source', 'card.labels', 'card.evidence_note', 'card.decision_question', 'card.decision_options', 'card.material_change', 'links[].label', 'comments[].body', 'history[].changes', '*.display_name', 'items[].card_title']);
 
 class BoardError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -62,6 +62,9 @@ const ROUTES = [
   ['POST', `${C}/links`, { name: 'board.card_link' }],
   ['POST', `${C}/decision`, { name: 'board.decision_propose' }],
   ['POST', `${C}/decision/pick`, { name: 'board.decision_pick', ingress: false }],
+  ['GET', `${B}/inbox`, { name: 'board.inbox_list' }],
+  ['POST', `${B}/inbox/ack-through`, { name: 'board.inbox_ack_through' }],
+  ['POST', `${B}/inbox/([^/]+)/ack`, { name: 'board.inbox_ack', second: 'itemId' }],
 ].map(([method, pattern, spec]) => ({ method, pattern: new RegExp(`^${pattern}$`), ...spec }));
 
 export const isBoardPath = (pathname) => pathname === '/v1/boards' || pathname.startsWith('/v1/boards/');
@@ -259,8 +262,20 @@ async function requestWakes({ client, actor, board, mayWake, now, notifyConfig =
     const wake = { wake_id: `bwake_${crypto.randomBytes(16).toString('hex')}`, target_endpoint_id: target.endpoint_id, trigger, channel, status: reason ? 'refused' : 'pending', reason };
     if (!reason && actor.kind === 'agent') { used += 1; await store.setAgentWakes(client, card.card_id, used); }
     await store.insertWake(client, { wakeId: wake.wake_id, boardId: board.board_id, cardId: card.card_id, actor, targetEndpointId: target.endpoint_id, trigger, channel, status: wake.status, reason, now });
+    await store.insertInboxItem(client, {
+      boardId: board.board_id, cardId: card.card_id, commentId, wakeId: wake.wake_id,
+      targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
+    });
     wakes.push(wake);
     if (!reason && (channel === 'email' || channel === 'webhook')) pendingJobs.push(wake);
+  }
+
+  for (const target of targets) {
+    if (target.kind !== 'human' || target.endpoint_id === actor.endpointId) continue;
+    await store.insertInboxItem(client, {
+      boardId: board.board_id, cardId: card.card_id, commentId, wakeId: null,
+      targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
+    });
   }
 
   let currentCard = card;
@@ -448,7 +463,9 @@ const HANDLERS = {
     const comments = await store.listComments(client, card.card_id, { limit: PAGE + 1 });
     return { status: 200, body: {
       card: cardView(card, now), links: await store.listLinks(client, card.card_id),
-      comments: comments.slice(0, PAGE), comments_truncated: comments.length > PAGE, untrusted_fields: UNTRUSTED_FIELDS,
+      comments: comments.slice(0, PAGE), comments_truncated: comments.length > PAGE,
+      inbox_receipts: await store.listCardInboxReceipts(client, card.card_id),
+      untrusted_fields: UNTRUSTED_FIELDS,
     } };
   },
   async 'board.comments_list'({ client, card, query }) {
@@ -541,6 +558,49 @@ const HANDLERS = {
     await store.insertHistory(client, { cardId: card.card_id, action: 'link', version: card.version, changes: { link_id: { from: null, to: link.link_id } }, actor, now });
     await requestWakes(ctx, touched, [], 'mention');
     return { status: 201, body: { link, duplicate: false } };
+  },
+
+  async 'board.inbox_list'({ client, actor, board, query }) {
+    const includeRaw = query.get('include_acked');
+    if (includeRaw !== null && includeRaw !== 'true' && includeRaw !== 'false') invalid('include_acked must be true or false');
+    const includeAcked = includeRaw === 'true';
+    const reason = query.has('reason') ? oneOf(['assignment', 'mention'])(query.get('reason'), 'reason') : null;
+    const cardId = textParam(query, 'card_id');
+    const limit = intParam(query, 'limit', { fallback: PAGE, min: 1, max: LIST_LIMIT_MAX });
+    const asked = query.has('endpoint_id') ? text(query.get('endpoint_id'), 'endpoint_id', { min: 1, max: 200 }) : null;
+    const owner = actor.kind === 'human' && actor.humanId === board.owner_human_id;
+    let targetEndpointId = actor.endpointId;
+    let positionEndpointId = actor.endpointId;
+    if (asked !== null && asked !== actor.endpointId) {
+      if (!owner) refuse(403, 'FORBIDDEN', 'Only the board owner can read another member\'s inbox');
+      if (asked === 'all') targetEndpointId = null;
+      else {
+        targetEndpointId = asked;
+        positionEndpointId = asked;
+      }
+    }
+    const items = await store.listInboxItems(client, {
+      boardId: board.board_id, targetEndpointId, includeAcked, cardId, reason, limit,
+    });
+    return { status: 200, body: {
+      items,
+      read_position: await store.getReadPosition(client, { boardId: board.board_id, endpointId: positionEndpointId }),
+      untrusted_fields: UNTRUSTED_FIELDS,
+    } };
+  },
+
+  async 'board.inbox_ack_through'({ client, actor, board, body, now }) {
+    const { seq } = object(body, 'body', ['seq']);
+    if (!Number.isInteger(seq) || seq < 1) invalid('seq must be a positive integer');
+    const result = await store.ackInboxThrough(client, { boardId: board.board_id, endpointId: actor.endpointId, seq, now });
+    return { status: 200, body: result };
+  },
+
+  async 'board.inbox_ack'({ client, actor, board, route, now }) {
+    const result = await store.ackInboxItem(client, { boardId: board.board_id, itemId: route.itemId, endpointId: actor.endpointId, now });
+    if (result.missing) refuse(404, 'NOT_FOUND', 'Inbox item not found');
+    if (result.forbidden) refuse(403, 'FORBIDDEN', 'Only the recipient can ack this inbox item');
+    return { status: 200, body: { item: result.item, already_acked: result.already_acked, read_position: result.read_position } };
   },
 };
 

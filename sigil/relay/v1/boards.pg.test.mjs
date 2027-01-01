@@ -554,3 +554,146 @@ test('adding a member again changes whether they may wake others', { skip }, asy
     assert.equal(await mayWake(), next);
   }
 });
+
+test('assignment and mention write inbox items, including refused wakes and humans without wakes', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', false], ['ep_guest', false]] });
+  const assigned = await card(path, { title: 'SECRETTEXT', owner_endpoint_id: 'ep_a' }, 'op');
+  assert.equal(assigned.wakes.length, 1);
+  const agentInbox = await call('a', 'GET', `${path}/inbox`);
+  assert.equal(agentInbox.status, 200, JSON.stringify(agentInbox.body));
+  assert.equal(agentInbox.body.items.length, 1);
+  assert.deepEqual(
+    [agentInbox.body.items[0].reason, agentInbox.body.items[0].card_id, agentInbox.body.items[0].wake_id, agentInbox.body.items[0].card_title, agentInbox.body.items[0].acked_at],
+    ['assignment', assigned.card.card_id, assigned.wakes[0].wake_id, 'SECRETTEXT', null],
+  );
+  assert.deepEqual(agentInbox.body.read_position, { last_acked_seq: 0, updated_at: null });
+  assert.ok(agentInbox.body.untrusted_fields.includes('items[].card_title'));
+
+  const humanCard = await card(path, { owner_endpoint_id: 'ep_guest' }, 'op');
+  assert.deepEqual(humanCard.wakes, []);
+  const humanInbox = await call('guest', 'GET', `${path}/inbox`);
+  assert.equal(humanInbox.body.items.length, 1);
+  assert.deepEqual([humanInbox.body.items[0].reason, humanInbox.body.items[0].wake_id, humanInbox.body.items[0].target_endpoint_id], ['assignment', null, 'ep_guest']);
+  const { rows: humanWakes } = await pool.query(`SELECT count(*)::int AS n FROM board_wakes WHERE card_id = $1`, [humanCard.card.card_id]);
+  assert.equal(humanWakes[0].n, 0);
+
+  const self = await card(path, { owner_endpoint_id: 'ep_op' }, 'op');
+  assert.equal((await call('op', 'GET', `${path}/inbox`)).body.items.length, 0);
+  assert.equal(self.wakes.length, 0);
+
+  const refused = await card(path, { owner_endpoint_id: 'ep_b' }, 'a');
+  assert.deepEqual(refused.wakes.map((wake) => [wake.status, wake.reason]), [['refused', 'not_allowlisted']]);
+  const refusedInbox = await call('b', 'GET', `${path}/inbox`);
+  assert.equal(refusedInbox.body.items.length, 1);
+  assert.deepEqual([refusedInbox.body.items[0].reason, refusedInbox.body.items[0].wake_status, refusedInbox.body.items[0].wake_reason], ['assignment', 'refused', 'not_allowlisted']);
+
+  const mention = await call('op', 'POST', `${assigned.path}/comments`, { body: 'SECRETTEXT', mentions: ['ep_guest', 'ep_b'] });
+  assert.equal(mention.status, 201);
+  const guestAfter = await call('guest', 'GET', `${path}/inbox?reason=mention`);
+  assert.equal(guestAfter.body.items.length, 1);
+  assert.deepEqual([guestAfter.body.items[0].reason, guestAfter.body.items[0].wake_id, guestAfter.body.items[0].comment_id], ['mention', null, mention.body.comment.comment_id]);
+  const bMention = await call('b', 'GET', `${path}/inbox?reason=mention`);
+  assert.equal(bMention.body.items[0].wake_id, mention.body.wakes.find((wake) => wake.target_endpoint_id === 'ep_b').wake_id);
+
+  const receipts = (await call('a', 'GET', assigned.path)).body.inbox_receipts;
+  assert.ok(receipts.some((row) => row.target_endpoint_id === 'ep_a' && row.reason === 'assignment' && row.acked_at === null));
+  assert.ok(receipts.some((row) => row.target_endpoint_id === 'ep_guest' && row.reason === 'mention'));
+});
+
+test('inbox reads stay read-only, filter, and let only the owner inspect another member', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_guest', false]] });
+  const first = await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  await card(path, { owner_endpoint_id: 'ep_guest' }, 'op');
+  const before = await call('a', 'GET', `${path}/inbox`);
+  assert.equal(before.body.items.length, 1);
+  const again = await call('a', 'GET', `${path}/inbox`);
+  assert.deepEqual(again.body.items.map((item) => item.inbox_item_id), before.body.items.map((item) => item.inbox_item_id));
+  assert.equal(again.body.items[0].acked_at, null);
+  assert.equal((await call('a', 'GET', `${path}/inbox?card_id=${first.card.card_id}`)).body.items.length, 1);
+  assert.equal((await call('a', 'GET', `${path}/inbox?reason=mention`)).body.items.length, 0);
+  assert.deepEqual(code(await call('a', 'GET', `${path}/inbox?endpoint_id=ep_guest`)), [403, 'FORBIDDEN']);
+  assert.deepEqual(code(await call('a', 'GET', `${path}/inbox?endpoint_id=all`)), [403, 'FORBIDDEN']);
+  const ownerView = await call('op', 'GET', `${path}/inbox?endpoint_id=ep_a`);
+  assert.equal(ownerView.body.items.length, 1);
+  assert.equal(ownerView.body.items[0].target_endpoint_id, 'ep_a');
+  const all = await call('op', 'GET', `${path}/inbox?endpoint_id=all`);
+  assert.equal(all.body.items.length, 2);
+  assert.deepEqual(code(await call('guest', 'GET', `${path}/inbox?include_acked=maybe`)), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('a', 'GET', `${path}/inbox?limit=0`)), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('out', 'GET', `${path}/inbox`)), [404, 'BOARD_NOT_FOUND']);
+});
+
+test('only the target acks an inbox item, by item id or wake id, and acks stay idempotent', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', false], ['ep_guest', false]] });
+  const assigned = await card(path, { title: 'SECRETTEXT', owner_endpoint_id: 'ep_a' }, 'op');
+  const item = (await call('a', 'GET', `${path}/inbox`)).body.items[0];
+  assert.deepEqual(code(await call('b', 'POST', `${path}/inbox/${item.inbox_item_id}/ack`, {})), [403, 'FORBIDDEN']);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/binb_${'0'.repeat(32)}/ack`, {})), [404, 'NOT_FOUND']);
+  assert.deepEqual(code(await call('out', 'POST', `${path}/inbox/${item.inbox_item_id}/ack`, {})), [404, 'BOARD_NOT_FOUND']);
+
+  const acked = await call('a', 'POST', `${path}/inbox/${item.inbox_item_id}/ack`, {});
+  assert.equal(acked.status, 200, JSON.stringify(acked.body));
+  assert.equal(acked.body.already_acked, false);
+  assert.equal(acked.body.item.acked_by_endpoint_id, 'ep_a');
+  assert.ok(acked.body.item.acked_at);
+  assert.equal(acked.body.read_position.last_acked_seq, item.seq);
+  assert.equal((await call('a', 'GET', `${path}/inbox`)).body.items.length, 0);
+  assert.equal((await call('a', 'GET', `${path}/inbox?include_acked=true`)).body.items.length, 1);
+
+  const again = await call('a', 'POST', `${path}/inbox/${assigned.wakes[0].wake_id}/ack`, {});
+  assert.equal(again.status, 200);
+  assert.equal(again.body.already_acked, true);
+  assert.equal(again.body.item.acked_at, acked.body.item.acked_at);
+  assert.equal(again.body.read_position.last_acked_seq, item.seq);
+
+  const humanCard = await card(path, { owner_endpoint_id: 'ep_guest' }, 'op');
+  const humanItem = (await call('guest', 'GET', `${path}/inbox`)).body.items[0];
+  assert.equal(humanItem.card_id, humanCard.card.card_id);
+  assert.equal((await call('guest', 'POST', `${path}/inbox/${humanItem.inbox_item_id}/ack`, {})).status, 200);
+
+  const { rows } = await pool.query(`SELECT event_type, endpoint_id, outcome, to_jsonb(a)::text AS raw FROM audit_events a WHERE event_type LIKE 'board.inbox%' AND payload->>'board_id' = $1`, [path.slice(1)]);
+  assert.ok(rows.some((row) => row.event_type === 'board.inbox_list' && row.endpoint_id === 'ep_a' && row.outcome === 'accepted'));
+  assert.ok(rows.some((row) => row.event_type === 'board.inbox_ack' && row.endpoint_id === 'ep_a' && row.outcome === 'accepted'));
+  assert.equal(rows.some((row) => row.raw.includes('SECRETTEXT')), false);
+});
+
+test('ack-through advances the read position and never moves it backwards', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  const items = (await call('a', 'GET', `${path}/inbox`)).body.items;
+  assert.equal(items.length, 3);
+  assert.deepEqual(items.map((item) => item.seq), [...items.map((item) => item.seq)].sort((a, b) => a - b));
+
+  const through = await call('a', 'POST', `${path}/inbox/ack-through`, { seq: items[1].seq });
+  assert.equal(through.status, 200, JSON.stringify(through.body));
+  assert.equal(through.body.acked_count, 2);
+  assert.equal(through.body.read_position.last_acked_seq, items[1].seq);
+  const unread = await call('a', 'GET', `${path}/inbox`);
+  assert.deepEqual(unread.body.items.map((item) => item.seq), [items[2].seq]);
+
+  const back = await call('a', 'POST', `${path}/inbox/ack-through`, { seq: items[0].seq });
+  assert.equal(back.status, 200);
+  assert.equal(back.body.acked_count, 0);
+  assert.equal(back.body.read_position.last_acked_seq, items[1].seq);
+
+  const last = await call('a', 'POST', `${path}/inbox/${items[2].inbox_item_id}/ack`, {});
+  assert.equal(last.body.read_position.last_acked_seq, items[2].seq);
+  const older = await call('a', 'POST', `${path}/inbox/${items[0].inbox_item_id}/ack`, {});
+  assert.equal(older.body.already_acked, true);
+  assert.equal(older.body.read_position.last_acked_seq, items[2].seq);
+
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/ack-through`, { seq: 0 })), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/ack-through`, { seq: 1.5 })), [400, 'INVALID_REQUEST']);
+});
+
+test('an archived board still lists inbox items and refuses acks', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  const item = (await call('a', 'GET', `${path}/inbox`)).body.items[0];
+  assert.equal((await call('op', 'POST', `${path}/archive`, {})).status, 200);
+  assert.equal((await call('a', 'GET', `${path}/inbox`)).status, 200);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/${item.inbox_item_id}/ack`, {})), [409, 'BOARD_ARCHIVED']);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/ack-through`, { seq: item.seq })), [409, 'BOARD_ARCHIVED']);
+});

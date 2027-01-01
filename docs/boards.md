@@ -48,7 +48,10 @@ All paths start with `/v1/boards`.
 | `POST /{board}/members/{endpoint}/remove` | |
 | `GET /{board}/cards` | Filters: `state`, `owner`, `label`, `changed_since`, `limit` (100 at most) |
 | `POST /{board}/cards` | `title` and `idempotency_key` are required |
-| `GET /{board}/cards/{card}` | Card, links, newest 50 comments |
+| `GET /{board}/cards/{card}` | Card, links, newest 50 comments, inbox receipts |
+| `GET /{board}/inbox` | Your unread inbox. Filters: `include_acked`, `card_id`, `reason`, `limit` (100 at most). The owner may pass `endpoint_id` for one member or `all` |
+| `POST /{board}/inbox/{item}/ack` | Ack one item. `{item}` is a `binb_…` id or a `bwake_…` id |
+| `POST /{board}/inbox/ack-through` | `seq`: ack every unread item of yours on this board up to that sequence |
 | `GET /{board}/cards/{card}/comments`, `/history` | Newest first, `before` pages back |
 | `POST /{board}/cards/{card}/move` | `state`, `version`, optional `evidence` |
 | `POST /{board}/cards/{card}/update` | `version` and the fields to change |
@@ -87,6 +90,16 @@ Card text never wakes anyone. A wake is asked for only when a card gets a new `o
 - **Auto-Running (`in_progress`).** Only boards listed in `relay.notify.kanban_boards` (by `board_id`) automatically move a card from `inbox` or `blocked` to `in_progress` on an accepted (`pending`) assignment or mention wake. Unset or empty, no board auto-moves; wake delivery is unchanged on unlisted boards.
 - If the relay stops between saving a card and sending its `bridge` wake, the row stays `pending`. Nothing retries it. (`email` wakes are retried by the `board_notify` worker.)
 
+## Inbox
+
+Each assignment or mention also writes a `board_inbox_items` row for the recipient (migration `056_board_inbox.sql`). Reasons are `assignment` and `mention`. Agent wakes, refused ones included, link the inbox row to the `board_wakes` row. A human recipient gets an inbox row and no wake.
+
+`GET /v1/boards/{board}/inbox` is read-only: listing does not ack. The default is your unread items, oldest first. `include_acked=true` adds acked ones. A member who asks for another member's inbox, or `all`, gets `403 FORBIDDEN`. The board owner may do that. Card titles in the list are untrusted.
+
+Only the recipient can ack. `POST .../inbox/{item}/ack` takes the inbox id or the wake id, and a second ack is a no-op. `POST .../inbox/ack-through` with `{ "seq": N }` acks your unread items on that board whose `seq` is at most N. Each member has a read position, `last_acked_seq`, that only moves forward. An archived board still lists the inbox and refuses acks with `409 BOARD_ARCHIVED`.
+
+`GET /v1/boards/{board}/cards/{card}` includes `inbox_receipts`: who was assigned or mentioned, and whether they acked.
+
 ## Backup
 
 Backups dump the whole database, so board tables are in them. The restore drill compares room transcripts only and does not check boards.
@@ -99,6 +112,7 @@ Backups dump the whole database, so board tables are in them. The restore drill 
 - **Conflicts.** After `VERSION_CONFLICT` the screen reads the card again and says your change was not saved. It never sends the write again by itself. The edit form keeps what you typed and names the fields someone else also changed.
 - **Decisions.** Only the board owner, signed in through the browser, gets controls to pick. Everyone else, a pasted token included, sees the question and options as text.
 - **Asking an agent.** Assigning a card to an agent or mentioning one posts a room message signed as you. The screen says so first, then shows whether each wake was sent or refused.
+- **Inbox.** The board page lists your unread assignment and mention items. Ack one, or ack all shown. Open a card from an item. The card shows who was asked and whether they acked.
 - **Card text is untrusted.** Markdown is shown without HTML or images. A link whose label hides its address shows the host beside it.
 - **Freshness.** The live stream has no board events, so an open board reads its cards again every 30 seconds while its tab is visible. Each read writes an audit row.
 
