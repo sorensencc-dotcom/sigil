@@ -710,6 +710,110 @@ test('an archived board still lists inbox items and refuses acks', { skip }, asy
   assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/ack-through`, { seq: item.seq })), [409, 'BOARD_ARCHIVED']);
 });
 
+test('the owner lists refused, failed and old unacked wakes, and nobody else can', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', false], ['ep_guest', false]] });
+  const refused = await card(path, { title: 'SECRETTEXT', owner_endpoint_id: 'ep_b' }, 'a');
+  assert.deepEqual(refused.wakes.map((wake) => [wake.status, wake.reason]), [['refused', 'not_allowlisted']]);
+  const sent = await card(path, { title: 'SECRETTEXT', owner_endpoint_id: 'ep_a' }, 'op');
+  assert.equal(sent.wakes[0].status, 'sent');
+  const failedId = `bwake_${'ab'.repeat(16)}`;
+  await pool.query(
+    `INSERT INTO board_wakes (wake_id, board_id, card_id, actor_endpoint_id, actor_kind, target_endpoint_id, trigger, channel, status, reason, created_at, finished_at)
+     VALUES ($1, $2, $3, 'ep_op', 'human', 'ep_a', 'mention', 'bridge', 'failed', 'dispatch_error', $4, $4)`,
+    [failedId, path.slice(1), sent.card.card_id, clock],
+  );
+  await pool.query(
+    `INSERT INTO board_inbox_items (inbox_item_id, board_id, card_id, wake_id, target_endpoint_id, actor_endpoint_id, reason, created_at)
+     VALUES ($1, $2, $3, $4, 'ep_a', 'ep_op', 'mention', $5)`,
+    [`binb_${'cd'.repeat(16)}`, path.slice(1), sent.card.card_id, failedId, clock],
+  );
+
+  const listed = await call('op', 'GET', `${path}/wakes?attention=true`);
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  assert.equal(listed.body.stale_minutes, 30);
+  assert.ok(listed.body.untrusted_fields.includes('wakes[].card_title'));
+  const reasons = Object.fromEntries(listed.body.wakes.map((wake) => [wake.wake_id, wake.attention_reason]));
+  assert.equal(reasons[refused.wakes[0].wake_id], 'refused');
+  assert.equal(reasons[failedId], 'failed');
+  assert.equal(reasons[sent.wakes[0].wake_id], undefined);
+  assert.equal(listed.body.wakes.find((wake) => wake.wake_id === refused.wakes[0].wake_id).card_title, 'SECRETTEXT');
+
+  await pool.query(`UPDATE board_wakes SET created_at = $2 WHERE wake_id = $1`, [sent.wakes[0].wake_id, new Date(clock.getTime() - 31 * 60_000)]);
+  const stale = await call('op', 'GET', `${path}/wakes?attention=true`);
+  assert.equal(stale.body.wakes.find((wake) => wake.wake_id === sent.wakes[0].wake_id)?.attention_reason, 'unacked');
+
+  const acked = await call('b', 'POST', `${path}/inbox/${refused.wakes[0].wake_id}/ack`, {});
+  assert.equal(acked.status, 200);
+  const afterAck = await call('op', 'GET', `${path}/wakes?attention=true`);
+  assert.equal(afterAck.body.wakes.some((wake) => wake.wake_id === refused.wakes[0].wake_id), false);
+
+  const all = await call('op', 'GET', `${path}/wakes`);
+  assert.ok(all.body.wakes.length >= 3);
+  assert.deepEqual(all.body.wakes.map((wake) => wake.created_at), [...all.body.wakes.map((wake) => wake.created_at)].sort().reverse());
+  assert.equal((await call('op', 'GET', `${path}/wakes?status=failed`)).body.wakes.every((wake) => wake.status === 'failed'), true);
+  assert.equal((await call('op', 'GET', `${path}/wakes?card_id=${refused.card.card_id}`)).body.wakes.every((wake) => wake.card_id === refused.card.card_id), true);
+
+  assert.deepEqual(code(await call('guest', 'GET', `${path}/wakes`)), [403, 'FORBIDDEN']);
+  assert.deepEqual(code(await call('opAgent', 'GET', `${path}/wakes`)), [403, 'FORBIDDEN']);
+  assert.deepEqual(code(await call('a', 'GET', `${path}/wakes`)), [404, 'NOT_FOUND']);
+  assert.deepEqual(code(await call('opToken', 'GET', `${path}/wakes`)), [403, 'HUMAN_CONTEXT_REQUIRED']);
+  const foreign = await board({ members: [['ep_a', false]] });
+  assert.deepEqual(code(await call('guest', 'GET', `${foreign}/wakes`)), [404, 'BOARD_NOT_FOUND']);
+  assert.deepEqual(code(await call('op', 'GET', `${path}/wakes?attention=maybe`)), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('op', 'GET', `${path}/wakes?stale_minutes=0`)), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('op', 'GET', `${path}/wakes?limit=0`)), [400, 'INVALID_REQUEST']);
+
+  const { rows } = await pool.query(`SELECT event_type, outcome, to_jsonb(a)::text AS raw FROM audit_events a WHERE event_type = 'board.wakes_list' AND payload->>'board_id' = $1`, [path.slice(1)]);
+  assert.ok(rows.some((row) => row.outcome === 'accepted'));
+  assert.equal(rows.some((row) => row.raw.includes('SECRETTEXT')), false);
+});
+
+test('the owner redelivers a wake through the same wake rules, and a missing target is refused', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', false]] });
+  const refused = await card(path, { title: 'SECRETTEXT', owner_endpoint_id: 'ep_a' }, 'b');
+  assert.deepEqual(refused.wakes.map((wake) => [wake.status, wake.reason]), [['refused', 'not_allowlisted']]);
+  const originalId = refused.wakes[0].wake_id;
+
+  assert.deepEqual(code(await call('guest', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [404, 'BOARD_NOT_FOUND']);
+  assert.deepEqual(code(await call('opAgent', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [403, 'FORBIDDEN']);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [404, 'NOT_FOUND']);
+  assert.deepEqual(code(await call('opToken', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [403, 'HUMAN_CONTEXT_REQUIRED']);
+  assert.deepEqual(code(await call('op', 'POST', `${path}/wakes/bwake_${'0'.repeat(32)}/redeliver`, {})), [404, 'NOT_FOUND']);
+
+  const again = await call('op', 'POST', `${path}/wakes/${originalId}/redeliver`, {});
+  assert.equal(again.status, 201, JSON.stringify(again.body));
+  assert.equal(again.body.original_wake_id, originalId);
+  assert.equal(again.body.wake.target_endpoint_id, 'ep_a');
+  assert.equal(again.body.wake.trigger, 'assignment');
+  assert.notEqual(again.body.wake.wake_id, originalId);
+  assert.equal(again.body.wake.status, 'sent');
+  const inbox = await call('a', 'GET', `${path}/inbox?include_acked=true`);
+  assert.ok(inbox.body.items.some((item) => item.wake_id === again.body.wake.wake_id));
+  const { rows: original } = await pool.query(`SELECT status, reason FROM board_wakes WHERE wake_id = $1`, [originalId]);
+  assert.deepEqual(original[0], { status: 'refused', reason: 'not_allowlisted' });
+
+  assert.equal((await call('op', 'POST', `${path}/members/ep_a/remove`, {})).status, 200);
+  assert.deepEqual(code(await call('op', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [409, 'TARGET_NOT_BOARD_MEMBER']);
+
+  const archivedPath = await board({ members: [['ep_a', false]] });
+  const archivedCard = await card(archivedPath, { owner_endpoint_id: 'ep_a' }, 'op');
+  assert.equal((await call('op', 'POST', `${archivedPath}/archive`, {})).status, 200);
+  assert.equal((await call('op', 'GET', `${archivedPath}/wakes?attention=true`)).status, 200);
+  assert.deepEqual(code(await call('op', 'POST', `${archivedPath}/wakes/${archivedCard.wakes[0].wake_id}/redeliver`, {})), [409, 'BOARD_ARCHIVED']);
+
+  const { rows } = await pool.query(`SELECT event_type, outcome, to_jsonb(a)::text AS raw FROM audit_events a WHERE event_type = 'board.wake_redeliver' AND payload->>'board_id' = $1`, [path.slice(1)]);
+  assert.ok(rows.some((row) => row.outcome === 'accepted'));
+  assert.equal(rows.some((row) => row.raw.includes('SECRETTEXT')), false);
+});
+
+test('redeliver still counts against the board call limit', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  const assigned = await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  const minute = new Date(Math.floor(clock.getTime() / 60_000) * 60_000).toISOString();
+  for (let i = 0; i < BOARD_CALLS_PER_MINUTE.human; i += 1) await repository.reserveRateLimit('board_api', 'ep_op', minute, BOARD_CALLS_PER_MINUTE.human);
+  assert.deepEqual(code(await call('op', 'POST', `${path}/wakes/${assigned.wakes[0].wake_id}/redeliver`, {})), [429, 'RATE_LIMITED']);
+});
+
 test('a skipped notify trigger still writes an inbox item and no wake', { skip }, async () => {
   const notifyConfig = {
     endpoints: new Map([['ep_a', { channel: 'bridge', events: ['mention'], email: null }]]),

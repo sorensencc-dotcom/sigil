@@ -397,7 +397,70 @@ export const boardStore = {
       wake_channel: row.wake_channel ?? null,
     }));
   },
+  async listBoardWakes(client, { boardId, attentionOnly = false, status = null, cardId = null, staleBefore, limit }) {
+    const { rows } = await client.query(
+      `SELECT w.wake_id, w.board_id, w.card_id, w.actor_endpoint_id, w.actor_kind, w.target_endpoint_id,
+              w.trigger, w.channel, w.status, w.reason, w.message_id, w.created_at, w.finished_at,
+              c.title AS card_title, c.state AS card_state,
+              i.inbox_item_id, i.acked_at, i.acked_by_endpoint_id,
+              CASE
+                WHEN i.acked_at IS NULL AND w.status = 'refused' THEN 'refused'
+                WHEN i.acked_at IS NULL AND w.status = 'failed' THEN 'failed'
+                WHEN i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $5 THEN 'unacked'
+                ELSE NULL
+              END AS attention_reason
+         FROM board_wakes w
+         JOIN board_cards c ON c.card_id = w.card_id
+         LEFT JOIN board_inbox_items i ON i.wake_id = w.wake_id
+        WHERE w.board_id = $1
+          AND ($2::text IS NULL OR w.status = $2)
+          AND ($3::text IS NULL OR w.card_id = $3)
+          AND (
+            NOT $4::boolean OR (
+              (w.status IN ('refused', 'failed') AND i.acked_at IS NULL)
+              OR (i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $5)
+            )
+          )
+        ORDER BY w.created_at DESC
+        LIMIT $6`,
+      [boardId, status, cardId, attentionOnly, iso(staleBefore), limit]);
+    return rows.map(wakeRow);
+  },
+  async getBoardWake(client, { boardId, wakeId }) {
+    const { rows } = await client.query(
+      `SELECT w.*, i.comment_id, i.inbox_item_id
+         FROM board_wakes w
+         LEFT JOIN board_inbox_items i ON i.wake_id = w.wake_id
+        WHERE w.board_id = $1 AND w.wake_id = $2`,
+      [boardId, wakeId]);
+    return rows[0] ? { ...wakeRow(rows[0]), comment_id: rows[0].comment_id == null ? null : Number(rows[0].comment_id) } : null;
+  },
 };
+
+function wakeRow(row) {
+  return {
+    wake_id: row.wake_id,
+    board_id: row.board_id,
+    card_id: row.card_id,
+    actor_endpoint_id: row.actor_endpoint_id,
+    actor_kind: row.actor_kind,
+    target_endpoint_id: row.target_endpoint_id,
+    trigger: row.trigger,
+    channel: row.channel,
+    status: row.status,
+    reason: row.reason ?? null,
+    message_id: row.message_id ?? null,
+    created_at: iso(row.created_at),
+    finished_at: iso(row.finished_at),
+    ...(row.card_title !== undefined ? { card_title: row.card_title, card_state: row.card_state } : {}),
+    ...(row.inbox_item_id !== undefined || row.acked_at !== undefined ? {
+      inbox_item_id: row.inbox_item_id ?? null,
+      acked_at: iso(row.acked_at),
+      acked_by_endpoint_id: row.acked_by_endpoint_id ?? null,
+    } : {}),
+    ...(row.attention_reason !== undefined ? { attention_reason: row.attention_reason } : {}),
+  };
+}
 
 function inboxRow(row) {
   return {

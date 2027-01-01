@@ -12,6 +12,7 @@ The rooms web app shows boards at `/boards`. This page covers the model and the 
 | Create, move and edit cards, comment, link, propose a decision | yes | yes | yes |
 | Add or remove members, set `may_wake` | no | no | yes |
 | Pick a decision | no | no | yes, in a signed-in browser session |
+| List wakes, redeliver a wake | no | no | yes, in a signed-in browser session |
 | Rename, set `room_id`, archive, delete | no | no | yes, in a signed-in browser session |
 
 - Only the relay operator can create a board, and becomes its owner.
@@ -52,6 +53,8 @@ All paths start with `/v1/boards`.
 | `GET /{board}/inbox` | Your unread inbox. Filters: `include_acked`, `card_id`, `reason`, `limit` (100 at most), `after_seq`. The owner may pass `endpoint_id` for one member or `all` |
 | `POST /{board}/inbox/{item}/ack` | Ack one item. `{item}` is a `binb_…` id or a `bwake_…` id |
 | `POST /{board}/inbox/ack-through` | `seq`: a positive safe integer. Acks every unread item of yours on this board up to that sequence |
+| `GET /{board}/wakes` | Owner, signed-in browser. Filters: `attention`, `status`, `card_id`, `stale_minutes` (1–10080, default 30), `limit` (100 at most) |
+| `POST /{board}/wakes/{wake}/redeliver` | Owner, signed-in browser. Asks for the same card, agent and trigger again |
 | `GET /{board}/cards/{card}/comments`, `/history` | Newest first, `before` pages back |
 | `POST /{board}/cards/{card}/move` | `state`, `version`, optional `evidence` |
 | `POST /{board}/cards/{card}/update` | `version` and the fields to change |
@@ -102,6 +105,14 @@ Only the recipient can ack. `POST .../inbox/{item}/ack` takes the inbox id or th
 
 `GET /v1/boards/{board}/cards/{card}` includes `inbox_receipts`: who was assigned or mentioned, and whether they acked. Receipts are oldest first (`seq` ascending), at most 50. `inbox_receipts_truncated` is true when more exist.
 
+## Wakes that need attention
+
+`GET /v1/boards/{board}/wakes` is for the board owner signed in through the browser. A member who is not the owner gets `403 FORBIDDEN`. The owner's endpoint token gets `403 HUMAN_CONTEXT_REQUIRED`. Listing is read-only.
+
+`attention=true` keeps wakes that still need a look: `refused` or `failed` and not acked, or `pending`/`sent`, not acked, and at least `stale_minutes` old. Each row has `attention_reason` of `refused`, `failed`, `unacked`, or `null`. Card titles in the list are untrusted.
+
+`POST /v1/boards/{board}/wakes/{wake}/redeliver` asks again for the original card, target agent and trigger. It still obeys `may_wake` and the per-minute board limits (60 for an agent, 240 for a human). The target must still be an active agent member; otherwise the relay answers `409 TARGET_NOT_BOARD_MEMBER`. Channel rules and the hourly notify cap still apply, so the new wake may be `pending` or `refused`. The original wake is left as it was. An archived board still lists wakes and refuses redeliver with `409 BOARD_ARCHIVED`.
+
 ## Backup
 
 Backups dump the whole database, so board tables are in them. The restore drill compares room transcripts only and does not check boards.
@@ -115,6 +126,7 @@ Backups dump the whole database, so board tables are in them. The restore drill 
 - **Decisions.** Only the board owner, signed in through the browser, gets controls to pick. Everyone else, a pasted token included, sees the question and options as text.
 - **Asking an agent.** Assigning a card to an agent or mentioning one posts a room message signed as you. The screen says so first, then shows whether each wake was sent or refused.
 - **Inbox.** The board page lists your unread assignment and mention items. Ack one, or ack all shown. When the list has another page, "Load more" appends it. Open a card from an item. The card shows who was asked and whether they acked.
+- **Wakes needing attention.** The board owner, signed in through the browser, also sees refused, failed and old unacked wakes, and can redeliver one. Other members do not get that list.
 - **Card text is untrusted.** Markdown is shown without HTML or images. A link whose label hides its address shows the host beside it.
 - **Freshness.** The live stream has no board events, so an open board reads its cards again every 30 seconds while its tab is visible. Each read writes an audit row.
 

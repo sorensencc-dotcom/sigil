@@ -480,6 +480,28 @@ export interface BoardWake {
   reason: string | null;
 }
 
+export type WakeAttentionReason = 'refused' | 'failed' | 'unacked';
+
+export interface BoardAttentionWake extends BoardWake {
+  board_id: string;
+  card_id: string;
+  card_title: string;
+  card_state: CardState;
+  actor_endpoint_id: string;
+  actor_kind: 'human' | 'agent';
+  created_at: string;
+  finished_at: string | null;
+  inbox_item_id: string | null;
+  acked_at: string | null;
+  acked_by_endpoint_id: string | null;
+  attention_reason: WakeAttentionReason | null;
+}
+
+export interface BoardWakesPage {
+  wakes: BoardAttentionWake[];
+  stale_minutes: number;
+}
+
 export interface CardFields {
   title?: string;
   body?: string;

@@ -2,11 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../api/client';
-import type { Board, BoardInboxItem, BoardMember, Card, InboxReceipt, Session } from '../api/types';
+import type { Board, BoardAttentionWake, BoardInboxItem, BoardMember, Card, InboxReceipt, Session } from '../api/types';
 import { renderWithClient } from '../testUtils';
 import { BoardsPage } from './BoardsPage';
 
 const OWNER: Session = { human_id: 'usr_chris', endpoint_id: 'ep_chris', display_name: 'Chris', is_operator: true };
+const GUEST: Session = { ...OWNER, human_id: 'usr_dana', endpoint_id: 'ep_dana', display_name: 'Dana', is_operator: false };
 const board: Board = { board_id: 'board_d', name: 'Day-to-day', owner_human_id: 'usr_chris', room_id: 'room_1', change_seq: 3, created_at: '2026-12-02T00:00:00Z' };
 const members: BoardMember[] = [
   { endpoint_id: 'ep_chris', may_wake: false, kind: 'human', display_name: 'Chris' },
@@ -29,6 +30,14 @@ const unread: BoardInboxItem = {
   target_endpoint_id: 'ep_chris', actor_endpoint_id: 'ep_codex', reason: 'assignment',
   created_at: '2026-12-20T00:00:00Z', acked_at: null, acked_by_endpoint_id: null,
   card_state: 'inbox', card_title: 'Rotate keys', wake_status: 'sent', wake_reason: null, wake_channel: 'bridge',
+};
+
+const attentionWake: BoardAttentionWake = {
+  wake_id: 'bwake_attn', board_id: 'board_d', card_id: 'card_1', card_title: 'Rotate keys', card_state: 'inbox',
+  actor_endpoint_id: 'ep_chris', actor_kind: 'human', target_endpoint_id: 'ep_codex', trigger: 'assignment',
+  channel: 'bridge', status: 'refused', reason: 'agent_delivery_unavailable', created_at: '2026-12-20T00:00:00Z',
+  finished_at: '2026-12-20T00:00:00Z', inbox_item_id: 'binb_attn', acked_at: null, acked_by_endpoint_id: null,
+  attention_reason: 'refused',
 };
 
 const receipt: InboxReceipt = {
@@ -65,6 +74,8 @@ function fake(over: Partial<ApiClient> = {}) {
       }
       return { acked_count: 1, read_position: { last_acked_seq: seq, updated_at: '2026-12-21T00:00:00Z' } };
     }),
+    listBoardWakes: vi.fn(async () => ({ wakes: [{ ...attentionWake }], stale_minutes: 30 })),
+    redeliverBoardWake: vi.fn(async () => ({ wake: { ...attentionWake, wake_id: 'bwake_new', status: 'sent', reason: null, attention_reason: null }, original_wake_id: attentionWake.wake_id })),
     ...over,
   };
   return client as typeof client & Partial<ApiClient>;
@@ -124,5 +135,29 @@ describe('board inbox', () => {
     const seen = within((await panel.findByRole('heading', { name: 'Seen by' })).closest('section')!);
     expect(seen.getByText('Chris')).toBeInTheDocument();
     expect(seen.getByText(/not acked/i)).toBeInTheDocument();
+  });
+
+  it('lets the owner see wakes that need attention and redeliver one', async () => {
+    const client = fake();
+    renderWithClient(<BoardsPage />, client, { mode: 'cookie', session: OWNER });
+    const attention = within(await screen.findByRole('region', { name: 'Wakes needing attention' }));
+    expect(await attention.findByRole('button', { name: 'Rotate keys' })).toBeInTheDocument();
+    expect(attention.getByText('Codex')).toBeInTheDocument();
+    expect(attention.getByText('assignment')).toBeInTheDocument();
+    expect(attention.getByText('refused')).toBeInTheDocument();
+    expect(attention.getByText(/agent_delivery_unavailable/)).toBeInTheDocument();
+    await waitFor(() => expect(client.listBoardWakes).toHaveBeenCalledWith('board_d', { attention: true }));
+    await userEvent.click(attention.getByRole('button', { name: 'Redeliver' }));
+    await waitFor(() => expect(client.redeliverBoardWake).toHaveBeenCalledWith('board_d', 'bwake_attn'));
+    await userEvent.click(attention.getByRole('button', { name: 'Rotate keys' }));
+    expect(await screen.findByRole('complementary', { name: 'Card' })).toBeInTheDocument();
+  });
+
+  it('hides the attention wakes from a member who is not the owner', async () => {
+    const client = fake();
+    renderWithClient(<BoardsPage />, client, { mode: 'cookie', session: GUEST });
+    await screen.findByRole('region', { name: 'Board inbox' });
+    expect(screen.queryByRole('region', { name: 'Wakes needing attention' })).toBeNull();
+    expect(client.listBoardWakes).not.toHaveBeenCalled();
   });
 });

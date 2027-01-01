@@ -1,6 +1,6 @@
 import type { AttachmentRef } from '../rooms/attachmentRefs';
 import type { RelayKey } from '../verify/verifyRow';
-import type { Board, BoardInboxAckResponse, BoardInboxPage, BoardMember, BoardReadPosition, BoardWake, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
+import type { Board, BoardAttentionWake, BoardInboxAckResponse, BoardInboxPage, BoardMember, BoardReadPosition, BoardWake, BoardWakesPage, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
 import type { AdminHuman, AdminIdentity, AdminInvite, AdminList, AdminRoom, AdminRoomMember, AdminSession, NewAdminInvite } from './types';
 import type { AckResult, ReadCursor,AgentRoomInvite, Contact, CreatedAgentRoomInvite, CreatedRoomInvite, GrantableRole, JoinRequest, JoinRequestQueue, OwnJoinRequest, RoomInvite, Session, HistoryPage, Invocation, InvokableBy, Member, MentionPage, ResponseMode, Room, RoomSearchPage, SendResult, StopResult, TicketResult } from './types';
 
@@ -83,6 +83,8 @@ export interface BoardApi {
   listBoardInbox(boardId: string, query?: { include_acked?: boolean; card_id?: string; reason?: 'assignment' | 'mention'; endpoint_id?: string; limit?: number; after_seq?: number }): Promise<BoardInboxPage>;
   ackBoardInboxItem(boardId: string, itemId: string): Promise<BoardInboxAckResponse>;
   ackBoardInboxThrough(boardId: string, seq: number): Promise<{ acked_count: number; read_position: BoardReadPosition }>;
+  listBoardWakes(boardId: string, query?: { attention?: boolean; status?: BoardWake['status']; card_id?: string; stale_minutes?: number; limit?: number }): Promise<BoardWakesPage>;
+  redeliverBoardWake(boardId: string, wakeId: string): Promise<{ wake: BoardAttentionWake; original_wake_id: string }>;
 }
 
 // The operator's lists and writes (README, "Sign in with Google or GitHub"). Cookie mode only. The relay
@@ -333,6 +335,19 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
     },
     ackBoardInboxThrough(boardId, seq) {
       return request('POST', `${boardPath(boardId)}/inbox/ack-through`, { seq });
+    },
+    listBoardWakes(boardId, query = {}) {
+      const params = new URLSearchParams();
+      if (query.attention) params.set('attention', 'true');
+      if (query.status) params.set('status', query.status);
+      if (query.card_id) params.set('card_id', query.card_id);
+      if (query.stale_minutes) params.set('stale_minutes', String(query.stale_minutes));
+      if (query.limit) params.set('limit', String(query.limit));
+      const search = params.toString();
+      return request('GET', `${boardPath(boardId)}/wakes${search ? `?${search}` : ''}`);
+    },
+    redeliverBoardWake(boardId, wakeId) {
+      return request('POST', `${boardPath(boardId)}/wakes/${encodeURIComponent(wakeId)}/redeliver`, {});
     },
     adminHumans() {
       return request('GET', '/v1/admin/humans');
