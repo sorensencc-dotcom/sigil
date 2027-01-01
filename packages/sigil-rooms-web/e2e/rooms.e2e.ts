@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import http from 'node:http';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { freePort, startRelay, type Harness } from './relayHarness';
+import { freePort, startRelay, stopChild, type Harness } from './relayHarness';
 
 // Locator rules (src/e2eLocators.spec.ts enforces them in the pre-push web gate):
 // message text is looked up inside the timeline or thread, never page-wide, because the sidebar
@@ -33,7 +33,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  web?.kill();
+  if (web) await stopChild(web);
   await harness?.stop();
 });
 

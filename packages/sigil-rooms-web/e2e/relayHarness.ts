@@ -18,6 +18,25 @@ export async function freePort(): Promise<number> {
   });
 }
 
+export async function stopChild(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+    child.once('exit', finish);
+    child.kill();
+    setTimeout(() => {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      finish();
+    }, 2_000).unref();
+  });
+}
+
 function sigil(cwd: string, args: string[]) {
   const result = spawnSync(process.execPath, [sigilBin, ...args], { cwd, encoding: 'utf8' });
   if (result.status !== 0) throw new Error(`sigil ${args.join(' ')} failed: ${result.stderr || result.stdout}`);
@@ -35,8 +54,7 @@ export interface Harness {
 
 export async function startRelay(webPort: number): Promise<Harness> {
   const dir = mkdtempSync(path.join(tmpdir(), 'sigil-e2e-'));
-  const relayPort = await freePort();
-  const streamPort = relayPort + 1;
+  const [relayPort, streamPort] = await Promise.all([freePort(), freePort()]);
   const webOrigin = `http://127.0.0.1:${webPort}`;
   try {
     sigil(dir, ['init', 'web', '--owner', 'usr_web@local', '--kind', 'human']);
@@ -55,40 +73,40 @@ export async function startRelay(webPort: number): Promise<Harness> {
     { cwd: dir, stdio: process.env.E2E_DEBUG ? 'inherit' : 'ignore' },
   );
   const relayUrl = `http://127.0.0.1:${relayPort}`;
-  const deadline = Date.now() + 15_000;
-  for (;;) {
-    try {
-      await fetch(`${relayUrl}/v1/rooms`, { headers: { authorization: `Bearer ${identity.relay_token}` } });
-      break;
-    } catch {
-      if (Date.now() > deadline) {
-        child.kill();
-        throw new Error('relay did not start');
+  try {
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      try {
+        await fetch(`${relayUrl}/v1/rooms`, { headers: { authorization: `Bearer ${identity.relay_token}` } });
+        break;
+      } catch {
+        if (Date.now() > deadline) throw new Error('relay did not start');
+        await new Promise((resolve) => setTimeout(resolve, 200));
       }
-      await new Promise((resolve) => setTimeout(resolve, 200));
     }
-  }
-  const created = await fetch(`${relayUrl}/v1/rooms`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${identity.relay_token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'e2e-room' }),
-  });
-  if (created.status !== 201) {
-    child.kill();
-    throw new Error(`room create failed: ${created.status} ${await created.text()}`);
-  }
-  const { room } = (await created.json()) as { room: { conversation_id: string } };
+    const created = await fetch(`${relayUrl}/v1/rooms`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${identity.relay_token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'e2e-room' }),
+    });
+    if (created.status !== 201) throw new Error(`room create failed: ${created.status} ${await created.text()}`);
+    const { room } = (await created.json()) as { room: { conversation_id: string } };
 
-  return {
-    relayUrl,
-    streamUrl: `ws://127.0.0.1:${streamPort}`,
-    webOrigin,
-    humanToken: identity.relay_token,
-    roomId: room.conversation_id,
-    agentEndpointId: agentIdentity.endpoint_id,
-    async stop() {
-      child.kill();
-      try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
-    },
-  };
+    return {
+      relayUrl,
+      streamUrl: `ws://127.0.0.1:${streamPort}`,
+      webOrigin,
+      humanToken: identity.relay_token,
+      roomId: room.conversation_id,
+      agentEndpointId: agentIdentity.endpoint_id,
+      async stop() {
+        await stopChild(child);
+        try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+      },
+    };
+  } catch (error) {
+    await stopChild(child);
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
+    throw error;
+  }
 }
