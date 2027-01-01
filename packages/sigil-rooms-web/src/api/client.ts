@@ -1,6 +1,6 @@
 import type { AttachmentRef } from '../rooms/attachmentRefs';
 import type { RelayKey } from '../verify/verifyRow';
-import type { Board, BoardAttentionWake, BoardInboxPage, BoardMember, BoardWake, BoardWakesPage, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
+import type { Board, BoardAttentionWake, BoardInboxAckResponse, BoardInboxPage, BoardMember, BoardReadPosition, BoardWake, BoardWakesPage, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
 import type { AdminHuman, AdminIdentity, AdminInvite, AdminList, AdminRoom, AdminRoomMember, AdminSession, NewAdminInvite } from './types';
 import type { AckResult, ReadCursor,AgentRoomInvite, Contact, CreatedAgentRoomInvite, CreatedRoomInvite, GrantableRole, JoinRequest, JoinRequestQueue, OwnJoinRequest, RoomInvite, Session, HistoryPage, Invocation, InvokableBy, Member, MentionPage, ResponseMode, Room, RoomSearchPage, SendResult, StopResult, TicketResult } from './types';
 
@@ -80,9 +80,9 @@ export interface BoardApi {
   proposeDecision(boardId: string, cardId: string, proposal: { question: string; options: DecisionOption[]; version: number }): Promise<CardWrite>;
   // Human only. The relay takes this from the board owner's own browser session and nothing else.
   pickDecision(boardId: string, cardId: string, optionId: string, version: number): Promise<CardWrite>;
-  listBoardInbox(boardId: string, query?: { include_acked?: boolean; card_id?: string; reason?: 'assignment' | 'mention'; endpoint_id?: string; limit?: number }): Promise<BoardInboxPage>;
-  ackBoardInboxItem(boardId: string, itemId: string): Promise<{ item: BoardInboxPage['items'][number]; already_acked: boolean; read_position: BoardInboxPage['read_position'] }>;
-  ackBoardInboxThrough(boardId: string, seq: number): Promise<{ acked_count: number; read_position: BoardInboxPage['read_position'] }>;
+  listBoardInbox(boardId: string, query?: { include_acked?: boolean; card_id?: string; reason?: 'assignment' | 'mention'; endpoint_id?: string; limit?: number; after_seq?: number }): Promise<BoardInboxPage>;
+  ackBoardInboxItem(boardId: string, itemId: string): Promise<BoardInboxAckResponse>;
+  ackBoardInboxThrough(boardId: string, seq: number): Promise<{ acked_count: number; read_position: BoardReadPosition }>;
   listBoardWakes(boardId: string, query?: { attention?: boolean; status?: BoardWake['status']; card_id?: string; stale_minutes?: number; limit?: number }): Promise<BoardWakesPage>;
   redeliverBoardWake(boardId: string, wakeId: string): Promise<{ wake: BoardAttentionWake; original_wake_id: string }>;
 }
@@ -326,6 +326,7 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
       if (query.reason) params.set('reason', query.reason);
       if (query.endpoint_id) params.set('endpoint_id', query.endpoint_id);
       if (query.limit) params.set('limit', String(query.limit));
+      if (query.after_seq) params.set('after_seq', String(query.after_seq));
       const search = params.toString();
       return request('GET', `${boardPath(boardId)}/inbox${search ? `?${search}` : ''}`);
     },
