@@ -1,9 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApiClient } from '../api/client';
-import { TestAuthProvider } from '../auth/AuthContext';
 
 const sockets = vi.hoisted(
   () => [] as Array<{ onFrame: (f: unknown) => void; onStatus: (s: 'live' | 'off') => void; onReconnect: () => void; resume?: boolean; stopped?: boolean }>,
@@ -16,12 +13,22 @@ vi.mock('./socket', () => ({
   },
 }));
 
-const fakeClient = { wsTicket: async () => ({ code: 'OK', ticket: 't', expires_at: 'e' }) } as unknown as ApiClient;
+// Reset the module graph so useLive.ts binds to the mocked ./socket even when an earlier spec in
+// the same non-isolated worker already loaded App.tsx -> useLive.ts with the real LiveSocket.
+vi.resetModules();
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+const { act, renderHook, waitFor } = await import('@testing-library/react');
+const { TestAuthProvider } = await import('../auth/AuthContext');
+const { useLive } = await import('./useLive');
 
-import { useLive } from './useLive';
+const fakeClient = { wsTicket: async () => ({ code: 'OK', ticket: 't', expires_at: 'e' }) } as unknown as ApiClient;
 
 describe('useLive', () => {
   beforeEach(() => { sockets.length = 0; });
+  afterAll(() => {
+    vi.doUnmock('./socket');
+    vi.resetModules();
+  });
 
   function setup() {
     const queryClient = new QueryClient();
