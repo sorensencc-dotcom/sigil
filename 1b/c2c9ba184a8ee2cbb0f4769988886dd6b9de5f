@@ -1,0 +1,65 @@
+packages/sigil-rooms-web/src/boards/BoardsPage.failures.spec.tsx
+  s_7b4acb91e4b8a7::t_0e53d6d81cfa95 35
+  s_7b4acb91e4b8a7::t_37157c8f52a62a 36-44
+packages/sigil-rooms-web/src/boards/BoardInbox.tsx
+  s_7b4acb91e4b8a7::t_46bac1781f03cd 3,14,17,23-28,38-41,46,48-102,104,125-140
+  s_7b4acb91e4b8a7::t_191e19a1f39ea7 141-143
+sigil/relay/v1/boards.test.mjs
+  s_7b4acb91e4b8a7::t_adf25552b66b61 12
+  s_7b4acb91e4b8a7::t_c6abd8a49e2e56 26-33
+sigil/relay/v1/boards.pg.test.mjs
+  s_7b4acb91e4b8a7::t_cee5f79ef1b438 766-767
+  s_7b4acb91e4b8a7::t_4a2655634cc95d 745-746
+  s_7b4acb91e4b8a7::t_579b7d40b64a95 748-749
+  s_7b4acb91e4b8a7::t_5ba50b0e113ab0 700-744,747,750-765,768-803
+sigil/relay/v1/board-store.mjs
+  s_7b4acb91e4b8a7::t_4f3f18ea8dbf2e 325-362,365-388
+  s_7b4acb91e4b8a7::t_2d7c1471100d38 389
+sigil/relay/v1/boards.mjs
+  s_7b4acb91e4b8a7::t_b0eea465790593 344-352
+  s_7b4acb91e4b8a7::t_26cab550d7f014 32
+  s_7b4acb91e4b8a7::t_17994268cc695b 710
+  s_7b4acb91e4b8a7::t_fba77c05696caf 616-651
+  s_7b4acb91e4b8a7::t_bcec1842721bb0 68-69
+packages/sigil-rooms-web/src/api/types.ts
+  s_7b4acb91e4b8a7::t_074b334b3333f4 468-489
+docs/boards.md
+  s_7b4acb91e4b8a7::t_cd1c32065b0659 15
+  s_7b4acb91e4b8a7::t_f49485d5227438 112
+  s_7b4acb91e4b8a7::t_9d79d2e9b243bb 127
+  s_7b4acb91e4b8a7::t_37bf259d7eadb9 106-111,113
+  s_7b4acb91e4b8a7::t_2eb52ffa2e96ed 56-57
+packages/sigil-rooms-web/src/boards/BoardInbox.spec.tsx
+  s_7b4acb91e4b8a7::t_19018bd640d682 10
+  s_7b4acb91e4b8a7::t_5d6a302ac648d0 35-42
+  s_7b4acb91e4b8a7::t_f10d182dadc414 5
+  s_7b4acb91e4b8a7::t_ef4490faf5e7ef 119-142
+  s_7b4acb91e4b8a7::t_147d28c35a5f89 75-76
+packages/sigil-rooms-web/src/api/client.boards.spec.ts
+  s_7b4acb91e4b8a7::t_6621a72a17960c 65
+  s_7b4acb91e4b8a7::t_51429c4b340074 55-56,63
+packages/sigil-rooms-web/src/api/client.ts
+  s_7b4acb91e4b8a7::t_c92cd587bba6da 338-350
+  s_7b4acb91e4b8a7::t_a5b9d3e79af5d7 86-87
+  s_7b4acb91e4b8a7::t_a40f0df406d71f 3
+packages/sigil-rooms-web/src/boards/BoardsPage.spec.tsx
+  s_7b4acb91e4b8a7::t_a84f0bb6d39780 49
+  s_7b4acb91e4b8a7::t_eca264dace2123 387
+  s_7b4acb91e4b8a7::t_aa1827f2e01f10 50-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1bc2c9ba184a8ee2cbb0f4769988886dd6b9de5f",
+  "prompts": {},
+  "sessions": {
+    "s_7b4acb91e4b8a7": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-bb59409b-cbc1-4e54-ba76-feb7090072c4",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
