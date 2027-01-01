@@ -74,8 +74,8 @@ function fake(over: Partial<ApiClient> = {}) {
       }
       return { acked_count: 1, read_position: { last_acked_seq: seq, updated_at: '2026-12-21T00:00:00Z' } };
     }),
-    listBoardWakes: vi.fn(async () => ({ wakes: [{ ...attentionWake }], stale_minutes: 30 })),
-    redeliverBoardWake: vi.fn(async () => ({ wake: { ...attentionWake, wake_id: 'bwake_new', status: 'sent', reason: null, attention_reason: null }, original_wake_id: attentionWake.wake_id })),
+    listBoardWakes: vi.fn(async () => ({ wakes: [{ ...attentionWake }], stale_minutes: 30, has_more: false, next_before: null })),
+    redeliverBoardWake: vi.fn(async () => ({ wake: { ...attentionWake, wake_id: 'bwake_new', status: 'sent', reason: null, attention_reason: null }, original_wake_id: attentionWake.wake_id, untrusted_fields: ['wake.card_title'] })),
     ...over,
   };
   return client as typeof client & Partial<ApiClient>;
@@ -159,5 +159,23 @@ describe('board inbox', () => {
     await screen.findByRole('region', { name: 'Board inbox' });
     expect(screen.queryByRole('region', { name: 'Wakes needing attention' })).toBeNull();
     expect(client.listBoardWakes).not.toHaveBeenCalled();
+  });
+
+  it('loads the next page of wakes that need attention', async () => {
+    const next = { ...attentionWake, wake_id: 'bwake_next', card_id: 'card_2', card_title: 'Next wake' };
+    const client = fake({
+      listBoardWakes: vi.fn(async (_id: string, query?: { before?: string }) => (
+        query?.before
+          ? { wakes: [next], stale_minutes: 30, has_more: false, next_before: null }
+          : { wakes: [{ ...attentionWake }], stale_minutes: 30, has_more: true, next_before: attentionWake.wake_id }
+      )),
+    });
+    renderWithClient(<BoardsPage />, client, { mode: 'cookie', session: OWNER });
+    const attention = within(await screen.findByRole('region', { name: 'Wakes needing attention' }));
+    await attention.findByRole('button', { name: 'Rotate keys' });
+    await userEvent.click(attention.getByRole('button', { name: 'Load more wakes' }));
+    expect(await attention.findByRole('button', { name: 'Next wake' })).toBeInTheDocument();
+    expect(attention.getByRole('button', { name: 'Rotate keys' })).toBeInTheDocument();
+    await waitFor(() => expect(client.listBoardWakes).toHaveBeenCalledWith('board_d', { attention: true, before: 'bwake_attn' }));
   });
 });

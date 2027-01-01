@@ -32,7 +32,7 @@ const relay = (over: Partial<ApiClient> = {}): Partial<ApiClient> => ({
   readBoard: vi.fn(async (id: string) => ({ board: id === 'board_s' ? sig : day, members })),
   listCards: vi.fn(async () => ({ items: [], has_more: false, next_changed_since: 0 })),
   listBoardInbox: vi.fn(async () => ({ items: [], read_position: { last_acked_seq: 0, updated_at: null }, has_more: false, next_after_seq: null })),
-  listBoardWakes: vi.fn(async () => ({ wakes: [], stale_minutes: 30 })),
+  listBoardWakes: vi.fn(async () => ({ wakes: [], stale_minutes: 30, has_more: false, next_before: null })),
   redeliverBoardWake: vi.fn(async () => ({
     wake: {
       wake_id: 'bwake_new', board_id: 'board_d', card_id: 'card_1', card_title: 'Rotate keys', card_state: 'inbox' as const,
@@ -41,6 +41,7 @@ const relay = (over: Partial<ApiClient> = {}): Partial<ApiClient> => ({
       inbox_item_id: 'binb_new', acked_at: null, acked_by_endpoint_id: null, attention_reason: null,
     },
     original_wake_id: 'bwake_1',
+    untrusted_fields: ['wake.card_title'],
   })),
   listRooms: vi.fn(async () => [room('room_1', 'general')]),
   listMembers: vi.fn(async () => [inRoom('ep_chris', 'Chris', false), inRoom('ep_codex', 'Codex'), inRoom('ep_claude', 'Claude')]),

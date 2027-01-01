@@ -46,7 +46,7 @@ function fake(cards: Card[], over: Partial<ApiClient> = {}) {
     listBoardInbox: vi.fn(async () => ({ items: [], read_position: { last_acked_seq: 0, updated_at: null }, has_more: false, next_after_seq: null })),
     ackBoardInboxItem: vi.fn(async () => ({ item: {}, already_acked: false, read_position: { last_acked_seq: 0, updated_at: null } })),
     ackBoardInboxThrough: vi.fn(async () => ({ acked_count: 0, read_position: { last_acked_seq: 0, updated_at: null } })),
-    listBoardWakes: vi.fn(async () => ({ wakes: [], stale_minutes: 30 })),
+    listBoardWakes: vi.fn(async () => ({ wakes: [], stale_minutes: 30, has_more: false, next_before: null })),
     redeliverBoardWake: vi.fn(async () => ({
       wake: {
         wake_id: 'bwake_new', board_id: 'board_d', card_id: 'card_1', card_title: 'Rotate keys', card_state: 'inbox' as const,
@@ -55,6 +55,7 @@ function fake(cards: Card[], over: Partial<ApiClient> = {}) {
         inbox_item_id: 'binb_new', acked_at: null, acked_by_endpoint_id: null, attention_reason: null,
       },
       original_wake_id: 'bwake_1',
+      untrusted_fields: ['wake.card_title'],
     })),
     listComments: vi.fn(async () => ({ items: [], has_more: false })),
     createCard: vi.fn(async (_board: string, input: { title: string }) => {
