@@ -638,7 +638,8 @@ const HANDLERS = {
     const namedOwn = asked !== null && asked !== 'all' && (asked === actor.endpointId
       || (actor.kind === 'human' && await store.isHumanEndpointOf(client, { endpointId: asked, humanId: actor.humanId })));
     let targetEndpointId = ownHuman ? null : (namedOwn ? asked : actor.endpointId);
-    let positionEndpointId = namedOwn ? asked : actor.endpointId;
+    // Acks advance the caller's own position, so that is the one shown for their own items.
+    let positionEndpointId = actor.endpointId;
     let matchHuman = ownHuman;
     if (asked !== null && !namedOwn) {
       if (!owner) refuse(403, 'FORBIDDEN', 'Only the board owner can read another member\'s inbox');
