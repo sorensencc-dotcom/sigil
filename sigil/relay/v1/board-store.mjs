@@ -237,6 +237,17 @@ export const boardStore = {
       [id, boardId, cardId, commentId, wakeId, targetEndpointId, actorEndpointId, reason, iso(now)]);
     return rows[0] ? inboxRow(rows[0]) : null;
   },
+  // Redelivery: the event's one inbox item now names the new wake.
+  async moveInboxItem(client, { boardId, inboxItemId, wakeId }) {
+    await client.query(
+      `UPDATE board_inbox_items SET wake_id = $3 WHERE board_id = $1 AND inbox_item_id = $2`,
+      [boardId, inboxItemId, wakeId]);
+  },
+  async supersedeWake(client, { boardId, wakeId, supersededBy }) {
+    await client.query(
+      `UPDATE board_wakes SET superseded_by = $3 WHERE board_id = $1 AND wake_id = $2 AND superseded_by IS NULL`,
+      [boardId, wakeId, supersededBy]);
+  },
   async listInboxItems(client, args) {
     const { items } = await this.listInboxSnapshot(client, { ...args, includePosition: false });
     return items;
@@ -312,14 +323,25 @@ export const boardStore = {
       ? { last_acked_seq: Number(rows[0].last_acked_seq), updated_at: iso(rows[0].updated_at) }
       : { last_acked_seq: 0, updated_at: null };
   },
+  // An item is found by its own id or by a wake id. A wake the owner delivered
+  // again hands its item to the replacement, so an older wake id (for example
+  // from the first email) follows superseded_by to the item.
   async lookupInboxItem(client, { boardId, itemId }) {
     const { rows } = await client.query(
-      `SELECT i.*, c.state AS card_state, c.title AS card_title,
+      `WITH RECURSIVE chain (wake_id, depth) AS (
+         SELECT $2::text, 0
+         UNION ALL
+         SELECT w.superseded_by, chain.depth + 1
+           FROM board_wakes w JOIN chain ON w.wake_id = chain.wake_id
+          WHERE w.board_id = $1 AND w.superseded_by IS NOT NULL AND chain.depth < 50
+       )
+       SELECT i.*, c.state AS card_state, c.title AS card_title,
               w.status AS wake_status, w.reason AS wake_reason, w.channel AS wake_channel
          FROM board_inbox_items i
          JOIN board_cards c ON c.card_id = i.card_id
          LEFT JOIN board_wakes w ON w.wake_id = i.wake_id
-        WHERE i.board_id = $1 AND (i.inbox_item_id = $2 OR i.wake_id = $2)`,
+        WHERE i.board_id = $1 AND (i.inbox_item_id = $2 OR i.wake_id IN (SELECT wake_id FROM chain))
+        LIMIT 1`,
       [boardId, itemId]);
     return rows[0] ? inboxRow(rows[0]) : null;
   },
@@ -397,16 +419,20 @@ export const boardStore = {
       wake_channel: row.wake_channel ?? null,
     }));
   },
-  async listBoardWakes(client, { boardId, attentionOnly = false, status = null, cardId = null, staleBefore, limit }) {
+  // Newest first. Returns up to limit + 1 rows so the caller can tell whether an
+  // older page exists; `beforeWakeId` is the last wake id of the previous page.
+  // A wake needs attention only while it still holds the event's inbox item.
+  async listBoardWakes(client, { boardId, attentionOnly = false, status = null, cardId = null, staleBefore, limit, beforeWakeId = null }) {
     const { rows } = await client.query(
       `SELECT w.wake_id, w.board_id, w.card_id, w.actor_endpoint_id, w.actor_kind, w.target_endpoint_id,
-              w.trigger, w.channel, w.status, w.reason, w.message_id, w.created_at, w.finished_at,
+              w.trigger, w.channel, w.status, w.reason, w.message_id, w.created_at, w.finished_at, w.superseded_by,
               c.title AS card_title, c.state AS card_state,
               i.inbox_item_id, i.acked_at, i.acked_by_endpoint_id,
               CASE
-                WHEN i.acked_at IS NULL AND w.status = 'refused' THEN 'refused'
-                WHEN i.acked_at IS NULL AND w.status = 'failed' THEN 'failed'
-                WHEN i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $5 THEN 'unacked'
+                WHEN i.inbox_item_id IS NULL OR w.superseded_by IS NOT NULL OR i.acked_at IS NOT NULL THEN NULL
+                WHEN w.status = 'refused' THEN 'refused'
+                WHEN w.status = 'failed' THEN 'failed'
+                WHEN w.status IN ('pending', 'sent') AND w.created_at <= $5 THEN 'unacked'
                 ELSE NULL
               END AS attention_reason
          FROM board_wakes w
@@ -417,18 +443,23 @@ export const boardStore = {
           AND ($3::text IS NULL OR w.card_id = $3)
           AND (
             NOT $4::boolean OR (
-              (w.status IN ('refused', 'failed') AND i.acked_at IS NULL)
-              OR (i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $5)
+              i.inbox_item_id IS NOT NULL AND i.acked_at IS NULL AND w.superseded_by IS NULL AND (
+                w.status IN ('refused', 'failed')
+                OR (w.status IN ('pending', 'sent') AND w.created_at <= $5)
+              )
             )
           )
-        ORDER BY w.created_at DESC
+          AND ($7::text IS NULL OR (w.created_at, w.wake_id) < (
+            SELECT b.created_at, b.wake_id FROM board_wakes b WHERE b.board_id = $1 AND b.wake_id = $7
+          ))
+        ORDER BY w.created_at DESC, w.wake_id DESC
         LIMIT $6`,
-      [boardId, status, cardId, attentionOnly, iso(staleBefore), limit]);
+      [boardId, status, cardId, attentionOnly, iso(staleBefore), limit + 1, beforeWakeId]);
     return rows.map(wakeRow);
   },
   async getBoardWake(client, { boardId, wakeId }) {
     const { rows } = await client.query(
-      `SELECT w.*, i.comment_id, i.inbox_item_id
+      `SELECT w.*, i.comment_id, i.inbox_item_id, i.acked_at, i.acked_by_endpoint_id
          FROM board_wakes w
          LEFT JOIN board_inbox_items i ON i.wake_id = w.wake_id
         WHERE w.board_id = $1 AND w.wake_id = $2`,
@@ -452,6 +483,7 @@ function wakeRow(row) {
     message_id: row.message_id ?? null,
     created_at: iso(row.created_at),
     finished_at: iso(row.finished_at),
+    ...(row.superseded_by !== undefined ? { superseded_by: row.superseded_by ?? null } : {}),
     ...(row.card_title !== undefined ? { card_title: row.card_title, card_state: row.card_state } : {}),
     ...(row.inbox_item_id !== undefined || row.acked_at !== undefined ? {
       inbox_item_id: row.inbox_item_id ?? null,

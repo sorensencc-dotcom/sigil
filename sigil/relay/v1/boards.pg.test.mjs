@@ -814,6 +814,58 @@ test('redeliver still counts against the board call limit', { skip }, async () =
   assert.deepEqual(code(await call('op', 'POST', `${path}/wakes/${assigned.wakes[0].wake_id}/redeliver`, {})), [429, 'RATE_LIMITED']);
 });
 
+test('a redelivered wake hands its inbox item on, leaves the attention list, keeps the wake budget and goes out once', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', false]] });
+  const refused = await card(path, { owner_endpoint_id: 'ep_a' }, 'b');
+  const originalId = refused.wakes[0].wake_id;
+  const cardId = refused.card.card_id;
+  await pool.query(`UPDATE board_cards SET agent_wakes = 2 WHERE card_id = $1`, [cardId]);
+
+  const again = await call('op', 'POST', `${path}/wakes/${originalId}/redeliver`, {});
+  assert.equal(again.status, 201, JSON.stringify(again.body));
+  const newId = again.body.wake.wake_id;
+
+  const items = (await call('a', 'GET', `${path}/inbox?include_acked=true&card_id=${cardId}`)).body.items;
+  assert.equal(items.length, 1);
+  assert.equal(items[0].wake_id, newId);
+  const { rows: budget } = await pool.query(`SELECT agent_wakes FROM board_cards WHERE card_id = $1`, [cardId]);
+  assert.equal(budget[0].agent_wakes, 2);
+
+  const attention = await call('op', 'GET', `${path}/wakes?attention=true`);
+  assert.equal(attention.body.wakes.some((wake) => wake.wake_id === originalId), false);
+  const original = (await call('op', 'GET', `${path}/wakes?card_id=${cardId}`)).body.wakes.find((wake) => wake.wake_id === originalId);
+  assert.equal(original.superseded_by, newId);
+  assert.equal(original.attention_reason, null);
+
+  assert.deepEqual(code(await call('op', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [409, 'WAKE_ALREADY_REDELIVERED']);
+  const acked = await call('a', 'POST', `${path}/inbox/${originalId}/ack`, {});
+  assert.equal(acked.status, 200, JSON.stringify(acked.body));
+  assert.equal(acked.body.item.wake_id, newId);
+  assert.deepEqual(code(await call('op', 'POST', `${path}/wakes/${newId}/redeliver`, {})), [409, 'WAKE_ALREADY_ACKED']);
+
+  const { rows } = await pool.query(
+    `SELECT payload FROM audit_events WHERE event_type = 'board.wake_redeliver' AND outcome = 'accepted' AND payload->>'board_id' = $1`, [path.slice(1)]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].payload.original_wake_id, originalId);
+  assert.deepEqual(rows[0].payload.wakes.map((wake) => wake.wake_id), [newId]);
+});
+
+test('the wake list pages with before_wake_id', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  for (let i = 0; i < 3; i += 1) await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  const first = await call('op', 'GET', `${path}/wakes?limit=2`);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.wakes.length, 2);
+  assert.equal(first.body.has_more, true);
+  assert.equal(first.body.next_before_wake_id, first.body.wakes[1].wake_id);
+  const second = await call('op', 'GET', `${path}/wakes?limit=2&before_wake_id=${first.body.next_before_wake_id}`);
+  assert.equal(second.body.wakes.length, 1);
+  assert.equal(second.body.has_more, false);
+  assert.equal(second.body.next_before_wake_id, null);
+  const ids = [...first.body.wakes, ...second.body.wakes].map((wake) => wake.wake_id);
+  assert.equal(new Set(ids).size, 3);
+});
+
 test('a skipped notify trigger still writes an inbox item and no wake', { skip }, async () => {
   const notifyConfig = {
     endpoints: new Map([['ep_a', { channel: 'bridge', events: ['mention'], email: null }]]),
@@ -854,6 +906,10 @@ test('a skipped notify trigger still writes an inbox item and no wake', { skip }
     assert.equal(mentioned.wake_id, mention.body.wakes[0].wake_id);
     const receipts = (await call('a', 'GET', `${path}/cards/${assigned.body.card.card_id}`)).body.inbox_receipts;
     assert.ok(receipts.some((row) => row.reason === 'assignment' && row.wake_id === null && row.target_endpoint_id === 'ep_a'));
+
+    // The target stays on the board, but its settings now skip mentions: say so, not "no longer a member".
+    notifyConfig.endpoints.get('ep_a').events = ['assignment'];
+    assert.deepEqual(code(await callExtra('op', 'POST', `${path}/wakes/${mention.body.wakes[0].wake_id}/redeliver`, {})), [409, 'NOTIFY_TRIGGER_SKIPPED']);
   } finally {
     extra.close();
   }
@@ -936,6 +992,8 @@ test('a human lists and acks an item addressed to their other endpoint', { skip 
   assert.equal(listed.status, 200, JSON.stringify(listed.body));
   assert.equal(listed.body.items.length, 1);
   assert.equal(listed.body.items[0].target_endpoint_id, 'ep_guest');
+  // Naming an endpoint, even your own, narrows the list to it.
+  assert.equal((await call('guest2', 'GET', `${path}/inbox?endpoint_id=ep_guest2`)).body.items.length, 0);
   assert.equal(listed.body.items[0].card_id, made.card.card_id);
   const acked = await call('guest2', 'POST', `${path}/inbox/${listed.body.items[0].inbox_item_id}/ack`, {});
   assert.equal(acked.status, 200, JSON.stringify(acked.body));

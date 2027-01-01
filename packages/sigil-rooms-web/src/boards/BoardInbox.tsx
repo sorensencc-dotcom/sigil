@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { Board, BoardAttentionWake, BoardInboxItem, BoardMember } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -25,9 +25,14 @@ export function BoardInbox({ board, members, nameFor, onOpen }: {
     getNextPageParam: (page) => (page.has_more && page.next_after_seq != null ? page.next_after_seq : undefined),
     refetchInterval: BOARD_POLL_MS,
   });
-  const wakes = useQuery({
+  const wakes = useInfiniteQuery({
     queryKey: ['board', board.board_id, 'wakes', 'attention'],
-    queryFn: () => client.listBoardWakes(board.board_id, { attention: true }),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) => client.listBoardWakes(board.board_id, {
+      attention: true,
+      ...(pageParam === undefined ? {} : { before_wake_id: pageParam }),
+    }),
+    getNextPageParam: (page) => (page.has_more && page.next_before_wake_id ? page.next_before_wake_id : undefined),
     refetchInterval: BOARD_POLL_MS,
     enabled: ownerView,
   });
@@ -48,7 +53,7 @@ export function BoardInbox({ board, members, nameFor, onOpen }: {
   const unread = items.filter((item) => item.acked_at === null);
   const lastSeq = unread.at(-1)?.seq;
   const nameOf = (id: string) => nameFor(id, members.find((member) => member.endpoint_id === id)?.display_name);
-  const attention = wakes.data?.wakes ?? [];
+  const attention = wakes.data?.pages.flatMap((page) => page.wakes) ?? [];
   return (
     <>
       <section className="board-inbox" aria-label="Board inbox">
@@ -106,6 +111,9 @@ export function BoardInbox({ board, members, nameFor, onOpen }: {
                 />
               ))}
             </ul>
+          ) : null}
+          {wakes.hasNextPage ? (
+            <button type="button" disabled={wakes.isFetchingNextPage} onClick={() => { void wakes.fetchNextPage(); }}>Load older wakes</button>
           ) : null}
         </section>
       ) : null}

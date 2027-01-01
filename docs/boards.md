@@ -53,8 +53,8 @@ All paths start with `/v1/boards`.
 | `GET /{board}/inbox` | Your unread inbox. Filters: `include_acked`, `card_id`, `reason`, `limit` (100 at most), `after_seq`. The owner may pass `endpoint_id` for one member or `all` |
 | `POST /{board}/inbox/{item}/ack` | Ack one item. `{item}` is a `binb_…` id or a `bwake_…` id |
 | `POST /{board}/inbox/ack-through` | `seq`: a positive safe integer. Acks every unread item of yours on this board up to that sequence |
-| `GET /{board}/wakes` | Owner, signed-in browser. Filters: `attention`, `status`, `card_id`, `stale_minutes` (1–10080, default 30), `limit` (100 at most) |
-| `POST /{board}/wakes/{wake}/redeliver` | Owner, signed-in browser. Asks for the same card, agent and trigger again |
+| `GET /{board}/wakes` | Owner, signed-in browser. Filters: `attention`, `status`, `card_id`, `stale_minutes` (1–10080, default 30), `limit` (100 at most), `before_wake_id` |
+| `POST /{board}/wakes/{wake}/redeliver` | Owner, signed-in browser. Asks for the same card, agent and trigger again, once per wake |
 | `GET /{board}/cards/{card}/comments`, `/history` | Newest first, `before` pages back |
 | `POST /{board}/cards/{card}/move` | `state`, `version`, optional `evidence` |
 | `POST /{board}/cards/{card}/update` | `version` and the fields to change |
@@ -99,19 +99,21 @@ Each assignment or mention also writes a `board_inbox_items` row for the recipie
 
 `GET /v1/boards/{board}/inbox` is read-only: listing does not ack. The default is your unread items, oldest first. `include_acked=true` adds acked ones. `after_seq` (a positive safe integer) returns only items with a greater `seq`. The answer includes `has_more` and `next_after_seq` (`next_after_seq` is the last returned item's `seq` when `has_more` is true, otherwise null). Pass `next_after_seq` back as `after_seq` for the next page. Items and `read_position` come from one query. A member who asks for another member's inbox, or `all`, gets `403 FORBIDDEN`. The board owner may do that. `endpoint_id=all` returns `read_position: null`. Card titles in the list are untrusted (`items[].card_title`).
 
-A human signed in on any of their human endpoints sees and acks inbox items addressed to every human endpoint they own. An agent sees and acks only its own endpoint. The read position on that list is the calling endpoint's, except for `endpoint_id=all`.
+A human signed in on any of their human endpoints sees and acks inbox items addressed to every human endpoint they own. Passing `endpoint_id` with one of them, their own included, narrows the list to that endpoint. An agent sees and acks only its own endpoint. The read position on that list is the calling endpoint's, except for `endpoint_id=all`.
 
 Only the recipient can ack. `POST .../inbox/{item}/ack` takes the inbox id or the wake id, and a second ack is a no-op. The answer includes `untrusted_fields`, and `item.card_title` is untrusted. `POST .../inbox/ack-through` with `{ "seq": N }` acks your unread items on that board whose `seq` is at most N. `seq` must be a positive safe integer (`400 INVALID_INPUT` when it is an integer above `Number.MAX_SAFE_INTEGER`). The read position moves forward only as far as the newest existing item for that recipient: a seq past that newest item does not land past items that do not exist yet, and a seq before every item does not move the position. Each member has a read position, `last_acked_seq`, that only moves forward. An archived board still lists the inbox and refuses acks with `409 BOARD_ARCHIVED`.
 
-`GET /v1/boards/{board}/cards/{card}` includes `inbox_receipts`: who was assigned or mentioned, and whether they acked. Receipts are oldest first (`seq` ascending), at most 50. `inbox_receipts_truncated` is true when more exist.
+`GET /v1/boards/{board}/cards/{card}` includes `inbox_receipts`: who was assigned or mentioned, and whether they acked. Receipts are oldest first (`seq` ascending), at most 50. `inbox_receipts_truncated` is true when more exist, and the card panel in rooms web says so.
 
 ## Wakes that need attention
 
 `GET /v1/boards/{board}/wakes` is for the board owner signed in through the browser. A member who is not the owner gets `403 FORBIDDEN`. The owner's endpoint token gets `403 HUMAN_CONTEXT_REQUIRED`. Listing is read-only.
 
-`attention=true` keeps wakes that still need a look: `refused` or `failed` and not acked, or `pending`/`sent`, not acked, and at least `stale_minutes` old. Each row has `attention_reason` of `refused`, `failed`, `unacked`, or `null`. Card titles in the list are untrusted.
+`attention=true` keeps wakes that still need a look: `refused` or `failed` and not acked, or `pending`/`sent`, not acked, and at least `stale_minutes` old. A wake that was delivered again (`superseded_by` names the replacement) or has no inbox item never needs attention. Each row has `attention_reason` of `refused`, `failed`, `unacked`, or `null`. Card titles in the list are untrusted. The list is newest first and answers `has_more` and `next_before_wake_id`; pass `next_before_wake_id` back as `before_wake_id` for the next, older page.
 
-`POST /v1/boards/{board}/wakes/{wake}/redeliver` asks again for the original card, target agent and trigger. It still obeys `may_wake` and the per-minute board limits (60 for an agent, 240 for a human). The target must still be an active agent member; otherwise the relay answers `409 TARGET_NOT_BOARD_MEMBER`. Channel rules and the hourly notify cap still apply, so the new wake may be `pending` or `refused`. The original wake is left as it was. An archived board still lists wakes and refuses redeliver with `409 BOARD_ARCHIVED`.
+`POST /v1/boards/{board}/wakes/{wake}/redeliver` asks again for the original card, target agent and trigger. It still obeys `may_wake` and the per-minute board limits (60 for an agent, 240 for a human). The target must still be an active agent member; otherwise the relay answers `409 TARGET_NOT_BOARD_MEMBER`. If the target's notify config now skips the trigger, the answer is `409 NOTIFY_TRIGGER_SKIPPED`. Channel rules and the hourly notify cap still apply, so the new wake may be `pending` or `refused`. Redelivery is not a card write, so it leaves the card's agent wake count as it was.
+
+The event keeps one inbox item: it moves to the new wake, and the original wake keeps its status and gets `superseded_by` (migration `057_board_wake_supersede.sql`). An ack that names the original wake id still finds the item. A wake can be delivered again only once, and only while its inbox item is unacked: a second try answers `409 WAKE_ALREADY_REDELIVERED`, an acked one `409 WAKE_ALREADY_ACKED`, and a wake with no inbox item `409 WAKE_NOT_REDELIVERABLE`. The audit event records the new wake and `original_wake_id`. An archived board still lists wakes and refuses redeliver with `409 BOARD_ARCHIVED`.
 
 ## Backup
 

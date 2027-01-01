@@ -52,7 +52,7 @@ describe('board client', () => {
     await client.listBoardInbox('board_1');
     await client.ackBoardInboxThrough('board_1', 4);
     await client.ackBoardInboxItem('board_1', 'binb_1');
-    await client.listBoardWakes('board_1', { attention: true });
+    await client.listBoardWakes('board_1', { attention: true, before_wake_id: 'bwake_0' });
     await client.redeliverBoardWake('board_1', 'bwake_1');
     expect(calls.map(({ method, url }) => matchBoardRoute(method, url.pathname)?.name)).toEqual([
       'board.list', 'board.create', 'board.read', 'board.update', 'board.archive', 'board.delete',
@@ -62,7 +62,7 @@ describe('board client', () => {
       'board.inbox_list', 'board.inbox_ack_through', 'board.inbox_ack',
       'board.wakes_list', 'board.wake_redeliver',
     ]);
-    expect(calls[20]!.url.search).toBe('?attention=true');
+    expect(calls[20]!.url.search).toBe('?attention=true&before_wake_id=bwake_0');
     expect(calls[8]!.url.search).toBe('?limit=100&changed_since=7');
     expect(calls[10]!.url.search).toBe('?before=9');
     expect(calls[14]!.body).toEqual({ body: 'hi', mentions: ['ep_a'] });

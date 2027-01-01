@@ -37,7 +37,7 @@ const attentionWake: BoardAttentionWake = {
   actor_endpoint_id: 'ep_chris', actor_kind: 'human', target_endpoint_id: 'ep_codex', trigger: 'assignment',
   channel: 'bridge', status: 'refused', reason: 'agent_delivery_unavailable', created_at: '2026-12-20T00:00:00Z',
   finished_at: '2026-12-20T00:00:00Z', inbox_item_id: 'binb_attn', acked_at: null, acked_by_endpoint_id: null,
-  attention_reason: 'refused',
+  attention_reason: 'refused', superseded_by: null,
 };
 
 const receipt: InboxReceipt = {
@@ -74,8 +74,8 @@ function fake(over: Partial<ApiClient> = {}) {
       }
       return { acked_count: 1, read_position: { last_acked_seq: seq, updated_at: '2026-12-21T00:00:00Z' } };
     }),
-    listBoardWakes: vi.fn(async () => ({ wakes: [{ ...attentionWake }], stale_minutes: 30 })),
-    redeliverBoardWake: vi.fn(async () => ({ wake: { ...attentionWake, wake_id: 'bwake_new', status: 'sent', reason: null, attention_reason: null }, original_wake_id: attentionWake.wake_id })),
+    listBoardWakes: vi.fn(async (_id: string, _query?: { attention?: boolean; before_wake_id?: string }) => ({ wakes: [{ ...attentionWake }], has_more: false, next_before_wake_id: null, stale_minutes: 30 })),
+    redeliverBoardWake: vi.fn(async () => ({ wake: { wake_id: 'bwake_new', target_endpoint_id: 'ep_codex', trigger: 'assignment' as const, channel: 'bridge' as const, status: 'sent' as const, reason: null }, original_wake_id: attentionWake.wake_id })),
     ...over,
   };
   return client as typeof client & Partial<ApiClient>;
@@ -151,6 +151,34 @@ describe('board inbox', () => {
     await waitFor(() => expect(client.redeliverBoardWake).toHaveBeenCalledWith('board_d', 'bwake_attn'));
     await userEvent.click(attention.getByRole('button', { name: 'Rotate keys' }));
     expect(await screen.findByRole('complementary', { name: 'Card' })).toBeInTheDocument();
+  });
+
+  it('loads older wakes that need attention', async () => {
+    const older = { ...attentionWake, wake_id: 'bwake_old', card_id: 'card_2', card_title: 'Older card' };
+    const client = fake({
+      listBoardWakes: vi.fn(async (_id: string, query?: { attention?: boolean; before_wake_id?: string }) => (
+        query?.before_wake_id
+          ? { wakes: [older], has_more: false, next_before_wake_id: null, stale_minutes: 30 }
+          : { wakes: [{ ...attentionWake }], has_more: true, next_before_wake_id: attentionWake.wake_id, stale_minutes: 30 }
+      )),
+    });
+    renderWithClient(<BoardsPage />, client, { mode: 'cookie', session: OWNER });
+    const attention = within(await screen.findByRole('region', { name: 'Wakes needing attention' }));
+    await attention.findByRole('button', { name: 'Rotate keys' });
+    await userEvent.click(attention.getByRole('button', { name: 'Load older wakes' }));
+    expect(await attention.findByRole('button', { name: 'Older card' })).toBeInTheDocument();
+    await waitFor(() => expect(client.listBoardWakes).toHaveBeenCalledWith('board_d', { attention: true, before_wake_id: 'bwake_attn' }));
+  });
+
+  it('says when a card has more receipts than it shows', async () => {
+    const client = fake({
+      readCard: vi.fn(async () => ({ card: makeCard(), links: [], comments: [], comments_truncated: false, inbox_receipts: [receipt], inbox_receipts_truncated: true })),
+    });
+    renderWithClient(<BoardsPage />, client, { mode: 'cookie', session: OWNER });
+    const inbox = within(await screen.findByRole('region', { name: 'Board inbox' }));
+    await userEvent.click(await inbox.findByRole('button', { name: 'Rotate keys' }));
+    const panel = within(await screen.findByRole('complementary', { name: 'Card' }));
+    expect(await panel.findByText(/Showing the oldest 1 receipts/)).toBeInTheDocument();
   });
 
   it('hides the attention wakes from a member who is not the owner', async () => {

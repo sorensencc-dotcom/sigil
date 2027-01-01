@@ -46,7 +46,7 @@ function fake(cards: Card[], over: Partial<ApiClient> = {}) {
     listBoardInbox: vi.fn(async () => ({ items: [], read_position: { last_acked_seq: 0, updated_at: null }, has_more: false, next_after_seq: null })),
     ackBoardInboxItem: vi.fn(async () => ({ item: {}, already_acked: false, read_position: { last_acked_seq: 0, updated_at: null } })),
     ackBoardInboxThrough: vi.fn(async () => ({ acked_count: 0, read_position: { last_acked_seq: 0, updated_at: null } })),
-    listBoardWakes: vi.fn(async () => ({ wakes: [], stale_minutes: 30 })),
+    listBoardWakes: vi.fn(async () => ({ wakes: [], has_more: false, next_before_wake_id: null, stale_minutes: 30 })),
     redeliverBoardWake: vi.fn(async () => ({
       wake: {
         wake_id: 'bwake_new', board_id: 'board_d', card_id: 'card_1', card_title: 'Rotate keys', card_state: 'inbox' as const,

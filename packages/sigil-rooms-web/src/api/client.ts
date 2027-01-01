@@ -1,6 +1,6 @@
 import type { AttachmentRef } from '../rooms/attachmentRefs';
 import type { RelayKey } from '../verify/verifyRow';
-import type { Board, BoardAttentionWake, BoardInboxAckResponse, BoardInboxPage, BoardMember, BoardReadPosition, BoardWake, BoardWakesPage, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
+import type { Board, BoardInboxAckResponse, BoardInboxPage, BoardMember, BoardReadPosition, BoardWake, BoardWakesPage, CardDetail, CardMove, CardPage, CardUpdate, CardWrite, CommentPage, DecisionOption, NewCard } from './types';
 import type { AdminHuman, AdminIdentity, AdminInvite, AdminList, AdminRoom, AdminRoomMember, AdminSession, NewAdminInvite } from './types';
 import type { AckResult, ReadCursor,AgentRoomInvite, Contact, CreatedAgentRoomInvite, CreatedRoomInvite, GrantableRole, JoinRequest, JoinRequestQueue, OwnJoinRequest, RoomInvite, Session, HistoryPage, Invocation, InvokableBy, Member, MentionPage, ResponseMode, Room, RoomSearchPage, SendResult, StopResult, TicketResult } from './types';
 
@@ -83,8 +83,9 @@ export interface BoardApi {
   listBoardInbox(boardId: string, query?: { include_acked?: boolean; card_id?: string; reason?: 'assignment' | 'mention'; endpoint_id?: string; limit?: number; after_seq?: number }): Promise<BoardInboxPage>;
   ackBoardInboxItem(boardId: string, itemId: string): Promise<BoardInboxAckResponse>;
   ackBoardInboxThrough(boardId: string, seq: number): Promise<{ acked_count: number; read_position: BoardReadPosition }>;
-  listBoardWakes(boardId: string, query?: { attention?: boolean; status?: BoardWake['status']; card_id?: string; stale_minutes?: number; limit?: number }): Promise<BoardWakesPage>;
-  redeliverBoardWake(boardId: string, wakeId: string): Promise<{ wake: BoardAttentionWake; original_wake_id: string }>;
+  listBoardWakes(boardId: string, query?: { attention?: boolean; status?: BoardWake['status']; card_id?: string; stale_minutes?: number; limit?: number; before_wake_id?: string }): Promise<BoardWakesPage>;
+  /** The relay answers with the new wake's outcome only, not the attention row. */
+  redeliverBoardWake(boardId: string, wakeId: string): Promise<{ wake: BoardWake; original_wake_id: string }>;
 }
 
 // The operator's lists and writes (README, "Sign in with Google or GitHub"). Cookie mode only. The relay
@@ -343,6 +344,7 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
       if (query.card_id) params.set('card_id', query.card_id);
       if (query.stale_minutes) params.set('stale_minutes', String(query.stale_minutes));
       if (query.limit) params.set('limit', String(query.limit));
+      if (query.before_wake_id) params.set('before_wake_id', query.before_wake_id);
       const search = params.toString();
       return request('GET', `${boardPath(boardId)}/wakes${search ? `?${search}` : ''}`);
     },

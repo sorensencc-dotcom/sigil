@@ -495,10 +495,14 @@ export interface BoardAttentionWake extends BoardWake {
   acked_at: string | null;
   acked_by_endpoint_id: string | null;
   attention_reason: WakeAttentionReason | null;
+  /** The wake that replaced this one when the owner delivered it again. */
+  superseded_by: string | null;
 }
 
 export interface BoardWakesPage {
   wakes: BoardAttentionWake[];
+  has_more: boolean;
+  next_before_wake_id: string | null;
   stale_minutes: number;
 }
 

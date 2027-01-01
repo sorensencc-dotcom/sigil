@@ -32,7 +32,7 @@ const relay = (over: Partial<ApiClient> = {}): Partial<ApiClient> => ({
   readBoard: vi.fn(async (id: string) => ({ board: id === 'board_s' ? sig : day, members })),
   listCards: vi.fn(async () => ({ items: [], has_more: false, next_changed_since: 0 })),
   listBoardInbox: vi.fn(async () => ({ items: [], read_position: { last_acked_seq: 0, updated_at: null }, has_more: false, next_after_seq: null })),
-  listBoardWakes: vi.fn(async () => ({ wakes: [], stale_minutes: 30 })),
+  listBoardWakes: vi.fn(async () => ({ wakes: [], has_more: false, next_before_wake_id: null, stale_minutes: 30 })),
   redeliverBoardWake: vi.fn(async () => ({
     wake: {
       wake_id: 'bwake_new', board_id: 'board_d', card_id: 'card_1', card_title: 'Rotate keys', card_state: 'inbox' as const,

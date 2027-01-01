@@ -245,10 +245,12 @@ function resolveTargetChannel(notifyConfig, targetEndpointId, trigger) {
 // Decides each wake under the board lock, so two agents cannot both take the
 // last one. Every target gets an inbox row. Refused wakes still get one, and so
 // does an agent whose notify config skips this trigger (no wake in that case).
-// A signed-in human's write to the card gives agents a fresh budget.
-async function requestWakes({ client, actor, board, mayWake, now, notifyConfig = null, repository }, card, targets, trigger, { commentId = null } = {}) {
+// A signed-in human's write to the card gives agents a fresh budget. A
+// redelivery is not a card write, so it keeps the budget and hands the event's
+// existing inbox item to the new wake instead of adding a second one.
+async function requestWakes({ client, actor, board, mayWake, now, notifyConfig = null, repository }, card, targets, trigger, { commentId = null, resetAgentBudget = true, reuseInboxItemId = null } = {}) {
   let used = card.agent_wakes;
-  if (signedInHuman(actor) && used > 0) { used = 0; await store.setAgentWakes(client, card.card_id, 0); }
+  if (resetAgentBudget && signedInHuman(actor) && used > 0) { used = 0; await store.setAgentWakes(client, card.card_id, 0); }
 
   const resolved = [];
   const skipped = [];
@@ -280,10 +282,14 @@ async function requestWakes({ client, actor, board, mayWake, now, notifyConfig =
     const wake = { wake_id: `bwake_${crypto.randomBytes(16).toString('hex')}`, target_endpoint_id: target.endpoint_id, trigger, channel, status: reason ? 'refused' : 'pending', reason };
     if (!reason && actor.kind === 'agent') { used += 1; await store.setAgentWakes(client, card.card_id, used); }
     await store.insertWake(client, { wakeId: wake.wake_id, boardId: board.board_id, cardId: card.card_id, actor, targetEndpointId: target.endpoint_id, trigger, channel, status: wake.status, reason, now });
-    await store.insertInboxItem(client, {
-      boardId: board.board_id, cardId: card.card_id, commentId, wakeId: wake.wake_id,
-      targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
-    });
+    if (reuseInboxItemId) {
+      await store.moveInboxItem(client, { boardId: board.board_id, inboxItemId: reuseInboxItemId, wakeId: wake.wake_id });
+    } else {
+      await store.insertInboxItem(client, {
+        boardId: board.board_id, cardId: card.card_id, commentId, wakeId: wake.wake_id,
+        targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
+      });
+    }
     wakes.push(wake);
     if (!reason && (channel === 'email' || channel === 'webhook')) pendingJobs.push(wake);
   }
@@ -605,7 +611,9 @@ const HANDLERS = {
     const afterSeq = seqParam(query, 'after_seq');
     const asked = query.has('endpoint_id') ? text(query.get('endpoint_id'), 'endpoint_id', { min: 1, max: 200 }) : null;
     const owner = actor.kind === 'human' && actor.humanId === board.owner_human_id;
-    const ownHuman = actor.kind === 'human' && (asked === null || asked === actor.endpointId);
+    // No endpoint_id: a human sees every human endpoint of theirs. Naming one,
+    // even their own, narrows the list to that endpoint.
+    const ownHuman = actor.kind === 'human' && asked === null;
     let targetEndpointId = ownHuman ? null : actor.endpointId;
     let positionEndpointId = actor.endpointId;
     let matchHuman = ownHuman;
@@ -666,12 +674,18 @@ const HANDLERS = {
     const cardId = textParam(query, 'card_id');
     const staleMinutes = intParam(query, 'stale_minutes', { fallback: 30, min: 1, max: 10080 });
     const limit = intParam(query, 'limit', { fallback: PAGE, min: 1, max: LIST_LIMIT_MAX });
-    ctx.facts.fields = ['attention', 'status', 'card_id', 'stale_minutes', 'limit'].filter((name) => query.has(name));
+    const beforeWakeId = textParam(query, 'before_wake_id');
+    ctx.facts.fields = ['attention', 'status', 'card_id', 'stale_minutes', 'limit', 'before_wake_id'].filter((name) => query.has(name));
     const staleBefore = new Date(new Date(now).getTime() - staleMinutes * 60_000);
-    const wakes = await store.listBoardWakes(client, {
-      boardId: board.board_id, attentionOnly, status, cardId, staleBefore, limit,
+    const rows = await store.listBoardWakes(client, {
+      boardId: board.board_id, attentionOnly, status, cardId, staleBefore, limit, beforeWakeId,
     });
-    return { status: 200, body: { wakes, stale_minutes: staleMinutes, untrusted_fields: UNTRUSTED_FIELDS } };
+    const hasMore = rows.length > limit;
+    const wakes = hasMore ? rows.slice(0, limit) : rows;
+    return { status: 200, body: {
+      wakes, has_more: hasMore, next_before_wake_id: hasMore ? wakes.at(-1).wake_id : null,
+      stale_minutes: staleMinutes, untrusted_fields: UNTRUSTED_FIELDS,
+    } };
   },
 
   async 'board.wake_redeliver'(ctx) {
@@ -686,9 +700,21 @@ const HANDLERS = {
     if (!target || target.status !== 'active' || target.kind !== 'agent') {
       refuse(409, 'TARGET_NOT_BOARD_MEMBER', 'The wake target is no longer an active agent on this board');
     }
-    const { wakes } = await requestWakes(ctx, card, [target], original.trigger, { commentId: original.comment_id });
+    // Writes hold the board lock, so an ack or another redeliver cannot slip in
+    // between these checks and the new wake.
+    if (original.superseded_by) refuse(409, 'WAKE_ALREADY_REDELIVERED', 'This wake was already delivered again');
+    if (!original.inbox_item_id) refuse(409, 'WAKE_NOT_REDELIVERABLE', 'This wake has no inbox item to deliver again');
+    if (original.acked_at) refuse(409, 'WAKE_ALREADY_ACKED', 'The recipient already acked this wake');
+    if (resolveTargetChannel(ctx.notifyConfig ?? null, target.endpoint_id, original.trigger).skip) {
+      refuse(409, 'NOTIFY_TRIGGER_SKIPPED', 'The target\'s notify settings skip this trigger');
+    }
+    const { wakes } = await requestWakes(ctx, card, [target], original.trigger, {
+      commentId: original.comment_id, resetAgentBudget: false, reuseInboxItemId: original.inbox_item_id,
+    });
     if (!wakes.length) refuse(409, 'TARGET_NOT_BOARD_MEMBER', 'The wake target is no longer an active agent on this board');
+    await store.supersedeWake(client, { boardId: board.board_id, wakeId: original.wake_id, supersededBy: wakes[0].wake_id });
     ctx.facts.fields = ['wake_id'];
+    ctx.facts.originalWakeId = original.wake_id;
     return { status: 201, cardId: card.card_id, body: { wake: wakes[0], original_wake_id: original.wake_id } };
   },
 };
@@ -726,7 +752,8 @@ async function execute({ route, actor, query, body, now, facts, services }) {
     }
     const result = await HANDLERS[route.name](ctx);
     if (result.boardId) facts.boardId = result.boardId;
-    await audit(services.repository, { route, actor, facts, now, cardId: result.cardId ?? route.cardId, outcome: 'accepted', status: result.status, wakes: result.body.wakes, client });
+    const wakes = result.body.wakes ?? (result.body.wake ? [result.body.wake] : undefined);
+    await audit(services.repository, { route, actor, facts, now, cardId: result.cardId ?? route.cardId, outcome: 'accepted', status: result.status, wakes, client });
     return result;
   });
 }
@@ -739,6 +766,7 @@ function audit(repository, { route, actor, facts, now, cardId, outcome, reason =
     payload: {
       request_id: facts.requestId, via: facts.via, status, board_id: facts.boardId,
       ...(facts.fields ? { fields: facts.fields } : {}), ...(facts.version ? { version: facts.version } : {}),
+      ...(facts.originalWakeId ? { original_wake_id: facts.originalWakeId } : {}),
       ...(wakes?.length ? { wakes: wakes.map(({ wake_id, status: wakeStatus, reason: wakeReason }) => ({ wake_id, status: wakeStatus, reason: wakeReason })) } : {}),
     },
     now, ...(client ? { client } : {}),
