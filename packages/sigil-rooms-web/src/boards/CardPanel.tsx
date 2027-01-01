@@ -83,7 +83,7 @@ function ProposeForm({ pending, onPropose, onCancel }: { pending: boolean; onPro
   );
 }
 
-function InboxReceipts({ receipts, members, nameFor }: { receipts: InboxReceipt[]; members: BoardMember[]; nameFor: NameFor }) {
+function InboxReceipts({ receipts, truncated, members, nameFor }: { receipts: InboxReceipt[]; truncated: boolean; members: BoardMember[]; nameFor: NameFor }) {
   if (receipts.length === 0) return null;
   return (
     <section>
@@ -99,6 +99,7 @@ function InboxReceipts({ receipts, members, nameFor }: { receipts: InboxReceipt[
           </li>
         ))}
       </ul>
+      {truncated ? <p className="card-muted">Showing the oldest {receipts.length} receipts. Newer ones are not listed here.</p> : null}
     </section>
   );
 }
@@ -153,7 +154,7 @@ export function CardPanel({ board, cardId, members, nameFor, notice, onClose }: 
       </Panel>
     );
   }
-  const { card, links, inbox_receipts: receipts = [] } = query.data;
+  const { card, links, inbox_receipts: receipts = [], inbox_receipts_truncated: receiptsTruncated = false } = query.data;
   // The relay's rule for a pick: the owner's own browser session. A token never qualifies.
   const readOnlyReason = mode !== 'cookie' || !session ? 'Sign in through the browser to decide.'
     : session.human_id !== board.owner_human_id ? 'Only the board owner can decide.' : null;
@@ -175,7 +176,7 @@ export function CardPanel({ board, cardId, members, nameFor, notice, onClose }: 
           {write.error ? <p role="alert">{describeBoardError(write.error)}</p> : null}
           <MoveForm key={card.state} card={card} pending={write.isPending} onMove={(move) => write.mutate(() => client.moveCard(board.board_id, cardId, move))} />
           <CardFacts card={card} links={links} members={members} nameFor={nameFor} />
-          <InboxReceipts receipts={receipts} members={members} nameFor={nameFor} />
+          <InboxReceipts receipts={receipts} truncated={receiptsTruncated} members={members} nameFor={nameFor} />
           {card.decision_question ? (
             // Keyed by its text: a reworded question must not inherit a choice made for the old one.
             <DecisionBlock

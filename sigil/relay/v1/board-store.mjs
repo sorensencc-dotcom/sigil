@@ -367,14 +367,24 @@ export const boardStore = {
       ? { last_acked_seq: Number(rows[0].last_acked_seq), updated_at: iso(rows[0].updated_at) }
       : { last_acked_seq: 0, updated_at: null };
   },
+  // An item is found by its own id or by a wake id. A redelivery hands the
+  // event's one item to the new wake, so an older wake id (for example from the
+  // first email) follows redelivered_from forward to the item.
   async lookupInboxItem(client, { boardId, itemId }) {
     const { rows } = await client.query(
-      `SELECT i.*, c.state AS card_state, c.title AS card_title,
+      `WITH RECURSIVE chain (wake_id) AS (
+         SELECT $2::text
+         UNION
+         SELECT w.wake_id FROM board_wakes w JOIN chain ON w.redelivered_from = chain.wake_id
+          WHERE w.board_id = $1
+       )
+       SELECT i.*, c.state AS card_state, c.title AS card_title,
               w.status AS wake_status, w.reason AS wake_reason, w.channel AS wake_channel
          FROM board_inbox_items i
          JOIN board_cards c ON c.card_id = i.card_id
          LEFT JOIN board_wakes w ON w.wake_id = i.wake_id
-        WHERE i.board_id = $1 AND (i.inbox_item_id = $2 OR i.wake_id = $2)`,
+        WHERE i.board_id = $1 AND (i.inbox_item_id = $2 OR i.wake_id IN (SELECT wake_id FROM chain))
+        LIMIT 1`,
       [boardId, itemId]);
     return rows[0] ? inboxRow(rows[0]) : null;
   },
@@ -495,6 +505,19 @@ export const boardStore = {
       `SELECT 1 FROM board_wakes WHERE board_id = $1 AND wake_id = $2`,
       [boardId, wakeId]);
     return rows.length === 1;
+  },
+  // Redelivery: the event's inbox item moves from the original wake to the new one.
+  async moveInboxItemToWake(client, { boardId, fromWakeId, toWakeId }) {
+    const { rowCount } = await client.query(
+      `UPDATE board_inbox_items SET wake_id = $3 WHERE board_id = $1 AND wake_id = $2`,
+      [boardId, fromWakeId, toWakeId]);
+    return rowCount > 0;
+  },
+  async isHumanEndpointOf(client, { endpointId, humanId }) {
+    if (!humanId) return false;
+    const { rows } = await client.query(
+      `SELECT 1 FROM endpoints WHERE endpoint_id = $1 AND kind = 'human' AND owner_id = $2`, [endpointId, humanId]);
+    return rows.length > 0;
   },
   async findRedelivery(client, wakeId) {
     const { rows } = await client.query(
