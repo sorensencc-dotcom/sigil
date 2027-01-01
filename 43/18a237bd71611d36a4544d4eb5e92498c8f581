@@ -1,0 +1,73 @@
+sigil/relay/v1/boards.mjs
+  s_482e8b580689f8::t_f2e0a8df870d42 466-468
+  s_482e8b580689f8::t_84dcd393812965 65-67
+  s_482e8b580689f8::t_4e9a2d18fe9bc5 265-268,273-278
+  s_482e8b580689f8::t_70cc1fe90b308b 562-604
+  s_482e8b580689f8::t_e74b74f3de3a0e 32
+  s_482e8b580689f8::t_4e16b7dc3108a5 279-280
+sigil/relay/v1/boards.pg.test.mjs
+  s_482e8b580689f8::t_d465f7344b4285 557-699
+packages/sigil-rooms-web/src/boards/BoardInbox.tsx
+  s_482e8b580689f8::t_57ff850af117a8 1-84
+packages/sigil-rooms-web/src/styles.css
+  s_482e8b580689f8::t_0c520124fdb52a 535-543
+packages/sigil-rooms-web/src/boards/CardPanel.tsx
+  s_482e8b580689f8::t_2cad18c92c514a 86-105
+  s_482e8b580689f8::t_927fa2bf0c7b0a 156
+  s_482e8b580689f8::t_c06c7fe29113e0 3
+  s_482e8b580689f8::t_6c421e6e1dccbb 178
+sigil/relay/v1/board-notify.test.mjs
+  s_482e8b580689f8::t_9ba4a9f7621e70 149,151
+packages/sigil-rooms-web/src/boards/BoardsPage.tsx
+  s_482e8b580689f8::t_223e6c96667c80 7
+  s_482e8b580689f8::t_f2fa7800e8fec5 127
+packages/sigil-rooms-web/src/api/client.ts
+  s_482e8b580689f8::t_4e9cbdd5643601 83-85
+  s_482e8b580689f8::t_ecfdf951554d59 320-335
+  s_482e8b580689f8::t_3e78b2c0955bf1 3
+sigil/migrations/056_board_inbox.test.mjs
+  s_482e8b580689f8::t_64e4594ff616b7 1-41
+sigil/relay/v1/boards.test.mjs
+  s_482e8b580689f8::t_e7462ab75fb860 26-37
+sigil/relay/v1/board-store.mjs
+  s_482e8b580689f8::t_8dfd59dabcde86 231-324,326-363
+docs/boards.md
+  s_482e8b580689f8::t_27336293b1c2d8 51-54
+  s_482e8b580689f8::t_e43420fd041b7a 93-102
+  s_482e8b580689f8::t_aea0cda9adf2e9 115
+packages/sigil-rooms-web/src/boards/BoardsPage.failures.spec.tsx
+  s_482e8b580689f8::t_4e6df912940d88 34
+packages/sigil-rooms-web/src/api/client.boards.spec.ts
+  s_482e8b580689f8::t_659be7da258afa 52-54,60
+sigil/migrations/056_board_inbox.sql
+  s_482e8b580689f8::t_ac916d3793501d 1-51
+packages/sigil-rooms-web/src/boards/BoardsPage.spec.tsx
+  s_482e8b580689f8::t_befd6e4add1b74 45-48
+packages/sigil-rooms-web/src/api/types.ts
+  s_482e8b580689f8::t_932c58ad6df89d 403-450
+sigil/relay/v1/board-notify-email.mjs
+  s_482e8b580689f8::t_ade7340062cd93 38
+packages/sigil-rooms-web/src/boards/BoardInbox.spec.tsx
+  s_482e8b580689f8::t_16e808a706d3bd 1-40,42-76,78-88,90-100,102-103,107-108
+  s_482e8b580689f8::t_2ab53a74d6083f 89
+  s_482e8b580689f8::t_7ec420c0f6a4df 77
+  s_482e8b580689f8::t_c7e0202adeab03 104-106
+  s_482e8b580689f8::t_de3fe0904f2e36 41
+  s_482e8b580689f8::t_47857c3108dbcc 101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4318a237bd71611d36a4544d4eb5e92498c8f581",
+  "prompts": {},
+  "sessions": {
+    "s_482e8b580689f8": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-96d1693a-e306-49f6-83e2-fcafff82a59f",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
