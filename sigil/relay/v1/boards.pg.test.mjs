@@ -895,6 +895,9 @@ test('redelivery refuses an acked wake and a young pending or sent wake', { skip
   await pool.query(`UPDATE board_wakes SET status = 'pending', finished_at = NULL, created_at = $2 WHERE wake_id = $1`, [sentId, clock]);
   assert.deepEqual(code(await call('op', 'POST', `${path}/wakes/${sentId}/redeliver`, {})), [409, 'WAKE_NOT_ATTENTION']);
   await pool.query(`UPDATE board_wakes SET created_at = $2 WHERE wake_id = $1`, [sentId, new Date(clock.getTime() - 31 * 60_000)]);
+  // The row was really sent, then flipped back to pending for the age check.
+  // Drop the stored room send so this case is an unsent wake, not a lost status write.
+  await pool.query(`DELETE FROM idempotency_keys WHERE endpoint_id = 'ep_op' AND idempotency_key = $1`, [`room:${ROOM}:board_wake:${sentId}`]);
   const again = await call('op', 'POST', `${path}/wakes/${sentId}/redeliver`, {});
   assert.equal(again.status, 201, JSON.stringify(again.body));
   assert.equal(again.body.wake.status, 'sent');
@@ -1275,7 +1278,9 @@ test('an in-flight bridge dispatch refuses redelivery until it finishes', { skip
     assert.equal(pending.length, 1);
     assert.ok(pending[0].dispatch_claimed_at);
     const originalId = pending[0].wake_id;
-    await pool.query(`UPDATE board_wakes SET created_at = $2 WHERE wake_id = $1`, [originalId, new Date(clock.getTime() - 31 * 60_000)]);
+    // The route clock and the database clock are not the same in this file.
+    // Pin the lease to the route clock so attention still treats the send as live.
+    await pool.query(`UPDATE board_wakes SET created_at = $2, dispatch_claimed_at = $3 WHERE wake_id = $1`, [originalId, new Date(clock.getTime() - 31 * 60_000), clock]);
     const { rows: cards } = await pool.query(`SELECT count(*)::int AS n FROM board_cards WHERE board_id = $1`, [boardId]);
     assert.equal(cards[0].n, 1);
 
@@ -1371,6 +1376,7 @@ test('a failed wake record still reports the dispatch and keeps the card', { ski
   // The card write must use the real pool. Only the post-commit status write fails.
   repo.withTransaction = (work) => repository.withTransaction(work);
   repo.pool = {
+    connect: (...args) => repository.pool.connect(...args),
     query(sql, params) {
       if (typeof sql === 'string' && sql.includes('finished_at') && sql.includes('SET status')) {
         throw Object.assign(new Error('record down'), { code: 'RECORD_DOWN' });
@@ -1393,7 +1399,7 @@ test('a failed wake record still reports the dispatch and keeps the card', { ski
   );
   assert.equal(rows[0].status, 'pending');
   assert.equal(rows[0].message_id, null);
-  assert.equal(rows[0].dispatch_claimed_at, null);
+  assert.ok(rows[0].dispatch_claimed_at);
   const { rows: cards } = await pool.query(`SELECT count(*)::int AS n FROM board_cards WHERE card_id = $1`, [made.body.card.card_id]);
   assert.equal(cards[0].n, 1);
   assert.equal(errors.some((entry) => entry.event === 'board_wake_record_failed' && entry.code === 'RECORD_DOWN'), true);
@@ -1435,6 +1441,8 @@ test('a replaced wake is not claimed, and an expired claim can be taken', { skip
   await pool.query(`UPDATE board_wakes SET dispatch_claimed_at = $2 WHERE wake_id = $1`, [fresh, new Date(clock.getTime() - 31 * 60_000)]);
   const taken = await repository.withTransaction((client) => boardStore.claimBridgeDispatch(client, { wakeId: fresh, now: clock }));
   assert.equal(taken, true);
+  // The claim stamp is database time. This lease check uses the route clock.
+  await pool.query(`UPDATE board_wakes SET dispatch_claimed_at = $2 WHERE wake_id = $1`, [fresh, clock]);
   const again = await call('op', 'POST', `${path}/wakes/${fresh}/redeliver`, {});
   assert.deepEqual(code(again), [409, 'WAKE_DISPATCH_IN_FLIGHT']);
   await pool.query(`UPDATE board_wakes SET dispatch_claimed_at = $2 WHERE wake_id = $1`, [fresh, new Date(clock.getTime() - 31 * 60_000)]);
@@ -1461,4 +1469,222 @@ test('two simultaneous redeliveries create one replacement and dispatch it once'
   assert.equal(children[0].status, 'sent');
   const { rows: messages } = await pool.query(`SELECT count(*)::int AS n FROM room_invocations WHERE trigger_message_id = $1`, [children[0].message_id]);
   assert.equal(messages[0].n, 1);
+});
+
+async function waitUntilBlockedBy(blockerPid) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const { rows } = await pool.query('SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))', [blockerPid]);
+    if (rows[0].n > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error(`no backend became blocked by pid ${blockerPid}`);
+}
+
+function isClaimLock(sql) {
+  return typeof sql === 'string' && sql.includes('/* wake_dispatch_claim */');
+}
+
+// The claim statement is the only wait point. Restore the client query either way,
+// and finish that statement before leaving so a rollback is not queued behind it.
+function claimWaitsFor(repo, holder, pid, duringWait) {
+  repo.withTransaction = (work) => repository.withTransaction(async (client) => {
+    const original = client.query;
+    client.query = async function query(sql, params) {
+      if (!isClaimLock(sql)) return original.call(client, sql, params);
+      client.query = original;
+      await holder.query('BEGIN');
+      await holder.query('SELECT wake_id FROM board_wakes WHERE wake_id = $1 FOR UPDATE', [params[0]]);
+      const pending = original.call(client, sql, params);
+      try {
+        await waitUntilBlockedBy(pid);
+        await duringWait(params[0]);
+        await holder.query('COMMIT');
+      } catch (error) {
+        await holder.query('ROLLBACK').catch(() => {});
+        await pending.catch(() => {});
+        throw error;
+      }
+      return pending;
+    };
+    try {
+      return await work(client);
+    } finally {
+      client.query = original;
+    }
+  });
+}
+
+test('a replacement committed while the claim waits is not dispatched', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  const holder = await pool.connect();
+  try {
+    const [{ pid }] = (await holder.query('SELECT pg_backend_pid() AS pid')).rows;
+    const repo = Object.create(repository);
+    let calls = 0;
+    claimWaitsFor(repo, holder, pid, (originalId) => holder.query(
+      `INSERT INTO board_wakes (wake_id, board_id, card_id, actor_endpoint_id, actor_kind, target_endpoint_id, trigger, channel, status, created_at, redelivered_from)
+       SELECT $1, board_id, card_id, actor_endpoint_id, actor_kind, target_endpoint_id, trigger, channel, 'sent', created_at, wake_id
+         FROM board_wakes WHERE wake_id = $2`,
+      [wakeId(), originalId],
+    ));
+    const made = await directBoard('POST', `${path}/cards`, {
+      title: 'Race', idempotency_key: key(), owner_endpoint_id: 'ep_a',
+    }, async () => { calls += 1; return { status: 'sent', messageId: 'msg_race' }; }, { repository: repo });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(calls, 0);
+    assert.equal(made.body.wakes[0].status, 'pending');
+    const { rows } = await pool.query(`SELECT status, dispatch_claimed_at FROM board_wakes WHERE wake_id = $1`, [made.body.wakes[0].wake_id]);
+    assert.equal(rows[0].status, 'pending');
+    assert.equal(rows[0].dispatch_claimed_at, null);
+    const { rows: children } = await pool.query(`SELECT count(*)::int AS n FROM board_wakes WHERE redelivered_from = $1`, [made.body.wakes[0].wake_id]);
+    assert.equal(children[0].n, 1);
+  } finally {
+    await holder.query('ROLLBACK').catch(() => {});
+    holder.release();
+  }
+});
+
+test('a successful send whose status write fails keeps the claim, and redelivery does not send again', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  const errors = [];
+  let calls = 0;
+  const repo = Object.create(repository);
+  repo.withTransaction = (work) => repository.withTransaction(work);
+  repo.pool = {
+    connect: (...args) => repository.pool.connect(...args),
+    query(sql, params) {
+      if (typeof sql === 'string' && sql.includes('finished_at') && sql.includes('SET status')) {
+        throw Object.assign(new Error('record down'), { code: 'RECORD_DOWN' });
+      }
+      return repository.pool.query(sql, params);
+    },
+  };
+  const dispatchWake = async () => { calls += 1; return { status: 'sent', messageId: 'msg_kept' }; };
+  const made = await directBoard('POST', `${path}/cards`, {
+    title: 'Kept claim', idempotency_key: key(), owner_endpoint_id: 'ep_a',
+  }, dispatchWake, { repository: repo, logger: { info() {}, warn() {}, error(entry) { errors.push(entry); } } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const originalId = made.body.wakes[0].wake_id;
+  assert.equal(calls, 1);
+  const { rows: held } = await pool.query(`SELECT status, dispatch_claimed_at FROM board_wakes WHERE wake_id = $1`, [originalId]);
+  assert.equal(held[0].status, 'pending');
+  assert.ok(held[0].dispatch_claimed_at);
+  // The surviving claim is database time. The route judges the lease on its own clock.
+  await pool.query(`UPDATE board_wakes SET dispatch_claimed_at = $2 WHERE wake_id = $1`, [originalId, clock]);
+  const blocked = await directBoard('POST', `${path}/wakes/${originalId}/redeliver`, {}, dispatchWake);
+  assert.deepEqual(code(blocked), [409, 'WAKE_DISPATCH_IN_FLIGHT']);
+  assert.equal(calls, 1);
+
+  const expired = new Date(Math.min(clock.getTime(), Date.now()) - 31 * 60_000);
+  await pool.query(`UPDATE board_wakes SET dispatch_claimed_at = $2, created_at = $2 WHERE wake_id = $1`, [originalId, expired]);
+  const { rows: keys } = await pool.query(`SELECT key_id FROM endpoint_keys WHERE endpoint_id = 'ep_op' LIMIT 1`);
+  const messageId = `msg_${crypto.randomUUID()}`;
+  const idempotencyKey = `room:${ROOM}:board_wake:${originalId}`;
+  await pool.query(
+    `INSERT INTO envelopes (message_id, conversation_id, protocol, message_type, sender_endpoint_id, sender_owner_id, broadcast_scope, body,
+                            idempotency_key, expires_at, created_at, signature_algorithm, signature_key_id, signature_value, canonical_bytes)
+     VALUES ($1, $2, 'sigil/1', 'room.message', 'ep_op', $3, '{}', '{}', $4, NOW() + interval '1 hour', NOW(), 'Ed25519', $5, 'sig', '\\x00')`,
+    [messageId, ROOM, OP, idempotencyKey, keys[0].key_id],
+  );
+  await pool.query(
+    `INSERT INTO idempotency_keys (idempotency_key, endpoint_id, message_id, canonical_hash, created_at, expires_at)
+     VALUES ($1, 'ep_op', $2, 'sha256:kept', NOW(), NOW() + interval '1 hour')`,
+    [idempotencyKey, messageId],
+  );
+  const already = await directBoard('POST', `${path}/wakes/${originalId}/redeliver`, {}, dispatchWake);
+  assert.deepEqual(code(already), [409, 'WAKE_ALREADY_SENT']);
+  assert.equal(calls, 1);
+  const { rows: marked } = await pool.query(`SELECT status, message_id FROM board_wakes WHERE wake_id = $1`, [originalId]);
+  assert.equal(marked[0].status, 'sent');
+  assert.equal(marked[0].message_id, messageId);
+  const { rows: children } = await pool.query(`SELECT count(*)::int AS n FROM board_wakes WHERE redelivered_from = $1`, [originalId]);
+  assert.equal(children[0].n, 0);
+  const again = await directBoard('POST', `${path}/wakes/${originalId}/redeliver`, {}, dispatchWake);
+  assert.equal(again.status, 201, JSON.stringify(again.body));
+  assert.notEqual(again.body.wake.wake_id, originalId);
+  assert.equal(calls, 2);
+  assert.equal(errors.some((entry) => entry.event === 'board_wake_record_failed' && entry.code === 'RECORD_DOWN'), true);
+});
+
+test('a dispatch held longer than the claim lease still blocks redelivery', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let markStarted;
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  let calls = 0;
+  const dispatchWake = async () => {
+    calls += 1;
+    markStarted();
+    await gate;
+    return { status: 'sent', messageId: 'msg_slow' };
+  };
+  const created = directBoard('POST', `${path}/cards`, { title: 'Slow', idempotency_key: key(), owner_endpoint_id: 'ep_a' }, dispatchWake);
+  try {
+    await Promise.race([
+      started,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('dispatch did not start')), 5000)),
+    ]);
+    const { rows: pending } = await pool.query(`SELECT wake_id FROM board_wakes WHERE board_id = $1 AND status = 'pending'`, [path.slice(1)]);
+    assert.equal(pending.length, 1);
+    const originalId = pending[0].wake_id;
+    const expired = new Date(Math.min(clock.getTime(), Date.now()) - 31 * 60_000);
+    await pool.query(`UPDATE board_wakes SET created_at = $2, dispatch_claimed_at = $2 WHERE wake_id = $1`, [originalId, expired]);
+    const blocked = await Promise.race([
+      call('op', 'POST', `${path}/wakes/${originalId}/redeliver`, {}),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('redeliver timed out')), 5000)),
+    ]);
+    assert.deepEqual(code(blocked), [409, 'WAKE_DISPATCH_IN_FLIGHT']);
+    assert.equal(calls, 1);
+    const { rows: children } = await pool.query(`SELECT count(*)::int AS n FROM board_wakes WHERE redelivered_from = $1`, [originalId]);
+    assert.equal(children[0].n, 0);
+  } finally {
+    release();
+    await created.catch(() => {});
+  }
+});
+
+test('a bridge claim records the database time it is acquired', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  const sent = await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  const originalId = sent.wakes[0].wake_id;
+  await pool.query(`UPDATE board_wakes SET status = 'pending', finished_at = NULL, message_id = NULL, dispatch_claimed_at = NULL WHERE wake_id = $1`, [originalId]);
+  const old = new Date(Date.now() - 2 * 60 * 60 * 1000);
+  const claimed = await repository.withTransaction((client) => boardStore.claimBridgeDispatch(client, { wakeId: originalId, now: old }));
+  assert.equal(claimed, true);
+  const { rows } = await pool.query(`SELECT dispatch_claimed_at, clock_timestamp() AS db_now FROM board_wakes WHERE wake_id = $1`, [originalId]);
+  const at = new Date(rows[0].dispatch_claimed_at).getTime();
+  const dbNow = new Date(rows[0].db_now).getTime();
+  assert.ok(Math.abs(at - dbNow) < 15_000, `${rows[0].dispatch_claimed_at} vs ${rows[0].db_now}`);
+  assert.ok(Math.abs(at - old.getTime()) > 60 * 60 * 1000);
+});
+
+test('a target removed before the claim is not dispatched', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  const boardId = path.slice(1);
+  const holder = await pool.connect();
+  let calls = 0;
+  try {
+    const [{ pid }] = (await holder.query('SELECT pg_backend_pid() AS pid')).rows;
+    const repo = Object.create(repository);
+    claimWaitsFor(repo, holder, pid, () => pool.query(
+      `UPDATE board_members SET removed_at = NOW() WHERE board_id = $1 AND endpoint_id = 'ep_a' AND removed_at IS NULL`,
+      [boardId],
+    ));
+    const made = await directBoard('POST', `${path}/cards`, {
+      title: 'Removed', idempotency_key: key(), owner_endpoint_id: 'ep_a',
+    }, async () => { calls += 1; return { status: 'sent', messageId: 'msg_removed' }; }, { repository: repo });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    assert.equal(calls, 0);
+    assert.equal(made.body.wakes[0].status, 'refused');
+    assert.equal(made.body.wakes[0].reason, 'target_not_board_member');
+    const { rows } = await pool.query(`SELECT status, reason FROM board_wakes WHERE wake_id = $1`, [made.body.wakes[0].wake_id]);
+    assert.deepEqual(rows[0], { status: 'refused', reason: 'target_not_board_member' });
+    const { rows: cards } = await pool.query(`SELECT count(*)::int AS n FROM board_cards WHERE card_id = $1`, [made.body.card.card_id]);
+    assert.equal(cards[0].n, 1);
+  } finally {
+    await holder.query('ROLLBACK').catch(() => {});
+    holder.release();
+  }
 });

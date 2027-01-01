@@ -5,7 +5,13 @@ import crypto from 'node:crypto';
 const iso = (value) => (value == null ? null : (value instanceof Date ? value : new Date(value)).toISOString());
 // A bridge send may still be in flight while the wake is already old enough
 // to redeliver. The claim expires after this many minutes so a crash can recover.
+// The timestamp is only the attention signal. The send itself holds a session
+// advisory lock on this key until it finishes, and a crash drops that lock.
 const DISPATCH_CLAIM_MINUTES = 30;
+
+function wakeDispatchLockKey(wakeId) {
+  return crypto.createHash('sha256').update(`board_wake_dispatch:${wakeId}`).digest().readBigInt64BE(0).toString();
+}
 
 const CARD_FIELDS = ['card_type', 'title', 'body', 'state', 'owner_endpoint_id', 'labels', 'due_at', 'source', 'evidence_url', 'evidence_note',
   'decision_question', 'decision_options', 'decision_pick', 'decided_by_human_id', 'decided_at',
@@ -232,21 +238,47 @@ export const boardStore = {
         WHERE wake_id = $1 AND status = 'pending'`,
       [wakeId, status, reason, messageId, iso(now)]);
   },
-  // Row lock, then the claim. False when this wake must not be sent: it is not
-  // a pending bridge wake, a redelivery already replaced it, or a live claim
-  // already belongs to another attempt.
+  // Lock the row first. The next statements each take a new snapshot, so a
+  // replacement or a membership change that committed while this waited is visible.
+  // 'refused' means the target is gone and the wake was recorded that way.
+  // False means do not send and do not change the wake.
   async claimBridgeDispatch(client, { wakeId, now }) {
     const { rows } = await client.query(
-      `SELECT status, channel, dispatch_claimed_at,
-              EXISTS (SELECT 1 FROM board_wakes child WHERE child.redelivered_from = board_wakes.wake_id) AS replaced
-         FROM board_wakes WHERE wake_id = $1 FOR UPDATE`,
+      `SELECT status, channel, dispatch_claimed_at, board_id, target_endpoint_id
+         FROM board_wakes WHERE wake_id = $1 FOR UPDATE /* wake_dispatch_claim */`,
       [wakeId]);
     const row = rows[0];
-    if (!row || row.replaced || row.status !== 'pending' || row.channel !== 'bridge') return false;
+    if (!row || row.status !== 'pending' || row.channel !== 'bridge') return false;
     const claimedAt = row.dispatch_claimed_at == null ? null : new Date(row.dispatch_claimed_at).getTime();
     if (claimedAt !== null && claimedAt > new Date(now).getTime() - DISPATCH_CLAIM_MINUTES * 60_000) return false;
-    await client.query(`UPDATE board_wakes SET dispatch_claimed_at = $2 WHERE wake_id = $1`, [wakeId, iso(now)]);
+    const { rows: replacedRows } = await client.query(
+      `SELECT EXISTS (SELECT 1 FROM board_wakes child WHERE child.redelivered_from = $1) AS replaced`,
+      [wakeId]);
+    if (replacedRows[0]?.replaced === true) return false;
+    const target = await this.lookupMember(client, row.board_id, row.target_endpoint_id);
+    if (!target || target.status !== 'active') {
+      await this.finishWake(client, { wakeId, status: 'refused', reason: 'target_not_board_member', now });
+      return 'refused';
+    }
+    if (target.kind !== 'agent') return false;
+    await client.query(`UPDATE board_wakes SET dispatch_claimed_at = clock_timestamp() WHERE wake_id = $1`, [wakeId]);
     return true;
+  },
+  // One bigint key for this wake. Session and transaction locks share it.
+  async tryWakeDispatchLock(client, wakeId) {
+    const { rows } = await client.query(`SELECT pg_try_advisory_lock($1::bigint) AS locked`, [wakeDispatchLockKey(wakeId)]);
+    return rows[0]?.locked === true;
+  },
+  async unlockWakeDispatch(client, wakeId) {
+    await client.query(`SELECT pg_advisory_unlock($1::bigint)`, [wakeDispatchLockKey(wakeId)]);
+  },
+  // The room message for a bridge wake, stored under that wake's own idempotency key.
+  async findBridgeWakeMessage(client, { endpointId, roomId, wakeId }) {
+    const key = `room:${roomId}:board_wake:${wakeId}`;
+    const { rows } = await client.query(
+      `SELECT message_id FROM idempotency_keys WHERE endpoint_id = $1 AND idempotency_key = $2 AND expires_at > NOW()`,
+      [endpointId, key]);
+    return rows[0]?.message_id ?? null;
   },
   async clearDispatchClaim(client, wakeId) {
     await client.query(`UPDATE board_wakes SET dispatch_claimed_at = NULL WHERE wake_id = $1`, [wakeId]);

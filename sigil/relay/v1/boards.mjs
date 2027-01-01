@@ -728,6 +728,39 @@ const HANDLERS = {
         body: { wake, original_wake_id: original.wake_id, untrusted_fields: UNTRUSTED_FIELDS },
       };
     }
+    // Same key the dispatcher holds for the whole send. Held until this
+    // transaction commits, then released by the route. A timestamp older than
+    // the lease is not enough while this lock is still taken.
+    const dispatchLock = await ctx.repository.pool.connect();
+    let dispatchLocked = false;
+    try {
+      dispatchLocked = await store.tryWakeDispatchLock(dispatchLock, original.wake_id);
+    } catch (error) {
+      dispatchLock.release();
+      throw error;
+    }
+    if (!dispatchLocked) {
+      dispatchLock.release();
+      refuse(409, 'WAKE_DISPATCH_IN_FLIGHT', 'A send of this wake is still in flight');
+    }
+    ctx.heldDispatchLocks.push({ client: dispatchLock, wakeId: original.wake_id });
+    // A stored send only blocks a replacement once this wake is actually due.
+    // A young pending or sent wake still answers WAKE_NOT_ATTENTION. Marking
+    // sent uses another connection, so it stays committed when this request rolls back.
+    const due = !((original.status === 'pending' || original.status === 'sent') && Date.parse(original.created_at) > staleBefore.getTime());
+    if (due && original.channel === 'bridge' && original.status === 'pending' && board.room_id) {
+      const messageId = await store.findBridgeWakeMessage(client, {
+        endpointId: original.actor_endpoint_id, roomId: board.room_id, wakeId: original.wake_id,
+      });
+      if (messageId) {
+        try {
+          await store.finishWake(ctx.repository.pool, { wakeId: original.wake_id, status: 'sent', messageId, now });
+        } catch (error) {
+          ctx.logger?.error?.({ event: 'board_wake_record_failed', wake_id: original.wake_id, code: error?.code ?? null });
+        }
+        refuse(409, 'WAKE_ALREADY_SENT', 'This wake was already sent');
+      }
+    }
     // Board row, then inbox, then the wake row. The same order as every other wake lock.
     const inbox = await store.lockWakeInbox(client, original.wake_id);
     const locked = await store.lockWake(client, { wakeId: original.wake_id, now });
@@ -825,43 +858,65 @@ function audit(repository, { route, actor, facts, now, cardId, outcome, reason =
 
 // Wakes go out only after the card write has committed. A failed wake is
 // recorded and reported, and never undoes the write.
-// The claim transaction commits before the room send, so a slow send does not
-// hold a database connection. The claim is cleared when the attempt ends,
-// including when the send or the status write fails.
+// The row claim commits before the room send. A separate connection holds the
+// wake's advisory lock until the send attempt finishes, so a send longer than
+// the claim lease still blocks redelivery. A successful send whose status
+// write fails keeps the claim.
 async function deliverWakes({ result, actor, principal, facts, route, now, services }) {
   if (result.skipWakeDelivery) return;
   const { repository, dispatchWake, logger } = services;
   for (const wake of result.body.wakes ?? (result.body.wake ? [result.body.wake] : [])) {
     if (wake.status !== 'pending' || (wake.channel ?? 'bridge') !== 'bridge') continue;
-    // A claim error must not fail the request: the card write already committed.
-    // Leave this wake pending and go on to the rest.
-    let claimed = false;
+    let lockClient = null;
     try {
-      claimed = await repository.withTransaction((client) => store.claimBridgeDispatch(client, { wakeId: wake.wake_id, now }));
+      lockClient = await repository.pool.connect();
+      const locked = await store.tryWakeDispatchLock(lockClient, wake.wake_id);
+      if (!locked) continue;
+      const claim = await repository.withTransaction((client) => store.claimBridgeDispatch(client, { wakeId: wake.wake_id, now }));
+      if (claim === 'refused') {
+        Object.assign(wake, { status: 'refused', reason: 'target_not_board_member' });
+        continue;
+      }
+      if (claim !== true) continue;
+      let outcome;
+      try {
+        outcome = dispatchWake
+          ? await dispatchWake({ wake, actor, principal, boardId: facts.boardId, cardId: result.cardId ?? route.cardId, roomId: facts.roomId, now, requestId: facts.requestId })
+          : { status: 'refused', reason: 'wake_delivery_unavailable' };
+      } catch (error) {
+        logger?.error?.({ event: 'board_wake_failed', wake_id: wake.wake_id, code: error?.code ?? null });
+        outcome = { status: 'failed', reason: 'dispatch_error' };
+      }
+      Object.assign(wake, { status: outcome.status, reason: outcome.reason ?? null });
+      let recorded = false;
+      try {
+        await store.finishWake(repository.pool, { wakeId: wake.wake_id, status: outcome.status, reason: outcome.reason, messageId: outcome.messageId, now });
+        recorded = true;
+      } catch (error) {
+        logger?.error?.({ event: 'board_wake_record_failed', wake_id: wake.wake_id, code: error?.code ?? null });
+      }
+      if (outcome.status !== 'sent' || recorded) {
+        await store.clearDispatchClaim(repository.pool, wake.wake_id)
+          .catch((error) => logger?.error?.({ event: 'board_wake_claim_clear_failed', wake_id: wake.wake_id, code: error?.code ?? null }));
+      }
     } catch (error) {
       logger?.error?.({ event: 'board_wake_claim_failed', wake_id: wake.wake_id, code: error?.code ?? null });
-      continue;
-    }
-    if (!claimed) continue;
-    let outcome;
-    try {
-      outcome = dispatchWake
-        ? await dispatchWake({ wake, actor, principal, boardId: facts.boardId, cardId: result.cardId ?? route.cardId, roomId: facts.roomId, now, requestId: facts.requestId })
-        : { status: 'refused', reason: 'wake_delivery_unavailable' };
-    } catch (error) {
-      logger?.error?.({ event: 'board_wake_failed', wake_id: wake.wake_id, code: error?.code ?? null });
-      outcome = { status: 'failed', reason: 'dispatch_error' };
-    }
-    // Report the dispatch outcome even when the status write fails.
-    Object.assign(wake, { status: outcome.status, reason: outcome.reason ?? null });
-    try {
-      await store.finishWake(repository.pool, { wakeId: wake.wake_id, status: outcome.status, reason: outcome.reason, messageId: outcome.messageId, now });
-    } catch (error) {
-      logger?.error?.({ event: 'board_wake_record_failed', wake_id: wake.wake_id, code: error?.code ?? null });
     } finally {
-      await store.clearDispatchClaim(repository.pool, wake.wake_id)
-        .catch((error) => logger?.error?.({ event: 'board_wake_claim_clear_failed', wake_id: wake.wake_id, code: error?.code ?? null }));
+      if (lockClient) {
+        await store.unlockWakeDispatch(lockClient, wake.wake_id).catch((error) => {
+          logger?.error?.({ event: 'board_wake_lock_release_failed', wake_id: wake.wake_id, code: error?.code ?? null });
+        });
+        lockClient.release();
+      }
     }
+  }
+}
+
+async function releaseDispatchLocks(locks) {
+  while (locks.length > 0) {
+    const { client, wakeId } = locks.pop();
+    try { await store.unlockWakeDispatch(client, wakeId); } catch { /* the connection release still runs */ }
+    client.release();
   }
 }
 
@@ -880,7 +935,8 @@ export async function handleBoardRoute({ request, response, parsedUrl, principal
   if (!principal?.endpoint_id) return fail(401, 'UNAUTHENTICATED', 'Authentication required');
   if (!repository?.pool || typeof repository.withTransaction !== 'function') return fail(503, 'DATABASE_UNAVAILABLE', 'Boards need Postgres');
 
-  const services = { repository, registry, humanSigner, dispatchWake, notifyConfig, logger };
+  const heldDispatchLocks = [];
+  const services = { repository, registry, humanSigner, dispatchWake, notifyConfig, logger, heldDispatchLocks };
   const facts = { requestId: String(requestId).slice(0, AUDIT_ID_MAX), via, boardId: null };
   let actor;
   try {
@@ -900,6 +956,8 @@ export async function handleBoardRoute({ request, response, parsedUrl, principal
       try { body = JSON.parse(raw || '{}'); } catch { invalid('Body must be JSON'); }
     }
     const result = await execute({ route, actor, query: parsedUrl.searchParams, body, now, facts, services });
+    // The redelivery lock is held through commit, then dropped before the replacement is sent.
+    await releaseDispatchLocks(heldDispatchLocks);
     await deliverWakes({ result, actor, principal, facts, route, now, services });
     if (result.refreshWake && result.body.wake) {
       const staleBefore = new Date(new Date(now).getTime() - (result.staleMinutes ?? WAKE_STALE_MINUTES) * 60_000);
@@ -914,6 +972,7 @@ export async function handleBoardRoute({ request, response, parsedUrl, principal
     }
     return send(result.status, { code: 'OK', ...result.body });
   } catch (error) {
+    await releaseDispatchLocks(heldDispatchLocks);
     const known = error instanceof BoardError;
     if (!known) logger?.error?.({ event: 'board_route_failed', request_id: facts.requestId, code: error?.code ?? null });
     const [status, code] = known ? [error.status, error.code] : [503, 'DATABASE_UNAVAILABLE'];
