@@ -3,7 +3,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import { startLoopbackTlsProxy } from '../../../sigil/integration/fixtures/loopback-tls-proxy.mjs';
-import { freePort } from './relayHarness';
+import { freePort, stopChild } from './relayHarness';
 
 // Spec "Testing": under Referrer-Policy: same-origin the browser must still send
 // the public Origin on the cross-document form POST to /v1/auth/oauth/github/start,
@@ -52,7 +52,7 @@ test('the invite form POSTs to start with Origin equal to the public origin', as
     await context.close();
   } finally {
     await proxy.close();
-    web.kill();
+    await stopChild(web);
     await new Promise<void>((resolve) => { stub.closeAllConnections(); stub.close(() => resolve()); });
   }
 });

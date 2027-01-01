@@ -1,18 +1,31 @@
-/**
- * TRM TDD Test Contract: ACT-20261230-sigil-main-ci-flaky-node-web-gates
- * Intent: Fix recurring Sigil CI & Quality Gates failures on main across Linux Node 24.x (97eab31, 7f3bb4b), Windows Node 22.x (751ece6), and Web client (742a013).
- * Target: sigil
- * Issue: https://github.com/sorensencc-dotcom/sigil/issues/536
- * Merge Risk: MEDIUM (score: 1.53)
- *
- * Acceptance Criteria:
- * - Inspect the 2 failure annotations from runs 52857289399 (Linux Node 24.x), 52837079158 (Windows Node 22.x), and 52793124339 (Web client) to isolate whether they share a root cause (e.g., timeout, port, or pool teardown flake).
- * - Fix or stabilize the failing test(s) so Sigil CI & Quality Gates passes cleanly on main across Linux Node 22.x/24.x, Windows Node 22.x/24.x, and Web client.
- */
-
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
-test("TRM Contract: ACT-20261230-sigil-main-ci-flaky-node-web-gates - Fix recurring Sigil CI & Quality Gates failures on main across Linux Node 24.x (97eab31, 7f3bb4b), Windows Node 22.x (751ece6), and Web client (742a013).", async () => {
-  assert.fail('TRM contract scaffold unimplemented — author real assertions');
+const harness = fs.readFileSync(new URL('../packages/sigil-rooms-web/e2e/relayHarness.ts', import.meta.url), 'utf8');
+const roomsE2e = fs.readFileSync(new URL('../packages/sigil-rooms-web/e2e/rooms.e2e.ts', import.meta.url), 'utf8');
+const liveDbLocal = fs.readFileSync(new URL('../sigil/scripts/live-db-local.mjs', import.meta.url), 'utf8');
+const relayIngress = fs.readFileSync(new URL('../sigil/cli/relay-up-ingress.test.mjs', import.meta.url), 'utf8');
+
+test('the Web relay harness allocates independent listener ports and waits for child teardown', () => {
+  assert.match(harness, /const \[relayPort, streamPort\] = await Promise\.all\(\[freePort\(\), freePort\(\)\]\)/);
+  assert.doesNotMatch(harness, /const streamPort = relayPort \+ 1/);
+  assert.match(harness, /export async function stopChild\(child: ChildProcess\)/);
+  assert.match(harness, /async stop\(\) \{\s*await stopChild\(child\)/s);
+  assert.match(harness, /catch \(error\) \{\s*await stopChild\(child\)/s);
+});
+
+test('the Web E2E suite waits for its static server and relay to exit', () => {
+  assert.match(roomsE2e, /if \(web\) await stopChild\(web\)/);
+  assert.match(roomsE2e, /await harness\?\.stop\(\)/);
+});
+
+test('the live database helper does not inherit pg_ctl pipes', () => {
+  assert.match(liveDbLocal, /spawn\(cmd, args, \{ stdio: 'ignore' \}\)/);
+});
+
+test('the relay ingress test shares its init fixture instead of spawning setup per case', () => {
+  assert.match(relayIngress, /let initFixture;/);
+  assert.match(relayIngress, /if \(!initFixture\)/);
+  assert.match(relayIngress, /execFileSync\(process\.execPath, \[sigilCli, 'init'/);
 });
