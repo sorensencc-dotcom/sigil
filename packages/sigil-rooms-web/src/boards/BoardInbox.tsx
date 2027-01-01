@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { Board, BoardInboxItem, BoardMember } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
@@ -14,9 +14,14 @@ export function BoardInbox({ board, members, nameFor, onOpen }: {
   const { client } = useAuth();
   const queryClient = useQueryClient();
   const [showAcked, setShowAcked] = useState(false);
-  const query = useQuery({
+  const query = useInfiniteQuery({
     queryKey: ['board', board.board_id, 'inbox', showAcked],
-    queryFn: () => client.listBoardInbox(board.board_id, { include_acked: showAcked }),
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam }) => client.listBoardInbox(board.board_id, {
+      include_acked: showAcked,
+      ...(pageParam === undefined ? {} : { after_seq: pageParam }),
+    }),
+    getNextPageParam: (page) => (page.has_more && page.next_after_seq != null ? page.next_after_seq : undefined),
     refetchInterval: BOARD_POLL_MS,
   });
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['board', board.board_id] });
@@ -28,7 +33,7 @@ export function BoardInbox({ board, members, nameFor, onOpen }: {
     mutationFn: (seq: number) => client.ackBoardInboxThrough(board.board_id, seq),
     onSettled: refresh,
   });
-  const items = query.data?.items ?? [];
+  const items = query.data?.pages.flatMap((page) => page.items) ?? [];
   const unread = items.filter((item) => item.acked_at === null);
   const lastSeq = unread.at(-1)?.seq;
   const nameOf = (id: string) => nameFor(id, members.find((member) => member.endpoint_id === id)?.display_name);
@@ -60,6 +65,9 @@ export function BoardInbox({ board, members, nameFor, onOpen }: {
             />
           ))}
         </ul>
+      ) : null}
+      {query.hasNextPage ? (
+        <button type="button" disabled={query.isFetchingNextPage} onClick={() => { void query.fetchNextPage(); }}>Load more</button>
       ) : null}
     </section>
   );

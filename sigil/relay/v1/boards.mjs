@@ -29,7 +29,7 @@ const MENTIONS_MAX = 10;
 const LIST_LIMIT_MAX = 100;
 const PAGE = 50;
 const AUDIT_ID_MAX = 128;
-const UNTRUSTED_FIELDS = Object.freeze(['board.name', 'card.title', 'card.body', 'card.source', 'card.labels', 'card.evidence_note', 'card.decision_question', 'card.decision_options', 'card.material_change', 'links[].label', 'comments[].body', 'history[].changes', '*.display_name', 'items[].card_title']);
+const UNTRUSTED_FIELDS = Object.freeze(['board.name', 'card.title', 'card.body', 'card.source', 'card.labels', 'card.evidence_note', 'card.decision_question', 'card.decision_options', 'card.material_change', 'links[].label', 'comments[].body', 'history[].changes', '*.display_name', 'items[].card_title', 'item.card_title']);
 
 class BoardError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -165,6 +165,20 @@ function intParam(query, name, { fallback, min, max }) {
   const value = /^\d{1,15}$/.test(raw) ? Number(raw) : NaN;
   return value >= min && value <= max ? value : invalid(`${name} must be an integer from ${min} to ${max}`);
 }
+// A seq past Number.MAX_SAFE_INTEGER must be rejected here. Postgres would otherwise
+// throw on the unsafe integer and the route would answer 503.
+function assertPositiveSeq(seq, name) {
+  if (typeof seq === 'number' && Number.isInteger(seq) && !Number.isSafeInteger(seq)) refuse(400, 'INVALID_INPUT', `${name} must be a positive integer`);
+  if (!Number.isSafeInteger(seq) || seq < 1) invalid(`${name} must be a positive integer`);
+}
+function seqParam(query, name) {
+  if (!query.has(name)) return null;
+  const raw = query.get(name);
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw)) invalid(`${name} must be a positive integer`);
+  const value = Number(raw);
+  assertPositiveSeq(value, name);
+  return value;
+}
 const textParam = (query, name) => (query.has(name) ? text(query.get(name), name, { min: 1, max: 200 }) : null);
 const before = (query) => intParam(query, 'before', { fallback: null, min: 1, max: 999_999_999_999_999 });
 
@@ -227,17 +241,19 @@ function resolveTargetChannel(notifyConfig, targetEndpointId, trigger) {
 }
 
 // Decides each wake under the board lock, so two agents cannot both take the
-// last one. Every target gets a row, refused ones included. A signed-in human's
-// write to the card gives agents a fresh budget.
+// last one. Every target gets an inbox row. Refused wakes still get one, and so
+// does an agent whose notify config skips this trigger (no wake in that case).
+// A signed-in human's write to the card gives agents a fresh budget.
 async function requestWakes({ client, actor, board, mayWake, now, notifyConfig = null, repository }, card, targets, trigger, { commentId = null } = {}) {
   let used = card.agent_wakes;
   if (signedInHuman(actor) && used > 0) { used = 0; await store.setAgentWakes(client, card.card_id, 0); }
 
   const resolved = [];
+  const skipped = [];
   for (const target of targets) {
     if (target.kind !== 'agent' || target.endpoint_id === actor.endpointId) continue;
     const res = resolveTargetChannel(notifyConfig, target.endpoint_id, trigger);
-    if (res.skip) continue;
+    if (res.skip) { skipped.push(target); continue; }
     resolved.push({ target, ...res });
   }
 
@@ -268,6 +284,13 @@ async function requestWakes({ client, actor, board, mayWake, now, notifyConfig =
     });
     wakes.push(wake);
     if (!reason && (channel === 'email' || channel === 'webhook')) pendingJobs.push(wake);
+  }
+
+  for (const target of skipped) {
+    await store.insertInboxItem(client, {
+      boardId: board.board_id, cardId: card.card_id, commentId, wakeId: null,
+      targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
+    });
   }
 
   for (const target of targets) {
@@ -461,10 +484,11 @@ const HANDLERS = {
 
   async 'board.card_read'({ client, card, now }) {
     const comments = await store.listComments(client, card.card_id, { limit: PAGE + 1 });
+    const receipts = await store.listCardInboxReceipts(client, card.card_id, { limit: PAGE + 1 });
     return { status: 200, body: {
       card: cardView(card, now), links: await store.listLinks(client, card.card_id),
       comments: comments.slice(0, PAGE), comments_truncated: comments.length > PAGE,
-      inbox_receipts: await store.listCardInboxReceipts(client, card.card_id),
+      inbox_receipts: receipts.slice(0, PAGE), inbox_receipts_truncated: receipts.length > PAGE,
       untrusted_fields: UNTRUSTED_FIELDS,
     } };
   },
@@ -567,40 +591,58 @@ const HANDLERS = {
     const reason = query.has('reason') ? oneOf(['assignment', 'mention'])(query.get('reason'), 'reason') : null;
     const cardId = textParam(query, 'card_id');
     const limit = intParam(query, 'limit', { fallback: PAGE, min: 1, max: LIST_LIMIT_MAX });
+    const afterSeq = seqParam(query, 'after_seq');
     const asked = query.has('endpoint_id') ? text(query.get('endpoint_id'), 'endpoint_id', { min: 1, max: 200 }) : null;
     const owner = actor.kind === 'human' && actor.humanId === board.owner_human_id;
-    let targetEndpointId = actor.endpointId;
+    const ownHuman = actor.kind === 'human' && (asked === null || asked === actor.endpointId);
+    let targetEndpointId = ownHuman ? null : actor.endpointId;
     let positionEndpointId = actor.endpointId;
+    let matchHuman = ownHuman;
     if (asked !== null && asked !== actor.endpointId) {
       if (!owner) refuse(403, 'FORBIDDEN', 'Only the board owner can read another member\'s inbox');
+      matchHuman = false;
       if (asked === 'all') targetEndpointId = null;
       else {
         targetEndpointId = asked;
         positionEndpointId = asked;
       }
     }
-    const items = await store.listInboxItems(client, {
-      boardId: board.board_id, targetEndpointId, includeAcked, cardId, reason, limit,
+    const includePosition = !(asked === 'all' && owner);
+    const snapshot = await store.listInboxSnapshot(client, {
+      boardId: board.board_id, targetEndpointId, humanId: actor.humanId, matchHuman,
+      includeAcked, cardId, reason, afterSeq, limit,
+      positionEndpointId: includePosition ? positionEndpointId : null,
+      includePosition,
     });
+    const hasMore = snapshot.items.length > limit;
+    const items = hasMore ? snapshot.items.slice(0, limit) : snapshot.items;
     return { status: 200, body: {
       items,
-      read_position: await store.getReadPosition(client, { boardId: board.board_id, endpointId: positionEndpointId }),
+      has_more: hasMore,
+      next_after_seq: hasMore ? items.at(-1).seq : null,
+      read_position: includePosition ? snapshot.read_position : null,
       untrusted_fields: UNTRUSTED_FIELDS,
     } };
   },
 
   async 'board.inbox_ack_through'({ client, actor, board, body, now }) {
     const { seq } = object(body, 'body', ['seq']);
-    if (!Number.isInteger(seq) || seq < 1) invalid('seq must be a positive integer');
-    const result = await store.ackInboxThrough(client, { boardId: board.board_id, endpointId: actor.endpointId, seq, now });
+    assertPositiveSeq(seq, 'seq');
+    const result = await store.ackInboxThrough(client, {
+      boardId: board.board_id, endpointId: actor.endpointId,
+      humanId: actor.kind === 'human' ? actor.humanId : null, seq, now,
+    });
     return { status: 200, body: result };
   },
 
   async 'board.inbox_ack'({ client, actor, board, route, now }) {
-    const result = await store.ackInboxItem(client, { boardId: board.board_id, itemId: route.itemId, endpointId: actor.endpointId, now });
+    const result = await store.ackInboxItem(client, {
+      boardId: board.board_id, itemId: route.itemId, endpointId: actor.endpointId,
+      humanId: actor.kind === 'human' ? actor.humanId : null, now,
+    });
     if (result.missing) refuse(404, 'NOT_FOUND', 'Inbox item not found');
     if (result.forbidden) refuse(403, 'FORBIDDEN', 'Only the recipient can ack this inbox item');
-    return { status: 200, body: { item: result.item, already_acked: result.already_acked, read_position: result.read_position } };
+    return { status: 200, body: { item: result.item, already_acked: result.already_acked, read_position: result.read_position, untrusted_fields: UNTRUSTED_FIELDS } };
   },
 };
 

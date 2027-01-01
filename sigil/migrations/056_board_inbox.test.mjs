@@ -38,4 +38,5 @@ test('056 backfills existing wakes into inbox items without duplicating them', (
   assert.match(sql, /'binb_' \|\| md5\(wake_id\)/);
   assert.match(sql, /FROM board_wakes/);
   assert.match(sql, /ON CONFLICT DO NOTHING/);
+  assert.match(sql, /INSERT INTO board_inbox_items \(\s*inbox_item_id, board_id, card_id, comment_id, wake_id,\s*target_endpoint_id, actor_endpoint_id, reason, created_at\s*\)\s*SELECT\s*'binb_' \|\| md5\(wake_id\),\s*board_id,\s*card_id,\s*NULL,\s*wake_id,\s*target_endpoint_id,\s*actor_endpoint_id,\s*trigger,\s*created_at\s*FROM board_wakes/);
 });

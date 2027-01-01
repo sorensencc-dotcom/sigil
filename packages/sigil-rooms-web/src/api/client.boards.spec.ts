@@ -63,6 +63,7 @@ describe('board client', () => {
     expect(calls[10]!.url.search).toBe('?before=9');
     expect(calls[14]!.body).toEqual({ body: 'hi', mentions: ['ep_a'] });
     expect(calls[16]!.body).toEqual({ option_id: 'yes', version: 1 });
+    expect(calls[18]!.body).toEqual({ seq: 4 });
     // The cookie listener refuses a write without this header.
     expect(calls.filter((call) => call.method !== 'GET').every((call) => call.csrf === '1')).toBe(true);
   });

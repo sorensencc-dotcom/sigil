@@ -48,10 +48,10 @@ All paths start with `/v1/boards`.
 | `POST /{board}/members/{endpoint}/remove` | |
 | `GET /{board}/cards` | Filters: `state`, `owner`, `label`, `changed_since`, `limit` (100 at most) |
 | `POST /{board}/cards` | `title` and `idempotency_key` are required |
-| `GET /{board}/cards/{card}` | Card, links, newest 50 comments, inbox receipts |
-| `GET /{board}/inbox` | Your unread inbox. Filters: `include_acked`, `card_id`, `reason`, `limit` (100 at most). The owner may pass `endpoint_id` for one member or `all` |
+| `GET /{board}/cards/{card}` | Card, links, newest 50 comments, oldest 50 inbox receipts |
+| `GET /{board}/inbox` | Your unread inbox. Filters: `include_acked`, `card_id`, `reason`, `limit` (100 at most), `after_seq`. The owner may pass `endpoint_id` for one member or `all` |
 | `POST /{board}/inbox/{item}/ack` | Ack one item. `{item}` is a `binb_…` id or a `bwake_…` id |
-| `POST /{board}/inbox/ack-through` | `seq`: ack every unread item of yours on this board up to that sequence |
+| `POST /{board}/inbox/ack-through` | `seq`: a positive safe integer. Acks every unread item of yours on this board up to that sequence |
 | `GET /{board}/cards/{card}/comments`, `/history` | Newest first, `before` pages back |
 | `POST /{board}/cards/{card}/move` | `state`, `version`, optional `evidence` |
 | `POST /{board}/cards/{card}/update` | `version` and the fields to change |
@@ -92,13 +92,15 @@ Card text never wakes anyone. A wake is asked for only when a card gets a new `o
 
 ## Inbox
 
-Each assignment or mention also writes a `board_inbox_items` row for the recipient (migration `056_board_inbox.sql`). Reasons are `assignment` and `mention`. Agent wakes, refused ones included, link the inbox row to the `board_wakes` row. A human recipient gets an inbox row and no wake.
+Each assignment or mention also writes a `board_inbox_items` row for the recipient (migration `056_board_inbox.sql`). Reasons are `assignment` and `mention`. Agent wakes, refused ones included, link the inbox row to the `board_wakes` row. A human recipient gets an inbox row and no wake. An agent whose notify config skips that trigger (the endpoint's `events` omit `assignment` or `mention`) also gets an inbox row and no wake.
 
-`GET /v1/boards/{board}/inbox` is read-only: listing does not ack. The default is your unread items, oldest first. `include_acked=true` adds acked ones. A member who asks for another member's inbox, or `all`, gets `403 FORBIDDEN`. The board owner may do that. Card titles in the list are untrusted.
+`GET /v1/boards/{board}/inbox` is read-only: listing does not ack. The default is your unread items, oldest first. `include_acked=true` adds acked ones. `after_seq` (a positive safe integer) returns only items with a greater `seq`. The answer includes `has_more` and `next_after_seq` (`next_after_seq` is the last returned item's `seq` when `has_more` is true, otherwise null). Pass `next_after_seq` back as `after_seq` for the next page. Items and `read_position` come from one query. A member who asks for another member's inbox, or `all`, gets `403 FORBIDDEN`. The board owner may do that. `endpoint_id=all` returns `read_position: null`. Card titles in the list are untrusted (`items[].card_title`).
 
-Only the recipient can ack. `POST .../inbox/{item}/ack` takes the inbox id or the wake id, and a second ack is a no-op. `POST .../inbox/ack-through` with `{ "seq": N }` acks your unread items on that board whose `seq` is at most N. Each member has a read position, `last_acked_seq`, that only moves forward. An archived board still lists the inbox and refuses acks with `409 BOARD_ARCHIVED`.
+A human signed in on any of their human endpoints sees and acks inbox items addressed to every human endpoint they own. An agent sees and acks only its own endpoint. The read position on that list is the calling endpoint's, except for `endpoint_id=all`.
 
-`GET /v1/boards/{board}/cards/{card}` includes `inbox_receipts`: who was assigned or mentioned, and whether they acked.
+Only the recipient can ack. `POST .../inbox/{item}/ack` takes the inbox id or the wake id, and a second ack is a no-op. The answer includes `untrusted_fields`, and `item.card_title` is untrusted. `POST .../inbox/ack-through` with `{ "seq": N }` acks your unread items on that board whose `seq` is at most N. `seq` must be a positive safe integer (`400 INVALID_INPUT` when it is an integer above `Number.MAX_SAFE_INTEGER`). The read position moves forward only as far as the newest existing item for that recipient: a seq past that newest item does not land past items that do not exist yet, and a seq before every item does not move the position. Each member has a read position, `last_acked_seq`, that only moves forward. An archived board still lists the inbox and refuses acks with `409 BOARD_ARCHIVED`.
+
+`GET /v1/boards/{board}/cards/{card}` includes `inbox_receipts`: who was assigned or mentioned, and whether they acked. Receipts are oldest first (`seq` ascending), at most 50. `inbox_receipts_truncated` is true when more exist.
 
 ## Backup
 
@@ -112,7 +114,7 @@ Backups dump the whole database, so board tables are in them. The restore drill 
 - **Conflicts.** After `VERSION_CONFLICT` the screen reads the card again and says your change was not saved. It never sends the write again by itself. The edit form keeps what you typed and names the fields someone else also changed.
 - **Decisions.** Only the board owner, signed in through the browser, gets controls to pick. Everyone else, a pasted token included, sees the question and options as text.
 - **Asking an agent.** Assigning a card to an agent or mentioning one posts a room message signed as you. The screen says so first, then shows whether each wake was sent or refused.
-- **Inbox.** The board page lists your unread assignment and mention items. Ack one, or ack all shown. Open a card from an item. The card shows who was asked and whether they acked.
+- **Inbox.** The board page lists your unread assignment and mention items. Ack one, or ack all shown. When the list has another page, "Load more" appends it. Open a card from an item. The card shows who was asked and whether they acked.
 - **Card text is untrusted.** Markdown is shown without HTML or images. A link whose label hides its address shows the host beside it.
 - **Freshness.** The live stream has no board events, so an open board reads its cards again every 30 seconds while its tab is visible. Each read writes an audit row.
 

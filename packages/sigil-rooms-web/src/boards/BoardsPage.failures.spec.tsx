@@ -31,7 +31,7 @@ const relay = (over: Partial<ApiClient> = {}): Partial<ApiClient> => ({
   listBoards: vi.fn(async () => [day, sig]),
   readBoard: vi.fn(async (id: string) => ({ board: id === 'board_s' ? sig : day, members })),
   listCards: vi.fn(async () => ({ items: [], has_more: false, next_changed_since: 0 })),
-  listBoardInbox: vi.fn(async () => ({ items: [], read_position: { last_acked_seq: 0, updated_at: null } })),
+  listBoardInbox: vi.fn(async () => ({ items: [], read_position: { last_acked_seq: 0, updated_at: null }, has_more: false, next_after_seq: null })),
   listRooms: vi.fn(async () => [room('room_1', 'general')]),
   listMembers: vi.fn(async () => [inRoom('ep_chris', 'Chris', false), inRoom('ep_codex', 'Codex'), inRoom('ep_claude', 'Claude')]),
   ...over,

@@ -46,9 +46,11 @@ function fake(over: Partial<ApiClient> = {}) {
     listCards: vi.fn(async () => ({ items: [makeCard()], has_more: false, next_changed_since: 0 })),
     readCard: vi.fn(async () => ({ card: makeCard(), links: [], comments: [], comments_truncated: false, inbox_receipts: [receipt] })),
     listComments: vi.fn(async () => ({ items: [], has_more: false })),
-    listBoardInbox: vi.fn(async (_id: string, query?: { include_acked?: boolean }) => ({
+    listBoardInbox: vi.fn(async (_id: string, query?: { include_acked?: boolean; after_seq?: number }) => ({
       items: query?.include_acked ? items : items.filter((item) => item.acked_at === null),
       read_position: { last_acked_seq: 0, updated_at: null },
+      has_more: false,
+      next_after_seq: null,
     })),
     ackBoardInboxItem: vi.fn(async (_board: string, itemId: string) => {
       const item = items.find((row) => row.inbox_item_id === itemId)!;
@@ -93,6 +95,24 @@ describe('board inbox', () => {
     await userEvent.click(inbox.getByRole('checkbox', { name: 'Show acked' }));
     await waitFor(() => expect(client.listBoardInbox).toHaveBeenCalledWith('board_d', { include_acked: true }));
     expect(await inbox.findByText('Rotate keys')).toBeInTheDocument();
+  });
+
+  it('loads the next page when the inbox has more items', async () => {
+    const next = { ...unread, inbox_item_id: 'binb_2', seq: 9, card_id: 'card_2', card_title: 'Next card' };
+    const client = fake({
+      listBoardInbox: vi.fn(async (_id: string, query?: { include_acked?: boolean; after_seq?: number }) => (
+        query?.after_seq
+          ? { items: [next], read_position: { last_acked_seq: 0, updated_at: null }, has_more: false, next_after_seq: null }
+          : { items: [{ ...unread }], read_position: { last_acked_seq: 0, updated_at: null }, has_more: true, next_after_seq: unread.seq }
+      )),
+    });
+    renderWithClient(<BoardsPage />, client, { mode: 'cookie', session: OWNER });
+    const inbox = within(await screen.findByRole('region', { name: 'Board inbox' }));
+    await inbox.findByText('Rotate keys');
+    await userEvent.click(inbox.getByRole('button', { name: 'Load more' }));
+    expect(await inbox.findByText('Next card')).toBeInTheDocument();
+    expect(inbox.getByText('Rotate keys')).toBeInTheDocument();
+    await waitFor(() => expect(client.listBoardInbox).toHaveBeenCalledWith('board_d', { include_acked: false, after_seq: 4 }));
   });
 
   it('opens the card from an inbox item and shows receipts on the card', async () => {
