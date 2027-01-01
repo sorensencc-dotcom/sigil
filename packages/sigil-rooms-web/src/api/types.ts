@@ -495,6 +495,7 @@ export interface BoardAttentionWake extends BoardWake {
   acked_at: string | null;
   acked_by_endpoint_id: string | null;
   attention_reason: WakeAttentionReason | null;
+  message_id: string | null;
 }
 
 export interface BoardWakesPage {
@@ -503,6 +504,7 @@ export interface BoardWakesPage {
   has_more: boolean;
   /** Last returned wake id when `has_more` is true. Pass it back as `before`. */
   next_before: string | null;
+  untrusted_fields: string[];
 }
 
 export interface BoardWakeRedelivery {

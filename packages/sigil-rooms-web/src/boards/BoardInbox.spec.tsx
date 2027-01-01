@@ -37,7 +37,7 @@ const attentionWake: BoardAttentionWake = {
   actor_endpoint_id: 'ep_chris', actor_kind: 'human', target_endpoint_id: 'ep_codex', trigger: 'assignment',
   channel: 'bridge', status: 'refused', reason: 'agent_delivery_unavailable', created_at: '2026-12-20T00:00:00Z',
   finished_at: '2026-12-20T00:00:00Z', inbox_item_id: 'binb_attn', acked_at: null, acked_by_endpoint_id: null,
-  attention_reason: 'refused',
+  attention_reason: 'refused', message_id: null,
 };
 
 const receipt: InboxReceipt = {
@@ -74,8 +74,8 @@ function fake(over: Partial<ApiClient> = {}) {
       }
       return { acked_count: 1, read_position: { last_acked_seq: seq, updated_at: '2026-12-21T00:00:00Z' } };
     }),
-    listBoardWakes: vi.fn(async () => ({ wakes: [{ ...attentionWake }], stale_minutes: 30, has_more: false, next_before: null })),
-    redeliverBoardWake: vi.fn(async () => ({ wake: { ...attentionWake, wake_id: 'bwake_new', status: 'sent', reason: null, attention_reason: null }, original_wake_id: attentionWake.wake_id, untrusted_fields: ['wake.card_title'] })),
+    listBoardWakes: vi.fn(async () => ({ wakes: [{ ...attentionWake }], stale_minutes: 30, has_more: false, next_before: null, untrusted_fields: ['wakes[].card_title'] })),
+    redeliverBoardWake: vi.fn(async () => ({ wake: { ...attentionWake, wake_id: 'bwake_new', status: 'sent' as const, reason: null, attention_reason: null, message_id: 'msg_new' }, original_wake_id: attentionWake.wake_id, untrusted_fields: ['wake.card_title'] })),
     ...over,
   };
   return client as typeof client & Partial<ApiClient>;
@@ -166,8 +166,8 @@ describe('board inbox', () => {
     const client = fake({
       listBoardWakes: vi.fn(async (_id: string, query?: { before?: string }) => (
         query?.before
-          ? { wakes: [next], stale_minutes: 30, has_more: false, next_before: null }
-          : { wakes: [{ ...attentionWake }], stale_minutes: 30, has_more: true, next_before: attentionWake.wake_id }
+          ? { wakes: [next], stale_minutes: 30, has_more: false, next_before: null, untrusted_fields: ['wakes[].card_title'] }
+          : { wakes: [{ ...attentionWake }], stale_minutes: 30, has_more: true, next_before: attentionWake.wake_id, untrusted_fields: ['wakes[].card_title'] }
       )),
     });
     renderWithClient(<BoardsPage />, client, { mode: 'cookie', session: OWNER });

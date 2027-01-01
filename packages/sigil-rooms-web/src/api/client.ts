@@ -84,7 +84,7 @@ export interface BoardApi {
   ackBoardInboxItem(boardId: string, itemId: string): Promise<BoardInboxAckResponse>;
   ackBoardInboxThrough(boardId: string, seq: number): Promise<{ acked_count: number; read_position: BoardReadPosition }>;
   listBoardWakes(boardId: string, query?: { attention?: boolean; status?: BoardWake['status']; card_id?: string; stale_minutes?: number | null; limit?: number | null; before?: string | null }): Promise<BoardWakesPage>;
-  redeliverBoardWake(boardId: string, wakeId: string): Promise<BoardWakeRedelivery>;
+  redeliverBoardWake(boardId: string, wakeId: string, body?: { stale_minutes?: number }): Promise<BoardWakeRedelivery>;
 }
 
 // The operator's lists and writes (README, "Sign in with Google or GitHub"). Cookie mode only. The relay
@@ -347,8 +347,8 @@ export function createClient({ mode = 'token', baseUrl, getToken, onUnauthorized
       const search = params.toString();
       return request('GET', `${boardPath(boardId)}/wakes${search ? `?${search}` : ''}`);
     },
-    redeliverBoardWake(boardId, wakeId) {
-      return request('POST', `${boardPath(boardId)}/wakes/${encodeURIComponent(wakeId)}/redeliver`, {});
+    redeliverBoardWake(boardId, wakeId, body = {}) {
+      return request('POST', `${boardPath(boardId)}/wakes/${encodeURIComponent(wakeId)}/redeliver`, body);
     },
     adminHumans() {
       return request('GET', '/v1/admin/humans');
