@@ -1,0 +1,19 @@
+packages/sigil-rooms-web/src/live/useLive.spec.tsx
+  s_482e8b580689f8::t_196769b0d3f8a5 2,16-22,24,28-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e83641ba8ee2d72a150859df1c94285d91e34b63",
+  "prompts": {},
+  "sessions": {
+    "s_482e8b580689f8": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-96d1693a-e306-49f6-83e2-fcafff82a59f",
+        "model": "unknown"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
