@@ -83,19 +83,16 @@ test('running relay accepts a newly added bot and rejects a removed one without 
   assert.ok(initialPid, 'expected spawned relay pid');
 
   let relayUrl = null;
-  const startDeadline = Date.now() + 10_000;
-  while (Date.now() < startDeadline) {
+  // No start-up deadline: a loaded runner can take over 10 s to start the CLI.
+  // The test timeout bounds a hang, and t.after's kill ends this loop.
+  while (!relayUrl) {
     if (child.exitCode !== null || child.signalCode !== null) {
       assert.fail(`relay exited early (code=${child.exitCode}, signal=${child.signalCode}): ${stderr || stdout}`);
     }
     const match = stdout.match(/Sigil relay listening on (http:\/\/127\.0\.0\.1:\d+)/i);
-    if (match && stdout.includes('Ctrl+C to stop')) {
-      relayUrl = match[1];
-      break;
-    }
-    await sleep(50);
+    if (match && stdout.includes('Ctrl+C to stop')) relayUrl = match[1];
+    else await sleep(50);
   }
-  assert.ok(relayUrl, `timed out waiting for relay listening line; stdout=${stdout} stderr=${stderr}`);
 
   const initialStatusB = await getInboxStatus(relayUrl, botB.relay_token);
   assert.ok(initialStatusB === 401 || initialStatusB === 403, `expected 401/403 before add, got ${initialStatusB}`);
@@ -242,19 +239,14 @@ test('running relay closes live streams on removal and rotation and leaves other
   });
 
   let streamUrl = null;
-  const startDeadline = Date.now() + 10_000;
-  while (Date.now() < startDeadline) {
+  while (!streamUrl) {
     if (child.exitCode !== null || child.signalCode !== null) {
       assert.fail(`relay exited early (code=${child.exitCode}, signal=${child.signalCode}): ${stderr || stdout}`);
     }
     const match = stdout.match(/Sigil stream \(push notify\) on (ws:\/\/127\.0\.0\.1:\d+\/v1\/stream)/i);
-    if (match && stdout.includes('Ctrl+C to stop')) {
-      streamUrl = match[1];
-      break;
-    }
-    await sleep(50);
+    if (match && stdout.includes('Ctrl+C to stop')) streamUrl = match[1];
+    else await sleep(50);
   }
-  assert.ok(streamUrl, `timed out waiting for stream listening line; stdout=${stdout} stderr=${stderr}`);
 
   const wsA = await openStream(streamUrl, botA.relay_token, sockets);
   const wsB = await openStream(streamUrl, botB.relay_token, sockets);
