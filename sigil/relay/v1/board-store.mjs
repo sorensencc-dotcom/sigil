@@ -201,11 +201,11 @@ export const boardStore = {
       `SELECT * FROM board_card_history WHERE card_id = $1 AND ($2::bigint IS NULL OR history_id < $2) ORDER BY history_id DESC LIMIT $3`, [cardId, before, limit]);
     return rows.map(withIso('history_id'));
   },
-  async insertWake(client, { wakeId, boardId, cardId, actor, targetEndpointId, trigger, channel = 'bridge', status, reason, now }) {
+  async insertWake(client, { wakeId, boardId, cardId, actor, targetEndpointId, trigger, channel = 'bridge', status, reason, now, redeliveredFrom = null }) {
     await client.query(
-      `INSERT INTO board_wakes (wake_id, board_id, card_id, actor_endpoint_id, actor_kind, target_endpoint_id, trigger, channel, status, reason, created_at, finished_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $9 = 'pending' THEN NULL ELSE $11::timestamptz END)`,
-      [wakeId, boardId, cardId, actor.endpointId, actor.kind, targetEndpointId, trigger, channel, status, reason, iso(now)]);
+      `INSERT INTO board_wakes (wake_id, board_id, card_id, actor_endpoint_id, actor_kind, target_endpoint_id, trigger, channel, status, reason, created_at, finished_at, redelivered_from)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CASE WHEN $9 = 'pending' THEN NULL ELSE $11::timestamptz END, $12)`,
+      [wakeId, boardId, cardId, actor.endpointId, actor.kind, targetEndpointId, trigger, channel, status, reason, iso(now), redeliveredFrom]);
   },
   async lockNotifyTargets(client, targetEndpointIds) {
     for (const id of [...new Set(targetEndpointIds)].sort()) {
@@ -397,34 +397,66 @@ export const boardStore = {
       wake_channel: row.wake_channel ?? null,
     }));
   },
-  async listBoardWakes(client, { boardId, attentionOnly = false, status = null, cardId = null, staleBefore, limit }) {
+  async listBoardWakes(client, { boardId, attentionOnly = false, status = null, cardId = null, staleBefore, beforeWakeId = null, limit }) {
     const { rows } = await client.query(
-      `SELECT w.wake_id, w.board_id, w.card_id, w.actor_endpoint_id, w.actor_kind, w.target_endpoint_id,
-              w.trigger, w.channel, w.status, w.reason, w.message_id, w.created_at, w.finished_at,
-              c.title AS card_title, c.state AS card_state,
-              i.inbox_item_id, i.acked_at, i.acked_by_endpoint_id,
-              CASE
-                WHEN i.acked_at IS NULL AND w.status = 'refused' THEN 'refused'
-                WHEN i.acked_at IS NULL AND w.status = 'failed' THEN 'failed'
-                WHEN i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $5 THEN 'unacked'
-                ELSE NULL
-              END AS attention_reason
-         FROM board_wakes w
-         JOIN board_cards c ON c.card_id = w.card_id
-         LEFT JOIN board_inbox_items i ON i.wake_id = w.wake_id
+      `SELECT ${attentionColumns(5)}
+         ${ATTENTION_FROM}
         WHERE w.board_id = $1
           AND ($2::text IS NULL OR w.status = $2)
           AND ($3::text IS NULL OR w.card_id = $3)
           AND (
             NOT $4::boolean OR (
-              (w.status IN ('refused', 'failed') AND i.acked_at IS NULL)
-              OR (i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $5)
+              NOT EXISTS (SELECT 1 FROM board_wakes newer WHERE newer.redelivered_from = w.wake_id)
+              AND (
+                (w.status IN ('refused', 'failed') AND i.acked_at IS NULL)
+                OR (i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $5::timestamptz)
+              )
             )
           )
-        ORDER BY w.created_at DESC
-        LIMIT $6`,
-      [boardId, status, cardId, attentionOnly, iso(staleBefore), limit]);
+          AND (
+            $6::text IS NULL
+            OR (w.created_at, w.wake_id) < (
+              SELECT cur.created_at, cur.wake_id FROM board_wakes cur WHERE cur.board_id = w.board_id AND cur.wake_id = $6
+            )
+          )
+        ORDER BY w.created_at DESC, w.wake_id DESC
+        LIMIT $7`,
+      [boardId, status, cardId, attentionOnly, iso(staleBefore), beforeWakeId, limit]);
     return rows.map(wakeRow);
+  },
+  async getAttentionWake(client, { boardId, wakeId, staleBefore }) {
+    const { rows } = await client.query(
+      `SELECT ${attentionColumns(3)}
+         ${ATTENTION_FROM}
+        WHERE w.board_id = $1 AND w.wake_id = $2`,
+      [boardId, wakeId, iso(staleBefore)]);
+    return rows[0] ? wakeRow(rows[0]) : null;
+  },
+  async boardHasWake(client, { boardId, wakeId }) {
+    const { rows } = await client.query(
+      `SELECT 1 FROM board_wakes WHERE board_id = $1 AND wake_id = $2`,
+      [boardId, wakeId]);
+    return rows.length === 1;
+  },
+  async findRedelivery(client, wakeId) {
+    const { rows } = await client.query(
+      `SELECT wake_id FROM board_wakes WHERE redelivered_from = $1`,
+      [wakeId]);
+    return rows[0]?.wake_id ?? null;
+  },
+  // The board row is already locked. This holds the inbox row so an ack cannot commit between the check and the new wake.
+  async lockWakeInbox(client, wakeId) {
+    const { rows } = await client.query(
+      `SELECT inbox_item_id, acked_at FROM board_inbox_items WHERE wake_id = $1 FOR UPDATE`,
+      [wakeId]);
+    return rows[0] ?? null;
+  },
+  async wakeIsYoungOpen(client, { wakeId, staleBefore }) {
+    const { rows } = await client.query(
+      `SELECT (status IN ('pending', 'sent') AND created_at > $2::timestamptz) AS young
+         FROM board_wakes WHERE wake_id = $1`,
+      [wakeId, iso(staleBefore)]);
+    return rows[0]?.young === true;
   },
   async getBoardWake(client, { boardId, wakeId }) {
     const { rows } = await client.query(
@@ -436,6 +468,23 @@ export const boardStore = {
     return rows[0] ? { ...wakeRow(rows[0]), comment_id: rows[0].comment_id == null ? null : Number(rows[0].comment_id) } : null;
   },
 };
+
+const ATTENTION_FROM = `FROM board_wakes w
+         JOIN board_cards c ON c.card_id = w.card_id
+         LEFT JOIN board_inbox_items i ON i.wake_id = w.wake_id`;
+
+function attentionColumns(staleParam) {
+  return `w.wake_id, w.board_id, w.card_id, w.actor_endpoint_id, w.actor_kind, w.target_endpoint_id,
+              w.trigger, w.channel, w.status, w.reason, w.message_id, w.created_at, w.finished_at,
+              c.title AS card_title, c.state AS card_state,
+              i.inbox_item_id, i.acked_at, i.acked_by_endpoint_id,
+              CASE
+                WHEN i.acked_at IS NULL AND w.status = 'refused' THEN 'refused'
+                WHEN i.acked_at IS NULL AND w.status = 'failed' THEN 'failed'
+                WHEN i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $${staleParam}::timestamptz THEN 'unacked'
+                ELSE NULL
+              END AS attention_reason`;
+}
 
 function wakeRow(row) {
   return {

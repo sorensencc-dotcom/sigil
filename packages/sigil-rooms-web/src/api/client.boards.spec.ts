@@ -76,4 +76,13 @@ describe('board client', () => {
     expect(COLUMNS.map((column) => column.state)).toEqual(CARD_STATES);
     expect(CARD_TYPES).toEqual(['task', 'code', 'decision']);
   });
+
+  it('sends stale_minutes and limit when they are zero, and pages with before', async () => {
+    const { calls, client } = recorder();
+    const cursor = `bwake_${'ab'.repeat(16)}`;
+    await client.listBoardWakes('board_1', { stale_minutes: 0, limit: 0, before: cursor });
+    expect(calls[0]!.url.search).toBe(`?stale_minutes=0&limit=0&before=${cursor}`);
+    await client.listBoardWakes('board_1', { stale_minutes: null, limit: null, before: null });
+    expect(calls[1]!.url.search).toBe('');
+  });
 });

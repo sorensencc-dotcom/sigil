@@ -500,6 +500,15 @@ export interface BoardAttentionWake extends BoardWake {
 export interface BoardWakesPage {
   wakes: BoardAttentionWake[];
   stale_minutes: number;
+  has_more: boolean;
+  /** Last returned wake id when `has_more` is true. Pass it back as `before`. */
+  next_before: string | null;
+}
+
+export interface BoardWakeRedelivery {
+  wake: BoardAttentionWake;
+  original_wake_id: string;
+  untrusted_fields: string[];
 }
 
 export interface CardFields {

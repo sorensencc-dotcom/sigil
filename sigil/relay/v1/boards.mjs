@@ -28,8 +28,10 @@ const URL_MAX = 2000;
 const MENTIONS_MAX = 10;
 const LIST_LIMIT_MAX = 100;
 const PAGE = 50;
+// A pending or sent wake younger than this is not offered for redelivery.
+const WAKE_STALE_MINUTES = 30;
 const AUDIT_ID_MAX = 128;
-const UNTRUSTED_FIELDS = Object.freeze(['board.name', 'card.title', 'card.body', 'card.source', 'card.labels', 'card.evidence_note', 'card.decision_question', 'card.decision_options', 'card.material_change', 'links[].label', 'comments[].body', 'history[].changes', '*.display_name', 'items[].card_title', 'item.card_title', 'wakes[].card_title']);
+const UNTRUSTED_FIELDS = Object.freeze(['board.name', 'card.title', 'card.body', 'card.source', 'card.labels', 'card.evidence_note', 'card.decision_question', 'card.decision_options', 'card.material_change', 'links[].label', 'comments[].body', 'history[].changes', '*.display_name', 'items[].card_title', 'item.card_title', 'wakes[].card_title', 'wake.card_title']);
 
 class BoardError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -182,6 +184,19 @@ function seqParam(query, name) {
   return value;
 }
 const textParam = (query, name) => (query.has(name) ? text(query.get(name), name, { min: 1, max: 200 }) : null);
+function wakeIdParam(query, name) {
+  if (!query.has(name)) return null;
+  const raw = query.get(name);
+  if (typeof raw !== 'string' || !/^bwake_[0-9a-f]{32}$/.test(raw)) invalid(`${name} must be a wake id`);
+  return raw;
+}
+function attentionReason(wake, staleBefore) {
+  if (wake.acked_at) return null;
+  if (wake.status === 'refused') return 'refused';
+  if (wake.status === 'failed') return 'failed';
+  if ((wake.status === 'pending' || wake.status === 'sent') && Date.parse(wake.created_at) <= staleBefore.getTime()) return 'unacked';
+  return null;
+}
 const before = (query) => intParam(query, 'before', { fallback: null, min: 1, max: 999_999_999_999_999 });
 
 // ---------------------------------------------------------------- rules
@@ -246,9 +261,10 @@ function resolveTargetChannel(notifyConfig, targetEndpointId, trigger) {
 // last one. Every target gets an inbox row. Refused wakes still get one, and so
 // does an agent whose notify config skips this trigger (no wake in that case).
 // A signed-in human's write to the card gives agents a fresh budget.
-async function requestWakes({ client, actor, board, mayWake, now, notifyConfig = null, repository }, card, targets, trigger, { commentId = null } = {}) {
+// Redelivery passes resetAllowance: false so asking again does not.
+async function requestWakes({ client, actor, board, mayWake, now, notifyConfig = null, repository }, card, targets, trigger, { commentId = null, resetAllowance = true, redeliveredFrom = null } = {}) {
   let used = card.agent_wakes;
-  if (signedInHuman(actor) && used > 0) { used = 0; await store.setAgentWakes(client, card.card_id, 0); }
+  if (resetAllowance && signedInHuman(actor) && used > 0) { used = 0; await store.setAgentWakes(client, card.card_id, 0); }
 
   const resolved = [];
   const skipped = [];
@@ -279,7 +295,7 @@ async function requestWakes({ client, actor, board, mayWake, now, notifyConfig =
     }
     const wake = { wake_id: `bwake_${crypto.randomBytes(16).toString('hex')}`, target_endpoint_id: target.endpoint_id, trigger, channel, status: reason ? 'refused' : 'pending', reason };
     if (!reason && actor.kind === 'agent') { used += 1; await store.setAgentWakes(client, card.card_id, used); }
-    await store.insertWake(client, { wakeId: wake.wake_id, boardId: board.board_id, cardId: card.card_id, actor, targetEndpointId: target.endpoint_id, trigger, channel, status: wake.status, reason, now });
+    await store.insertWake(client, { wakeId: wake.wake_id, boardId: board.board_id, cardId: card.card_id, actor, targetEndpointId: target.endpoint_id, trigger, channel, status: wake.status, reason, now, redeliveredFrom });
     await store.insertInboxItem(client, {
       boardId: board.board_id, cardId: card.card_id, commentId, wakeId: wake.wake_id,
       targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
@@ -664,32 +680,75 @@ const HANDLERS = {
     const attentionOnly = attentionRaw === 'true';
     const status = query.has('status') ? oneOf(['pending', 'sent', 'refused', 'failed'])(query.get('status'), 'status') : null;
     const cardId = textParam(query, 'card_id');
-    const staleMinutes = intParam(query, 'stale_minutes', { fallback: 30, min: 1, max: 10080 });
+    const staleMinutes = intParam(query, 'stale_minutes', { fallback: WAKE_STALE_MINUTES, min: 1, max: 10080 });
     const limit = intParam(query, 'limit', { fallback: PAGE, min: 1, max: LIST_LIMIT_MAX });
-    ctx.facts.fields = ['attention', 'status', 'card_id', 'stale_minutes', 'limit'].filter((name) => query.has(name));
+    const beforeWakeId = wakeIdParam(query, 'before');
+    if (beforeWakeId && !(await store.boardHasWake(client, { boardId: board.board_id, wakeId: beforeWakeId }))) {
+      invalid('before does not match a wake on this board');
+    }
+    ctx.facts.fields = ['attention', 'status', 'card_id', 'stale_minutes', 'limit', 'before'].filter((name) => query.has(name));
     const staleBefore = new Date(new Date(now).getTime() - staleMinutes * 60_000);
-    const wakes = await store.listBoardWakes(client, {
-      boardId: board.board_id, attentionOnly, status, cardId, staleBefore, limit,
+    const rows = await store.listBoardWakes(client, {
+      boardId: board.board_id, attentionOnly, status, cardId, staleBefore, beforeWakeId, limit: limit + 1,
     });
-    return { status: 200, body: { wakes, stale_minutes: staleMinutes, untrusted_fields: UNTRUSTED_FIELDS } };
+    const hasMore = rows.length > limit;
+    const wakes = hasMore ? rows.slice(0, limit) : rows;
+    return { status: 200, body: {
+      wakes,
+      stale_minutes: staleMinutes,
+      has_more: hasMore,
+      next_before: hasMore ? wakes.at(-1).wake_id : null,
+      untrusted_fields: UNTRUSTED_FIELDS,
+    } };
   },
 
   async 'board.wake_redeliver'(ctx) {
     requireWakeOwner(ctx);
-    const { client, board, route, body } = ctx;
+    const { client, board, route, body, now } = ctx;
     object(body ?? {}, 'body', []);
+    // execute() already holds the board row FOR UPDATE, so this check and the insert commit together.
     const original = await store.getBoardWake(client, { boardId: board.board_id, wakeId: route.wakeId });
     if (!original) refuse(404, 'NOT_FOUND', 'Wake not found');
+    const staleBefore = new Date(new Date(now).getTime() - WAKE_STALE_MINUTES * 60_000);
+    const existingId = await store.findRedelivery(client, original.wake_id);
+    if (existingId) {
+      const wake = await store.getAttentionWake(client, { boardId: board.board_id, wakeId: existingId, staleBefore });
+      ctx.facts.fields = ['wake_id'];
+      return {
+        status: 200,
+        cardId: original.card_id,
+        skipWakeDelivery: true,
+        body: { wake, original_wake_id: original.wake_id, untrusted_fields: UNTRUSTED_FIELDS },
+      };
+    }
+    const inbox = await store.lockWakeInbox(client, original.wake_id);
+    if (inbox?.acked_at) refuse(409, 'WAKE_ACKED', 'This wake is already acked');
+    if (await store.wakeIsYoungOpen(client, { wakeId: original.wake_id, staleBefore })) {
+      refuse(409, 'WAKE_NOT_ATTENTION', 'This wake is not old enough to need attention');
+    }
     const card = await store.lookupCard(client, board.board_id, original.card_id);
     if (!card) refuse(404, 'CARD_NOT_FOUND', 'Card not found');
     const target = await store.lookupMember(client, board.board_id, original.target_endpoint_id);
     if (!target || target.status !== 'active' || target.kind !== 'agent') {
       refuse(409, 'TARGET_NOT_BOARD_MEMBER', 'The wake target is no longer an active agent on this board');
     }
-    const { wakes } = await requestWakes(ctx, card, [target], original.trigger, { commentId: original.comment_id });
+    if (resolveTargetChannel(ctx.notifyConfig, target.endpoint_id, original.trigger).skip) {
+      refuse(409, 'NOTIFY_TRIGGER_DISABLED', 'This agent is not notified for that trigger');
+    }
+    const { wakes } = await requestWakes(ctx, card, [target], original.trigger, {
+      commentId: original.comment_id,
+      resetAllowance: false,
+      redeliveredFrom: original.wake_id,
+    });
     if (!wakes.length) refuse(409, 'TARGET_NOT_BOARD_MEMBER', 'The wake target is no longer an active agent on this board');
+    const wake = await store.getAttentionWake(client, { boardId: board.board_id, wakeId: wakes[0].wake_id, staleBefore });
     ctx.facts.fields = ['wake_id'];
-    return { status: 201, cardId: card.card_id, body: { wake: wakes[0], original_wake_id: original.wake_id } };
+    return {
+      status: 201,
+      cardId: card.card_id,
+      refreshWake: true,
+      body: { wake, original_wake_id: original.wake_id, untrusted_fields: UNTRUSTED_FIELDS },
+    };
   },
 };
 
@@ -726,9 +785,15 @@ async function execute({ route, actor, query, body, now, facts, services }) {
     }
     const result = await HANDLERS[route.name](ctx);
     if (result.boardId) facts.boardId = result.boardId;
-    await audit(services.repository, { route, actor, facts, now, cardId: result.cardId ?? route.cardId, outcome: 'accepted', status: result.status, wakes: result.body.wakes, client });
+    await audit(services.repository, { route, actor, facts, now, cardId: result.cardId ?? route.cardId, outcome: 'accepted', status: result.status, wakes: wakesForAudit(result.body), client });
     return result;
   });
+}
+
+function wakesForAudit(body) {
+  if (body?.wakes?.length) return body.wakes;
+  if (body?.wake) return [{ ...body.wake, original_wake_id: body.original_wake_id }];
+  return undefined;
 }
 
 function audit(repository, { route, actor, facts, now, cardId, outcome, reason = null, status, wakes, client }) {
@@ -739,7 +804,9 @@ function audit(repository, { route, actor, facts, now, cardId, outcome, reason =
     payload: {
       request_id: facts.requestId, via: facts.via, status, board_id: facts.boardId,
       ...(facts.fields ? { fields: facts.fields } : {}), ...(facts.version ? { version: facts.version } : {}),
-      ...(wakes?.length ? { wakes: wakes.map(({ wake_id, status: wakeStatus, reason: wakeReason }) => ({ wake_id, status: wakeStatus, reason: wakeReason })) } : {}),
+      ...(wakes?.length ? { wakes: wakes.map(({ wake_id, status: wakeStatus, reason: wakeReason, original_wake_id: originalWakeId }) => ({
+        wake_id, status: wakeStatus, reason: wakeReason ?? null, ...(originalWakeId ? { original_wake_id: originalWakeId } : {}),
+      })) } : {}),
     },
     now, ...(client ? { client } : {}),
   });
@@ -748,6 +815,7 @@ function audit(repository, { route, actor, facts, now, cardId, outcome, reason =
 // Wakes go out only after the card write has committed. A failed wake is
 // recorded and reported, and never undoes the write.
 async function deliverWakes({ result, actor, principal, facts, route, now, services }) {
+  if (result.skipWakeDelivery) return;
   const { repository, dispatchWake, logger } = services;
   for (const wake of result.body.wakes ?? (result.body.wake ? [result.body.wake] : [])) {
     if (wake.status !== 'pending' || (wake.channel ?? 'bridge') !== 'bridge') continue;
@@ -802,6 +870,17 @@ export async function handleBoardRoute({ request, response, parsedUrl, principal
     }
     const result = await execute({ route, actor, query: parsedUrl.searchParams, body, now, facts, services });
     await deliverWakes({ result, actor, principal, facts, route, now, services });
+    if (result.refreshWake && result.body.wake) {
+      const staleBefore = new Date(new Date(now).getTime() - WAKE_STALE_MINUTES * 60_000);
+      const fresh = await store.getAttentionWake(repository.pool, {
+        boardId: facts.boardId, wakeId: result.body.wake.wake_id, staleBefore,
+      }).catch((error) => {
+        logger?.error?.({ event: 'board_wake_reread_failed', wake_id: result.body.wake.wake_id, code: error?.code ?? null });
+        return null;
+      });
+      if (fresh) result.body.wake = fresh;
+      else result.body.wake.attention_reason = attentionReason(result.body.wake, staleBefore);
+    }
     return send(result.status, { code: 'OK', ...result.body });
   } catch (error) {
     const known = error instanceof BoardError;
