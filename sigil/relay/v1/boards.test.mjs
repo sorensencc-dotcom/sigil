@@ -9,7 +9,7 @@ import { isBrowserRoute } from './browser-cors.mjs';
 import { matchPublicRoute, createPublicListener } from './oauth/public-listener.mjs';
 
 const CARD = '/v1/boards/b1/cards/c1';
-const HUMAN_ONLY = ['/v1/boards', '/v1/boards/b1/update', '/v1/boards/b1/archive', '/v1/boards/b1/members', '/v1/boards/b1/members/ep_1/remove', `${CARD}/decision/pick`];
+const HUMAN_ONLY = ['/v1/boards', '/v1/boards/b1/update', '/v1/boards/b1/archive', '/v1/boards/b1/members', '/v1/boards/b1/members/ep_1/remove', `${CARD}/decision/pick`, '/v1/boards/b1/wakes/bwake_1/redeliver'];
 
 test('the ingress never offers the owner-only writes', () => {
   for (const path of HUMAN_ONLY) {
@@ -21,6 +21,26 @@ test('the ingress never offers the owner-only writes', () => {
   for (const path of ['/v1/boards/b1/cards', `${CARD}/move`, `${CARD}/update`, `${CARD}/comments`, `${CARD}/links`, `${CARD}/decision`]) {
     assert.ok(matchBoardRoute('POST', path, { ingress: true }), path);
   }
+});
+
+test('owner wake routes stay off the ingress, and redeliver names the wake', () => {
+  assert.equal(matchBoardRoute('GET', '/v1/boards/b1/wakes')?.name, 'board.wakes_list');
+  assert.equal(matchBoardRoute('POST', '/v1/boards/b1/wakes/bwake_1/redeliver')?.name, 'board.wake_redeliver');
+  assert.equal(matchBoardRoute('POST', '/v1/boards/b1/wakes/bwake_1/redeliver')?.wakeId, 'bwake_1');
+  assert.equal(matchBoardRoute('GET', '/v1/boards/b1/wakes', { ingress: true }), null);
+  assert.equal(matchBoardRoute('POST', '/v1/boards/b1/wakes/bwake_1/redeliver', { ingress: true }), null);
+});
+
+test('inbox routes match on every listener, with ack-through ahead of item ack', () => {
+  assert.equal(matchBoardRoute('GET', '/v1/boards/b1/inbox')?.name, 'board.inbox_list');
+  assert.equal(matchBoardRoute('POST', '/v1/boards/b1/inbox/ack-through')?.name, 'board.inbox_ack_through');
+  assert.equal(matchBoardRoute('POST', '/v1/boards/b1/inbox/binb_1/ack')?.name, 'board.inbox_ack');
+  assert.equal(matchBoardRoute('POST', '/v1/boards/b1/inbox/bwake_1/ack')?.name, 'board.inbox_ack');
+  assert.equal(matchBoardRoute('GET', '/v1/boards/b1/inbox', { ingress: true })?.name, 'board.inbox_list');
+  assert.equal(matchBoardRoute('POST', '/v1/boards/b1/inbox/ack-through', { ingress: true })?.name, 'board.inbox_ack_through');
+  assert.equal(matchBoardRoute('POST', '/v1/boards/b1/inbox/binb_1/ack', { ingress: true })?.name, 'board.inbox_ack');
+  assert.equal(matchBoardRoute('POST', '/v1/boards/b1/inbox/ack-through')?.itemId, undefined);
+  assert.equal(matchBoardRoute('POST', '/v1/boards/b1/inbox/binb_1/ack')?.itemId, 'binb_1');
 });
 
 test('only exact board paths match', () => {

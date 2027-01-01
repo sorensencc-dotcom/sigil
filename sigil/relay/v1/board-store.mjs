@@ -228,4 +228,283 @@ export const boardStore = {
       `UPDATE board_wakes SET status = $2, reason = $3, message_id = $4, finished_at = $5 WHERE wake_id = $1 AND status = 'pending'`,
       [wakeId, status, reason, messageId, iso(now)]);
   },
+  async insertInboxItem(client, { inboxItemId, boardId, cardId, commentId = null, wakeId = null, targetEndpointId, actorEndpointId, reason, now }) {
+    const id = inboxItemId ?? `binb_${crypto.randomBytes(16).toString('hex')}`;
+    const { rows } = await client.query(
+      `INSERT INTO board_inbox_items (inbox_item_id, board_id, card_id, comment_id, wake_id, target_endpoint_id, actor_endpoint_id, reason, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       ON CONFLICT DO NOTHING RETURNING *`,
+      [id, boardId, cardId, commentId, wakeId, targetEndpointId, actorEndpointId, reason, iso(now)]);
+    return rows[0] ? inboxRow(rows[0]) : null;
+  },
+  async listInboxItems(client, args) {
+    const { items } = await this.listInboxSnapshot(client, { ...args, includePosition: false });
+    return items;
+  },
+  // Items and read position from one statement, so a concurrent ack cannot mix the two.
+  // Returns up to limit + 1 items (seq ascending, after afterSeq) so the caller can see a further page.
+  async listInboxSnapshot(client, {
+    boardId, targetEndpointId = null, humanId = null, matchHuman = false, includeAcked = false,
+    cardId = null, reason = null, afterSeq = null, limit, positionEndpointId = null, includePosition = true,
+  }) {
+    const { rows } = await client.query(
+      `SELECT
+         COALESCE((
+           SELECT json_agg(json_build_object(
+             'inbox_item_id', t.inbox_item_id,
+             'seq', t.seq,
+             'board_id', t.board_id,
+             'card_id', t.card_id,
+             'comment_id', t.comment_id,
+             'wake_id', t.wake_id,
+             'target_endpoint_id', t.target_endpoint_id,
+             'actor_endpoint_id', t.actor_endpoint_id,
+             'reason', t.reason,
+             'created_at', t.created_at,
+             'acked_at', t.acked_at,
+             'acked_by_endpoint_id', t.acked_by_endpoint_id,
+             'card_state', t.card_state,
+             'card_title', t.card_title,
+             'wake_status', t.wake_status,
+             'wake_reason', t.wake_reason,
+             'wake_channel', t.wake_channel
+           ) ORDER BY t.seq)
+           FROM (
+             SELECT i.inbox_item_id, i.seq, i.board_id, i.card_id, i.comment_id, i.wake_id,
+                    i.target_endpoint_id, i.actor_endpoint_id, i.reason, i.created_at, i.acked_at, i.acked_by_endpoint_id,
+                    c.state AS card_state, c.title AS card_title,
+                    w.status AS wake_status, w.reason AS wake_reason, w.channel AS wake_channel
+               FROM board_inbox_items i
+               JOIN board_cards c ON c.card_id = i.card_id
+               JOIN endpoints e ON e.endpoint_id = i.target_endpoint_id
+               LEFT JOIN board_wakes w ON w.wake_id = i.wake_id
+              WHERE i.board_id = $1
+                AND (
+                  ($2::text IS NULL AND NOT $3::boolean)
+                  OR ($2::text IS NOT NULL AND i.target_endpoint_id = $2)
+                  OR ($3::boolean AND e.kind = 'human' AND e.owner_id = $4)
+                )
+                AND ($5::boolean OR i.acked_at IS NULL)
+                AND ($6::text IS NULL OR i.card_id = $6)
+                AND ($7::text IS NULL OR i.reason = $7)
+                AND ($8::bigint IS NULL OR i.seq > $8)
+              ORDER BY i.seq ASC
+              LIMIT $9
+           ) t
+         ), '[]'::json) AS items,
+         CASE WHEN $10::boolean THEN (
+           SELECT json_build_object('last_acked_seq', p.last_acked_seq, 'updated_at', p.updated_at)
+             FROM board_read_positions p
+            WHERE p.board_id = $1 AND p.endpoint_id = $11
+         ) ELSE NULL END AS read_position`,
+      [boardId, targetEndpointId, matchHuman, humanId, includeAcked, cardId, reason, afterSeq, limit + 1, Boolean(includePosition && positionEndpointId), positionEndpointId]);
+    const row = rows[0];
+    const readPosition = row.read_position
+      ? { last_acked_seq: Number(row.read_position.last_acked_seq), updated_at: iso(row.read_position.updated_at) }
+      : (includePosition && positionEndpointId ? { last_acked_seq: 0, updated_at: null } : null);
+    return { items: row.items.map(inboxRow), read_position: readPosition };
+  },
+  async getReadPosition(client, { boardId, endpointId }) {
+    const { rows } = await client.query(
+      `SELECT last_acked_seq, updated_at FROM board_read_positions WHERE board_id = $1 AND endpoint_id = $2`,
+      [boardId, endpointId]);
+    return rows[0]
+      ? { last_acked_seq: Number(rows[0].last_acked_seq), updated_at: iso(rows[0].updated_at) }
+      : { last_acked_seq: 0, updated_at: null };
+  },
+  async lookupInboxItem(client, { boardId, itemId }) {
+    const { rows } = await client.query(
+      `SELECT i.*, c.state AS card_state, c.title AS card_title,
+              w.status AS wake_status, w.reason AS wake_reason, w.channel AS wake_channel
+         FROM board_inbox_items i
+         JOIN board_cards c ON c.card_id = i.card_id
+         LEFT JOIN board_wakes w ON w.wake_id = i.wake_id
+        WHERE i.board_id = $1 AND (i.inbox_item_id = $2 OR i.wake_id = $2)`,
+      [boardId, itemId]);
+    return rows[0] ? inboxRow(rows[0]) : null;
+  },
+  async ackInboxItem(client, { boardId, itemId, endpointId, humanId = null, now }) {
+    const found = await this.lookupInboxItem(client, { boardId, itemId });
+    if (!found) return { missing: true };
+    if (!(await humanRecipient(client, { targetEndpointId: found.target_endpoint_id, endpointId, humanId }))) return { forbidden: true, item: found };
+    const alreadyAcked = found.acked_at !== null;
+    const { rows } = await client.query(
+      `UPDATE board_inbox_items
+          SET acked_at = COALESCE(acked_at, $3), acked_by_endpoint_id = COALESCE(acked_by_endpoint_id, $4)
+        WHERE inbox_item_id = $1 AND board_id = $2
+        RETURNING *`,
+      [found.inbox_item_id, boardId, iso(now), endpointId]);
+    const item = await this.lookupInboxItem(client, { boardId, itemId: rows[0].inbox_item_id });
+    const readPosition = await bumpReadPosition(client, { boardId, endpointId, seq: item.seq, now });
+    return { item, already_acked: alreadyAcked, read_position: readPosition };
+  },
+  async ackInboxThrough(client, { boardId, endpointId, humanId = null, seq, now }) {
+    const matchHuman = humanId != null;
+    const { rows } = await client.query(
+      `WITH bounds AS (
+         SELECT CASE
+                  WHEN MAX(i.seq) FILTER (WHERE i.seq <= $3::bigint) IS NULL THEN NULL
+                  ELSE LEAST($3::bigint, MAX(i.seq))
+                END AS clamped
+           FROM board_inbox_items i
+           JOIN endpoints e ON e.endpoint_id = i.target_endpoint_id
+          WHERE i.board_id = $1
+            AND (i.target_endpoint_id = $2 OR ($5::boolean AND e.kind = 'human' AND e.owner_id = $6))
+       ),
+       updated AS (
+         UPDATE board_inbox_items i
+            SET acked_at = $4, acked_by_endpoint_id = $2
+           FROM endpoints e
+          WHERE e.endpoint_id = i.target_endpoint_id
+            AND i.board_id = $1
+            AND i.acked_at IS NULL
+            AND i.seq <= $3
+            AND (i.target_endpoint_id = $2 OR ($5::boolean AND e.kind = 'human' AND e.owner_id = $6))
+          RETURNING i.inbox_item_id
+       )
+       SELECT (SELECT count(*)::int FROM updated) AS acked_count,
+              (SELECT clamped FROM bounds) AS clamped`,
+      [boardId, endpointId, seq, iso(now), matchHuman, humanId]);
+    const clamped = rows[0].clamped == null ? null : Number(rows[0].clamped);
+    const readPosition = clamped == null
+      ? await this.getReadPosition(client, { boardId, endpointId })
+      : await bumpReadPosition(client, { boardId, endpointId, seq: clamped, now });
+    return { acked_count: rows[0].acked_count, read_position: readPosition };
+  },
+  async listCardInboxReceipts(client, cardId, { limit }) {
+    const { rows } = await client.query(
+      `SELECT i.inbox_item_id, i.seq, i.wake_id, i.target_endpoint_id, i.actor_endpoint_id, i.reason,
+              i.created_at, i.acked_at, i.acked_by_endpoint_id,
+              w.status AS wake_status, w.reason AS wake_reason, w.channel AS wake_channel
+         FROM board_inbox_items i
+         LEFT JOIN board_wakes w ON w.wake_id = i.wake_id
+        WHERE i.card_id = $1
+        ORDER BY i.seq ASC
+        LIMIT $2`,
+      [cardId, limit]);
+    return rows.map((row) => ({
+      inbox_item_id: row.inbox_item_id,
+      seq: Number(row.seq),
+      wake_id: row.wake_id,
+      target_endpoint_id: row.target_endpoint_id,
+      actor_endpoint_id: row.actor_endpoint_id,
+      reason: row.reason,
+      created_at: iso(row.created_at),
+      acked_at: iso(row.acked_at),
+      acked_by_endpoint_id: row.acked_by_endpoint_id,
+      wake_status: row.wake_status ?? null,
+      wake_reason: row.wake_reason ?? null,
+      wake_channel: row.wake_channel ?? null,
+    }));
+  },
+  async listBoardWakes(client, { boardId, attentionOnly = false, status = null, cardId = null, staleBefore, limit }) {
+    const { rows } = await client.query(
+      `SELECT w.wake_id, w.board_id, w.card_id, w.actor_endpoint_id, w.actor_kind, w.target_endpoint_id,
+              w.trigger, w.channel, w.status, w.reason, w.message_id, w.created_at, w.finished_at,
+              c.title AS card_title, c.state AS card_state,
+              i.inbox_item_id, i.acked_at, i.acked_by_endpoint_id,
+              CASE
+                WHEN i.acked_at IS NULL AND w.status = 'refused' THEN 'refused'
+                WHEN i.acked_at IS NULL AND w.status = 'failed' THEN 'failed'
+                WHEN i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $5 THEN 'unacked'
+                ELSE NULL
+              END AS attention_reason
+         FROM board_wakes w
+         JOIN board_cards c ON c.card_id = w.card_id
+         LEFT JOIN board_inbox_items i ON i.wake_id = w.wake_id
+        WHERE w.board_id = $1
+          AND ($2::text IS NULL OR w.status = $2)
+          AND ($3::text IS NULL OR w.card_id = $3)
+          AND (
+            NOT $4::boolean OR (
+              (w.status IN ('refused', 'failed') AND i.acked_at IS NULL)
+              OR (i.acked_at IS NULL AND w.status IN ('pending', 'sent') AND w.created_at <= $5)
+            )
+          )
+        ORDER BY w.created_at DESC
+        LIMIT $6`,
+      [boardId, status, cardId, attentionOnly, iso(staleBefore), limit]);
+    return rows.map(wakeRow);
+  },
+  async getBoardWake(client, { boardId, wakeId }) {
+    const { rows } = await client.query(
+      `SELECT w.*, i.comment_id, i.inbox_item_id
+         FROM board_wakes w
+         LEFT JOIN board_inbox_items i ON i.wake_id = w.wake_id
+        WHERE w.board_id = $1 AND w.wake_id = $2`,
+      [boardId, wakeId]);
+    return rows[0] ? { ...wakeRow(rows[0]), comment_id: rows[0].comment_id == null ? null : Number(rows[0].comment_id) } : null;
+  },
 };
+
+function wakeRow(row) {
+  return {
+    wake_id: row.wake_id,
+    board_id: row.board_id,
+    card_id: row.card_id,
+    actor_endpoint_id: row.actor_endpoint_id,
+    actor_kind: row.actor_kind,
+    target_endpoint_id: row.target_endpoint_id,
+    trigger: row.trigger,
+    channel: row.channel,
+    status: row.status,
+    reason: row.reason ?? null,
+    message_id: row.message_id ?? null,
+    created_at: iso(row.created_at),
+    finished_at: iso(row.finished_at),
+    ...(row.card_title !== undefined ? { card_title: row.card_title, card_state: row.card_state } : {}),
+    ...(row.inbox_item_id !== undefined || row.acked_at !== undefined ? {
+      inbox_item_id: row.inbox_item_id ?? null,
+      acked_at: iso(row.acked_at),
+      acked_by_endpoint_id: row.acked_by_endpoint_id ?? null,
+    } : {}),
+    ...(row.attention_reason !== undefined ? { attention_reason: row.attention_reason } : {}),
+  };
+}
+
+function inboxRow(row) {
+  return {
+    inbox_item_id: row.inbox_item_id,
+    seq: Number(row.seq),
+    board_id: row.board_id,
+    card_id: row.card_id,
+    comment_id: row.comment_id == null ? null : Number(row.comment_id),
+    wake_id: row.wake_id,
+    target_endpoint_id: row.target_endpoint_id,
+    actor_endpoint_id: row.actor_endpoint_id,
+    reason: row.reason,
+    created_at: iso(row.created_at),
+    acked_at: iso(row.acked_at),
+    acked_by_endpoint_id: row.acked_by_endpoint_id ?? null,
+    ...(row.card_state !== undefined ? { card_state: row.card_state, card_title: row.card_title } : {}),
+    ...(row.wake_status !== undefined || row.wake_id !== undefined ? {
+      wake_status: row.wake_status ?? null,
+      wake_reason: row.wake_reason ?? null,
+      wake_channel: row.wake_channel ?? null,
+    } : {}),
+  };
+}
+
+async function humanRecipient(client, { targetEndpointId, endpointId, humanId }) {
+  if (targetEndpointId === endpointId) return true;
+  if (!humanId) return false;
+  const { rows } = await client.query(
+    `SELECT 1 FROM endpoints WHERE endpoint_id = $1 AND kind = 'human' AND owner_id = $2`,
+    [targetEndpointId, humanId]);
+  return rows.length > 0;
+}
+
+async function bumpReadPosition(client, { boardId, endpointId, seq, now }) {
+  const { rows } = await client.query(
+    `INSERT INTO board_read_positions (board_id, endpoint_id, last_acked_seq, updated_at)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (board_id, endpoint_id) DO UPDATE
+       SET last_acked_seq = GREATEST(board_read_positions.last_acked_seq, EXCLUDED.last_acked_seq),
+           updated_at = CASE
+             WHEN EXCLUDED.last_acked_seq > board_read_positions.last_acked_seq THEN EXCLUDED.updated_at
+             ELSE board_read_positions.updated_at
+           END
+     RETURNING last_acked_seq, updated_at`,
+    [boardId, endpointId, seq, iso(now)]);
+  return { last_acked_seq: Number(rows[0].last_acked_seq), updated_at: iso(rows[0].updated_at) };
+}

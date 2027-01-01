@@ -29,7 +29,7 @@ const MENTIONS_MAX = 10;
 const LIST_LIMIT_MAX = 100;
 const PAGE = 50;
 const AUDIT_ID_MAX = 128;
-const UNTRUSTED_FIELDS = Object.freeze(['board.name', 'card.title', 'card.body', 'card.source', 'card.labels', 'card.evidence_note', 'card.decision_question', 'card.decision_options', 'card.material_change', 'links[].label', 'comments[].body', 'history[].changes', '*.display_name']);
+const UNTRUSTED_FIELDS = Object.freeze(['board.name', 'card.title', 'card.body', 'card.source', 'card.labels', 'card.evidence_note', 'card.decision_question', 'card.decision_options', 'card.material_change', 'links[].label', 'comments[].body', 'history[].changes', '*.display_name', 'items[].card_title', 'item.card_title', 'wakes[].card_title']);
 
 class BoardError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -62,6 +62,11 @@ const ROUTES = [
   ['POST', `${C}/links`, { name: 'board.card_link' }],
   ['POST', `${C}/decision`, { name: 'board.decision_propose' }],
   ['POST', `${C}/decision/pick`, { name: 'board.decision_pick', ingress: false }],
+  ['GET', `${B}/inbox`, { name: 'board.inbox_list' }],
+  ['POST', `${B}/inbox/ack-through`, { name: 'board.inbox_ack_through' }],
+  ['POST', `${B}/inbox/([^/]+)/ack`, { name: 'board.inbox_ack', second: 'itemId' }],
+  ['GET', `${B}/wakes`, { name: 'board.wakes_list', ingress: false }],
+  ['POST', `${B}/wakes/([^/]+)/redeliver`, { name: 'board.wake_redeliver', ingress: false, second: 'wakeId' }],
 ].map(([method, pattern, spec]) => ({ method, pattern: new RegExp(`^${pattern}$`), ...spec }));
 
 export const isBoardPath = (pathname) => pathname === '/v1/boards' || pathname.startsWith('/v1/boards/');
@@ -162,6 +167,20 @@ function intParam(query, name, { fallback, min, max }) {
   const value = /^\d{1,15}$/.test(raw) ? Number(raw) : NaN;
   return value >= min && value <= max ? value : invalid(`${name} must be an integer from ${min} to ${max}`);
 }
+// A seq past Number.MAX_SAFE_INTEGER must be rejected here. Postgres would otherwise
+// throw on the unsafe integer and the route would answer 503.
+function assertPositiveSeq(seq, name) {
+  if (typeof seq === 'number' && Number.isInteger(seq) && !Number.isSafeInteger(seq)) refuse(400, 'INVALID_INPUT', `${name} must be a positive integer`);
+  if (!Number.isSafeInteger(seq) || seq < 1) invalid(`${name} must be a positive integer`);
+}
+function seqParam(query, name) {
+  if (!query.has(name)) return null;
+  const raw = query.get(name);
+  if (typeof raw !== 'string' || !/^[1-9]\d*$/.test(raw)) invalid(`${name} must be a positive integer`);
+  const value = Number(raw);
+  assertPositiveSeq(value, name);
+  return value;
+}
 const textParam = (query, name) => (query.has(name) ? text(query.get(name), name, { min: 1, max: 200 }) : null);
 const before = (query) => intParam(query, 'before', { fallback: null, min: 1, max: 999_999_999_999_999 });
 
@@ -224,17 +243,19 @@ function resolveTargetChannel(notifyConfig, targetEndpointId, trigger) {
 }
 
 // Decides each wake under the board lock, so two agents cannot both take the
-// last one. Every target gets a row, refused ones included. A signed-in human's
-// write to the card gives agents a fresh budget.
+// last one. Every target gets an inbox row. Refused wakes still get one, and so
+// does an agent whose notify config skips this trigger (no wake in that case).
+// A signed-in human's write to the card gives agents a fresh budget.
 async function requestWakes({ client, actor, board, mayWake, now, notifyConfig = null, repository }, card, targets, trigger, { commentId = null } = {}) {
   let used = card.agent_wakes;
   if (signedInHuman(actor) && used > 0) { used = 0; await store.setAgentWakes(client, card.card_id, 0); }
 
   const resolved = [];
+  const skipped = [];
   for (const target of targets) {
     if (target.kind !== 'agent' || target.endpoint_id === actor.endpointId) continue;
     const res = resolveTargetChannel(notifyConfig, target.endpoint_id, trigger);
-    if (res.skip) continue;
+    if (res.skip) { skipped.push(target); continue; }
     resolved.push({ target, ...res });
   }
 
@@ -259,8 +280,27 @@ async function requestWakes({ client, actor, board, mayWake, now, notifyConfig =
     const wake = { wake_id: `bwake_${crypto.randomBytes(16).toString('hex')}`, target_endpoint_id: target.endpoint_id, trigger, channel, status: reason ? 'refused' : 'pending', reason };
     if (!reason && actor.kind === 'agent') { used += 1; await store.setAgentWakes(client, card.card_id, used); }
     await store.insertWake(client, { wakeId: wake.wake_id, boardId: board.board_id, cardId: card.card_id, actor, targetEndpointId: target.endpoint_id, trigger, channel, status: wake.status, reason, now });
+    await store.insertInboxItem(client, {
+      boardId: board.board_id, cardId: card.card_id, commentId, wakeId: wake.wake_id,
+      targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
+    });
     wakes.push(wake);
     if (!reason && (channel === 'email' || channel === 'webhook')) pendingJobs.push(wake);
+  }
+
+  for (const target of skipped) {
+    await store.insertInboxItem(client, {
+      boardId: board.board_id, cardId: card.card_id, commentId, wakeId: null,
+      targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
+    });
+  }
+
+  for (const target of targets) {
+    if (target.kind !== 'human' || target.endpoint_id === actor.endpointId) continue;
+    await store.insertInboxItem(client, {
+      boardId: board.board_id, cardId: card.card_id, commentId, wakeId: null,
+      targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
+    });
   }
 
   let currentCard = card;
@@ -322,6 +362,15 @@ const requireOwner = ({ actor, board }) => {
 const requireSignedInOwner = (ctx) => {
   requireOwner(ctx);
   if (!signedInHuman(ctx.actor)) refuse(403, 'HUMAN_CONTEXT_REQUIRED', 'Only the board owner signed in through the browser can do this');
+};
+
+// Wake attention and redeliver are owner-only browser actions. A member who is
+// not the owner is told so; a missing board stays a 404 from the member check.
+const requireWakeOwner = (ctx) => {
+  if (ctx.actor.kind !== 'human' || ctx.actor.humanId !== ctx.board.owner_human_id) {
+    refuse(403, 'FORBIDDEN', 'Only the board owner can do this');
+  }
+  if (!signedInHuman(ctx.actor)) refuse(403, 'HUMAN_CONTEXT_REQUIRED', 'Sign in through the browser to do this');
 };
 
 const HANDLERS = {
@@ -446,9 +495,12 @@ const HANDLERS = {
 
   async 'board.card_read'({ client, card, now }) {
     const comments = await store.listComments(client, card.card_id, { limit: PAGE + 1 });
+    const receipts = await store.listCardInboxReceipts(client, card.card_id, { limit: PAGE + 1 });
     return { status: 200, body: {
       card: cardView(card, now), links: await store.listLinks(client, card.card_id),
-      comments: comments.slice(0, PAGE), comments_truncated: comments.length > PAGE, untrusted_fields: UNTRUSTED_FIELDS,
+      comments: comments.slice(0, PAGE), comments_truncated: comments.length > PAGE,
+      inbox_receipts: receipts.slice(0, PAGE), inbox_receipts_truncated: receipts.length > PAGE,
+      untrusted_fields: UNTRUSTED_FIELDS,
     } };
   },
   async 'board.comments_list'({ client, card, query }) {
@@ -542,6 +594,103 @@ const HANDLERS = {
     await requestWakes(ctx, touched, [], 'mention');
     return { status: 201, body: { link, duplicate: false } };
   },
+
+  async 'board.inbox_list'({ client, actor, board, query }) {
+    const includeRaw = query.get('include_acked');
+    if (includeRaw !== null && includeRaw !== 'true' && includeRaw !== 'false') invalid('include_acked must be true or false');
+    const includeAcked = includeRaw === 'true';
+    const reason = query.has('reason') ? oneOf(['assignment', 'mention'])(query.get('reason'), 'reason') : null;
+    const cardId = textParam(query, 'card_id');
+    const limit = intParam(query, 'limit', { fallback: PAGE, min: 1, max: LIST_LIMIT_MAX });
+    const afterSeq = seqParam(query, 'after_seq');
+    const asked = query.has('endpoint_id') ? text(query.get('endpoint_id'), 'endpoint_id', { min: 1, max: 200 }) : null;
+    const owner = actor.kind === 'human' && actor.humanId === board.owner_human_id;
+    const ownHuman = actor.kind === 'human' && (asked === null || asked === actor.endpointId);
+    let targetEndpointId = ownHuman ? null : actor.endpointId;
+    let positionEndpointId = actor.endpointId;
+    let matchHuman = ownHuman;
+    if (asked !== null && asked !== actor.endpointId) {
+      if (!owner) refuse(403, 'FORBIDDEN', 'Only the board owner can read another member\'s inbox');
+      matchHuman = false;
+      if (asked === 'all') targetEndpointId = null;
+      else {
+        targetEndpointId = asked;
+        positionEndpointId = asked;
+      }
+    }
+    const includePosition = !(asked === 'all' && owner);
+    const snapshot = await store.listInboxSnapshot(client, {
+      boardId: board.board_id, targetEndpointId, humanId: actor.humanId, matchHuman,
+      includeAcked, cardId, reason, afterSeq, limit,
+      positionEndpointId: includePosition ? positionEndpointId : null,
+      includePosition,
+    });
+    const hasMore = snapshot.items.length > limit;
+    const items = hasMore ? snapshot.items.slice(0, limit) : snapshot.items;
+    return { status: 200, body: {
+      items,
+      has_more: hasMore,
+      next_after_seq: hasMore ? items.at(-1).seq : null,
+      read_position: includePosition ? snapshot.read_position : null,
+      untrusted_fields: UNTRUSTED_FIELDS,
+    } };
+  },
+
+  async 'board.inbox_ack_through'({ client, actor, board, body, now }) {
+    const { seq } = object(body, 'body', ['seq']);
+    assertPositiveSeq(seq, 'seq');
+    const result = await store.ackInboxThrough(client, {
+      boardId: board.board_id, endpointId: actor.endpointId,
+      humanId: actor.kind === 'human' ? actor.humanId : null, seq, now,
+    });
+    return { status: 200, body: result };
+  },
+
+  async 'board.inbox_ack'({ client, actor, board, route, now }) {
+    const result = await store.ackInboxItem(client, {
+      boardId: board.board_id, itemId: route.itemId, endpointId: actor.endpointId,
+      humanId: actor.kind === 'human' ? actor.humanId : null, now,
+    });
+    if (result.missing) refuse(404, 'NOT_FOUND', 'Inbox item not found');
+    if (result.forbidden) refuse(403, 'FORBIDDEN', 'Only the recipient can ack this inbox item');
+    return { status: 200, body: { item: result.item, already_acked: result.already_acked, read_position: result.read_position, untrusted_fields: UNTRUSTED_FIELDS } };
+  },
+
+  async 'board.wakes_list'(ctx) {
+    requireWakeOwner(ctx);
+    const { client, board, query, now } = ctx;
+    const attentionRaw = query.get('attention');
+    if (attentionRaw !== null && attentionRaw !== 'true' && attentionRaw !== 'false') invalid('attention must be true or false');
+    const attentionOnly = attentionRaw === 'true';
+    const status = query.has('status') ? oneOf(['pending', 'sent', 'refused', 'failed'])(query.get('status'), 'status') : null;
+    const cardId = textParam(query, 'card_id');
+    const staleMinutes = intParam(query, 'stale_minutes', { fallback: 30, min: 1, max: 10080 });
+    const limit = intParam(query, 'limit', { fallback: PAGE, min: 1, max: LIST_LIMIT_MAX });
+    ctx.facts.fields = ['attention', 'status', 'card_id', 'stale_minutes', 'limit'].filter((name) => query.has(name));
+    const staleBefore = new Date(new Date(now).getTime() - staleMinutes * 60_000);
+    const wakes = await store.listBoardWakes(client, {
+      boardId: board.board_id, attentionOnly, status, cardId, staleBefore, limit,
+    });
+    return { status: 200, body: { wakes, stale_minutes: staleMinutes, untrusted_fields: UNTRUSTED_FIELDS } };
+  },
+
+  async 'board.wake_redeliver'(ctx) {
+    requireWakeOwner(ctx);
+    const { client, board, route, body } = ctx;
+    object(body ?? {}, 'body', []);
+    const original = await store.getBoardWake(client, { boardId: board.board_id, wakeId: route.wakeId });
+    if (!original) refuse(404, 'NOT_FOUND', 'Wake not found');
+    const card = await store.lookupCard(client, board.board_id, original.card_id);
+    if (!card) refuse(404, 'CARD_NOT_FOUND', 'Card not found');
+    const target = await store.lookupMember(client, board.board_id, original.target_endpoint_id);
+    if (!target || target.status !== 'active' || target.kind !== 'agent') {
+      refuse(409, 'TARGET_NOT_BOARD_MEMBER', 'The wake target is no longer an active agent on this board');
+    }
+    const { wakes } = await requestWakes(ctx, card, [target], original.trigger, { commentId: original.comment_id });
+    if (!wakes.length) refuse(409, 'TARGET_NOT_BOARD_MEMBER', 'The wake target is no longer an active agent on this board');
+    ctx.facts.fields = ['wake_id'];
+    return { status: 201, cardId: card.card_id, body: { wake: wakes[0], original_wake_id: original.wake_id } };
+  },
 };
 
 // ---------------------------------------------------------------- entry
@@ -600,7 +749,7 @@ function audit(repository, { route, actor, facts, now, cardId, outcome, reason =
 // recorded and reported, and never undoes the write.
 async function deliverWakes({ result, actor, principal, facts, route, now, services }) {
   const { repository, dispatchWake, logger } = services;
-  for (const wake of result.body.wakes ?? []) {
+  for (const wake of result.body.wakes ?? (result.body.wake ? [result.body.wake] : [])) {
     if (wake.status !== 'pending' || (wake.channel ?? 'bridge') !== 'bridge') continue;
     let outcome;
     try {

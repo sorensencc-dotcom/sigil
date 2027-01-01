@@ -4,6 +4,7 @@
 import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import pg from 'pg';
 import { PostgresRepository } from './postgres-repository.mjs';
 import { createRelayServer } from './http-server.mjs';
@@ -31,6 +32,7 @@ const PRINCIPALS = {
   op: { endpoint_id: 'ep_op', owner_id: OP, human_id: OP, session_id: 'sess_1' },
   opToken: { endpoint_id: 'ep_op', owner_id: OP, human_id: OP },
   guest: { endpoint_id: 'ep_guest', owner_id: 'usr_guest', human_id: 'usr_guest', session_id: 'sess_2' },
+  guest2: { endpoint_id: 'ep_guest2', owner_id: 'usr_guest', human_id: 'usr_guest', session_id: 'sess_4' },
   // The operator's own agent, with the operator's human id and even a session.
   opAgent: { endpoint_id: 'ep_a', owner_id: OP, human_id: OP, session_id: 'sess_3' },
 };
@@ -61,7 +63,7 @@ before(async () => {
   repository = new PostgresRepository({ pool });
   for (const id of [OP, 'usr_guest']) await pool.query(`INSERT INTO humans (human_id, status, created_at) VALUES ($1, 'active', NOW())`, [id]);
   const identity = createIdentity({ ownerId: OP, endpointId: 'ep_op', kind: 'human' });
-  for (const [id, owner, kind] of [['ep_op', OP, 'human'], ['ep_guest', 'usr_guest', 'human'], ['ep_a', OP, 'agent'], ['ep_b', OP, 'agent'], ['ep_out', OP, 'agent']]) {
+  for (const [id, owner, kind] of [['ep_op', OP, 'human'], ['ep_guest', 'usr_guest', 'human'], ['ep_guest2', 'usr_guest', 'human'], ['ep_a', OP, 'agent'], ['ep_b', OP, 'agent'], ['ep_out', OP, 'agent']]) {
     await pool.query(`INSERT INTO endpoints (endpoint_id, owner_id, runtime, kind, installation_id, display_name, status, created_at) VALUES ($1, $2, 'web', $3, $1, $1, 'active', NOW())`, [id, owner, kind]);
     const key = id === 'ep_op' ? identity : createIdentity({ ownerId: owner, endpointId: id, kind });
     await pool.query(`INSERT INTO endpoint_keys (key_id, endpoint_id, algorithm, public_key, status, valid_from) VALUES ($1, $2, 'Ed25519', $3, 'active', NOW())`,
@@ -552,5 +554,447 @@ test('adding a member again changes whether they may wake others', { skip }, asy
   for (const next of [true, false]) {
     assert.equal((await call('op', 'POST', `${path}/members`, { endpoint_id: 'ep_a', may_wake: next })).status, 200);
     assert.equal(await mayWake(), next);
+  }
+});
+
+test('assignment and mention write inbox items, including refused wakes and humans without wakes', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', false], ['ep_guest', false]] });
+  const assigned = await card(path, { title: 'SECRETTEXT', owner_endpoint_id: 'ep_a' }, 'op');
+  assert.equal(assigned.wakes.length, 1);
+  const agentInbox = await call('a', 'GET', `${path}/inbox`);
+  assert.equal(agentInbox.status, 200, JSON.stringify(agentInbox.body));
+  assert.equal(agentInbox.body.items.length, 1);
+  assert.deepEqual(
+    [agentInbox.body.items[0].reason, agentInbox.body.items[0].card_id, agentInbox.body.items[0].wake_id, agentInbox.body.items[0].card_title, agentInbox.body.items[0].acked_at],
+    ['assignment', assigned.card.card_id, assigned.wakes[0].wake_id, 'SECRETTEXT', null],
+  );
+  assert.deepEqual(agentInbox.body.read_position, { last_acked_seq: 0, updated_at: null });
+  assert.ok(agentInbox.body.untrusted_fields.includes('items[].card_title'));
+
+  const humanCard = await card(path, { owner_endpoint_id: 'ep_guest' }, 'op');
+  assert.deepEqual(humanCard.wakes, []);
+  const humanInbox = await call('guest', 'GET', `${path}/inbox`);
+  assert.equal(humanInbox.body.items.length, 1);
+  assert.deepEqual([humanInbox.body.items[0].reason, humanInbox.body.items[0].wake_id, humanInbox.body.items[0].target_endpoint_id], ['assignment', null, 'ep_guest']);
+  const { rows: humanWakes } = await pool.query(`SELECT count(*)::int AS n FROM board_wakes WHERE card_id = $1`, [humanCard.card.card_id]);
+  assert.equal(humanWakes[0].n, 0);
+
+  const self = await card(path, { owner_endpoint_id: 'ep_op' }, 'op');
+  assert.equal((await call('op', 'GET', `${path}/inbox`)).body.items.length, 0);
+  assert.equal(self.wakes.length, 0);
+
+  const refused = await card(path, { owner_endpoint_id: 'ep_b' }, 'a');
+  assert.deepEqual(refused.wakes.map((wake) => [wake.status, wake.reason]), [['refused', 'not_allowlisted']]);
+  const refusedInbox = await call('b', 'GET', `${path}/inbox`);
+  assert.equal(refusedInbox.body.items.length, 1);
+  assert.deepEqual([refusedInbox.body.items[0].reason, refusedInbox.body.items[0].wake_status, refusedInbox.body.items[0].wake_reason], ['assignment', 'refused', 'not_allowlisted']);
+
+  const mention = await call('op', 'POST', `${assigned.path}/comments`, { body: 'SECRETTEXT', mentions: ['ep_guest', 'ep_b'] });
+  assert.equal(mention.status, 201);
+  const guestAfter = await call('guest', 'GET', `${path}/inbox?reason=mention`);
+  assert.equal(guestAfter.body.items.length, 1);
+  assert.deepEqual([guestAfter.body.items[0].reason, guestAfter.body.items[0].wake_id, guestAfter.body.items[0].comment_id], ['mention', null, mention.body.comment.comment_id]);
+  const bMention = await call('b', 'GET', `${path}/inbox?reason=mention`);
+  assert.equal(bMention.body.items[0].wake_id, mention.body.wakes.find((wake) => wake.target_endpoint_id === 'ep_b').wake_id);
+
+  const receipts = (await call('a', 'GET', assigned.path)).body.inbox_receipts;
+  assert.ok(receipts.some((row) => row.target_endpoint_id === 'ep_a' && row.reason === 'assignment' && row.acked_at === null));
+  assert.ok(receipts.some((row) => row.target_endpoint_id === 'ep_guest' && row.reason === 'mention'));
+});
+
+test('inbox reads stay read-only, filter, and let only the owner inspect another member', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_guest', false]] });
+  const first = await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  const second = await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  await card(path, { owner_endpoint_id: 'ep_guest' }, 'op');
+  const before = await call('a', 'GET', `${path}/inbox`);
+  assert.equal(before.body.items.length, 2);
+  assert.equal(before.body.has_more, false);
+  assert.equal(before.body.next_after_seq, null);
+  const again = await call('a', 'GET', `${path}/inbox`);
+  assert.deepEqual(again.body.items.map((item) => item.inbox_item_id), before.body.items.map((item) => item.inbox_item_id));
+  assert.equal(again.body.items[0].acked_at, null);
+  const filtered = await call('a', 'GET', `${path}/inbox?card_id=${first.card.card_id}`);
+  assert.equal(filtered.body.items.length, 1);
+  assert.equal(filtered.body.items[0].card_id, first.card.card_id);
+  assert.notEqual(filtered.body.items[0].card_id, second.card.card_id);
+  assert.equal((await call('a', 'GET', `${path}/inbox?reason=mention`)).body.items.length, 0);
+  assert.deepEqual(code(await call('a', 'GET', `${path}/inbox?endpoint_id=ep_guest`)), [403, 'FORBIDDEN']);
+  assert.deepEqual(code(await call('a', 'GET', `${path}/inbox?endpoint_id=all`)), [403, 'FORBIDDEN']);
+  const ownerView = await call('op', 'GET', `${path}/inbox?endpoint_id=ep_a`);
+  assert.equal(ownerView.body.items.length, 2);
+  assert.equal(ownerView.body.items[0].target_endpoint_id, 'ep_a');
+  assert.ok(ownerView.body.read_position);
+  const all = await call('op', 'GET', `${path}/inbox?endpoint_id=all`);
+  assert.equal(all.body.items.length, 3);
+  assert.equal(all.body.read_position, null);
+  assert.deepEqual(code(await call('guest', 'GET', `${path}/inbox?include_acked=maybe`)), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('a', 'GET', `${path}/inbox?limit=0`)), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('a', 'GET', `${path}/inbox?after_seq=0`)), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('out', 'GET', `${path}/inbox`)), [404, 'BOARD_NOT_FOUND']);
+});
+
+test('only the target acks an inbox item, by item id or wake id, and acks stay idempotent', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', false], ['ep_guest', false]] });
+  const assigned = await card(path, { title: 'SECRETTEXT', owner_endpoint_id: 'ep_a' }, 'op');
+  const item = (await call('a', 'GET', `${path}/inbox`)).body.items[0];
+  assert.deepEqual(code(await call('b', 'POST', `${path}/inbox/${item.inbox_item_id}/ack`, {})), [403, 'FORBIDDEN']);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/binb_${'0'.repeat(32)}/ack`, {})), [404, 'NOT_FOUND']);
+  assert.deepEqual(code(await call('out', 'POST', `${path}/inbox/${item.inbox_item_id}/ack`, {})), [404, 'BOARD_NOT_FOUND']);
+
+  const acked = await call('a', 'POST', `${path}/inbox/${item.inbox_item_id}/ack`, {});
+  assert.equal(acked.status, 200, JSON.stringify(acked.body));
+  assert.equal(acked.body.already_acked, false);
+  assert.equal(acked.body.item.acked_by_endpoint_id, 'ep_a');
+  assert.ok(acked.body.item.acked_at);
+  assert.equal(acked.body.read_position.last_acked_seq, item.seq);
+  assert.ok(acked.body.untrusted_fields.includes('item.card_title'));
+  assert.equal((await call('a', 'GET', `${path}/inbox`)).body.items.length, 0);
+  assert.equal((await call('a', 'GET', `${path}/inbox?include_acked=true`)).body.items.length, 1);
+
+  const again = await call('a', 'POST', `${path}/inbox/${assigned.wakes[0].wake_id}/ack`, {});
+  assert.equal(again.status, 200);
+  assert.equal(again.body.already_acked, true);
+  assert.equal(again.body.item.acked_at, acked.body.item.acked_at);
+  assert.equal(again.body.read_position.last_acked_seq, item.seq);
+
+  const humanCard = await card(path, { owner_endpoint_id: 'ep_guest' }, 'op');
+  const humanItem = (await call('guest', 'GET', `${path}/inbox`)).body.items[0];
+  assert.equal(humanItem.card_id, humanCard.card.card_id);
+  assert.equal((await call('guest', 'POST', `${path}/inbox/${humanItem.inbox_item_id}/ack`, {})).status, 200);
+
+  const { rows } = await pool.query(`SELECT event_type, endpoint_id, outcome, to_jsonb(a)::text AS raw FROM audit_events a WHERE event_type LIKE 'board.inbox%' AND payload->>'board_id' = $1`, [path.slice(1)]);
+  assert.ok(rows.some((row) => row.event_type === 'board.inbox_list' && row.endpoint_id === 'ep_a' && row.outcome === 'accepted'));
+  assert.ok(rows.some((row) => row.event_type === 'board.inbox_ack' && row.endpoint_id === 'ep_a' && row.outcome === 'accepted'));
+  assert.equal(rows.some((row) => row.raw.includes('SECRETTEXT')), false);
+});
+
+test('ack-through advances the read position and never moves it backwards', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  const items = (await call('a', 'GET', `${path}/inbox`)).body.items;
+  assert.equal(items.length, 3);
+  assert.deepEqual(items.map((item) => item.seq), [...items.map((item) => item.seq)].sort((a, b) => a - b));
+
+  const through = await call('a', 'POST', `${path}/inbox/ack-through`, { seq: items[1].seq });
+  assert.equal(through.status, 200, JSON.stringify(through.body));
+  assert.equal(through.body.acked_count, 2);
+  assert.equal(through.body.read_position.last_acked_seq, items[1].seq);
+  const unread = await call('a', 'GET', `${path}/inbox`);
+  assert.deepEqual(unread.body.items.map((item) => item.seq), [items[2].seq]);
+
+  const back = await call('a', 'POST', `${path}/inbox/ack-through`, { seq: items[0].seq });
+  assert.equal(back.status, 200);
+  assert.equal(back.body.acked_count, 0);
+  assert.equal(back.body.read_position.last_acked_seq, items[1].seq);
+
+  const last = await call('a', 'POST', `${path}/inbox/${items[2].inbox_item_id}/ack`, {});
+  assert.equal(last.body.read_position.last_acked_seq, items[2].seq);
+  const older = await call('a', 'POST', `${path}/inbox/${items[0].inbox_item_id}/ack`, {});
+  assert.equal(older.body.already_acked, true);
+  assert.equal(older.body.read_position.last_acked_seq, items[2].seq);
+
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/ack-through`, { seq: 0 })), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/ack-through`, { seq: 1.5 })), [400, 'INVALID_REQUEST']);
+});
+
+test('an archived board still lists inbox items and refuses acks', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  const item = (await call('a', 'GET', `${path}/inbox`)).body.items[0];
+  assert.equal((await call('op', 'POST', `${path}/archive`, {})).status, 200);
+  assert.equal((await call('a', 'GET', `${path}/inbox`)).status, 200);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/${item.inbox_item_id}/ack`, {})), [409, 'BOARD_ARCHIVED']);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/ack-through`, { seq: item.seq })), [409, 'BOARD_ARCHIVED']);
+});
+
+test('the owner lists refused, failed and old unacked wakes, and nobody else can', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', false], ['ep_guest', false]] });
+  const refused = await card(path, { title: 'SECRETTEXT', owner_endpoint_id: 'ep_b' }, 'a');
+  assert.deepEqual(refused.wakes.map((wake) => [wake.status, wake.reason]), [['refused', 'not_allowlisted']]);
+  const sent = await card(path, { title: 'SECRETTEXT', owner_endpoint_id: 'ep_a' }, 'op');
+  assert.equal(sent.wakes[0].status, 'sent');
+  const failedId = `bwake_${'ab'.repeat(16)}`;
+  await pool.query(
+    `INSERT INTO board_wakes (wake_id, board_id, card_id, actor_endpoint_id, actor_kind, target_endpoint_id, trigger, channel, status, reason, created_at, finished_at)
+     VALUES ($1, $2, $3, 'ep_op', 'human', 'ep_a', 'mention', 'bridge', 'failed', 'dispatch_error', $4, $4)`,
+    [failedId, path.slice(1), sent.card.card_id, clock],
+  );
+  await pool.query(
+    `INSERT INTO board_inbox_items (inbox_item_id, board_id, card_id, wake_id, target_endpoint_id, actor_endpoint_id, reason, created_at)
+     VALUES ($1, $2, $3, $4, 'ep_a', 'ep_op', 'mention', $5)`,
+    [`binb_${'cd'.repeat(16)}`, path.slice(1), sent.card.card_id, failedId, clock],
+  );
+
+  const listed = await call('op', 'GET', `${path}/wakes?attention=true`);
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  assert.equal(listed.body.stale_minutes, 30);
+  assert.ok(listed.body.untrusted_fields.includes('wakes[].card_title'));
+  const reasons = Object.fromEntries(listed.body.wakes.map((wake) => [wake.wake_id, wake.attention_reason]));
+  assert.equal(reasons[refused.wakes[0].wake_id], 'refused');
+  assert.equal(reasons[failedId], 'failed');
+  assert.equal(reasons[sent.wakes[0].wake_id], undefined);
+  assert.equal(listed.body.wakes.find((wake) => wake.wake_id === refused.wakes[0].wake_id).card_title, 'SECRETTEXT');
+
+  await pool.query(`UPDATE board_wakes SET created_at = $2 WHERE wake_id = $1`, [sent.wakes[0].wake_id, new Date(clock.getTime() - 31 * 60_000)]);
+  const stale = await call('op', 'GET', `${path}/wakes?attention=true`);
+  assert.equal(stale.body.wakes.find((wake) => wake.wake_id === sent.wakes[0].wake_id)?.attention_reason, 'unacked');
+
+  const acked = await call('b', 'POST', `${path}/inbox/${refused.wakes[0].wake_id}/ack`, {});
+  assert.equal(acked.status, 200);
+  const afterAck = await call('op', 'GET', `${path}/wakes?attention=true`);
+  assert.equal(afterAck.body.wakes.some((wake) => wake.wake_id === refused.wakes[0].wake_id), false);
+
+  const all = await call('op', 'GET', `${path}/wakes`);
+  assert.ok(all.body.wakes.length >= 3);
+  assert.deepEqual(all.body.wakes.map((wake) => wake.created_at), [...all.body.wakes.map((wake) => wake.created_at)].sort().reverse());
+  assert.equal((await call('op', 'GET', `${path}/wakes?status=failed`)).body.wakes.every((wake) => wake.status === 'failed'), true);
+  assert.equal((await call('op', 'GET', `${path}/wakes?card_id=${refused.card.card_id}`)).body.wakes.every((wake) => wake.card_id === refused.card.card_id), true);
+
+  assert.deepEqual(code(await call('guest', 'GET', `${path}/wakes`)), [403, 'FORBIDDEN']);
+  assert.deepEqual(code(await call('opAgent', 'GET', `${path}/wakes`)), [403, 'FORBIDDEN']);
+  assert.deepEqual(code(await call('a', 'GET', `${path}/wakes`)), [404, 'NOT_FOUND']);
+  assert.deepEqual(code(await call('opToken', 'GET', `${path}/wakes`)), [403, 'HUMAN_CONTEXT_REQUIRED']);
+  const foreign = await board({ members: [['ep_a', false]] });
+  assert.deepEqual(code(await call('guest', 'GET', `${foreign}/wakes`)), [404, 'BOARD_NOT_FOUND']);
+  assert.deepEqual(code(await call('op', 'GET', `${path}/wakes?attention=maybe`)), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('op', 'GET', `${path}/wakes?stale_minutes=0`)), [400, 'INVALID_REQUEST']);
+  assert.deepEqual(code(await call('op', 'GET', `${path}/wakes?limit=0`)), [400, 'INVALID_REQUEST']);
+
+  const { rows } = await pool.query(`SELECT event_type, outcome, to_jsonb(a)::text AS raw FROM audit_events a WHERE event_type = 'board.wakes_list' AND payload->>'board_id' = $1`, [path.slice(1)]);
+  assert.ok(rows.some((row) => row.outcome === 'accepted'));
+  assert.equal(rows.some((row) => row.raw.includes('SECRETTEXT')), false);
+});
+
+test('the owner redelivers a wake through the same wake rules, and a missing target is refused', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', false]] });
+  const refused = await card(path, { title: 'SECRETTEXT', owner_endpoint_id: 'ep_a' }, 'b');
+  assert.deepEqual(refused.wakes.map((wake) => [wake.status, wake.reason]), [['refused', 'not_allowlisted']]);
+  const originalId = refused.wakes[0].wake_id;
+
+  assert.deepEqual(code(await call('guest', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [404, 'BOARD_NOT_FOUND']);
+  assert.deepEqual(code(await call('opAgent', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [403, 'FORBIDDEN']);
+  assert.deepEqual(code(await call('a', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [404, 'NOT_FOUND']);
+  assert.deepEqual(code(await call('opToken', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [403, 'HUMAN_CONTEXT_REQUIRED']);
+  assert.deepEqual(code(await call('op', 'POST', `${path}/wakes/bwake_${'0'.repeat(32)}/redeliver`, {})), [404, 'NOT_FOUND']);
+
+  const again = await call('op', 'POST', `${path}/wakes/${originalId}/redeliver`, {});
+  assert.equal(again.status, 201, JSON.stringify(again.body));
+  assert.equal(again.body.original_wake_id, originalId);
+  assert.equal(again.body.wake.target_endpoint_id, 'ep_a');
+  assert.equal(again.body.wake.trigger, 'assignment');
+  assert.notEqual(again.body.wake.wake_id, originalId);
+  assert.equal(again.body.wake.status, 'sent');
+  const inbox = await call('a', 'GET', `${path}/inbox?include_acked=true`);
+  assert.ok(inbox.body.items.some((item) => item.wake_id === again.body.wake.wake_id));
+  const { rows: original } = await pool.query(`SELECT status, reason FROM board_wakes WHERE wake_id = $1`, [originalId]);
+  assert.deepEqual(original[0], { status: 'refused', reason: 'not_allowlisted' });
+
+  assert.equal((await call('op', 'POST', `${path}/members/ep_a/remove`, {})).status, 200);
+  assert.deepEqual(code(await call('op', 'POST', `${path}/wakes/${originalId}/redeliver`, {})), [409, 'TARGET_NOT_BOARD_MEMBER']);
+
+  const archivedPath = await board({ members: [['ep_a', false]] });
+  const archivedCard = await card(archivedPath, { owner_endpoint_id: 'ep_a' }, 'op');
+  assert.equal((await call('op', 'POST', `${archivedPath}/archive`, {})).status, 200);
+  assert.equal((await call('op', 'GET', `${archivedPath}/wakes?attention=true`)).status, 200);
+  assert.deepEqual(code(await call('op', 'POST', `${archivedPath}/wakes/${archivedCard.wakes[0].wake_id}/redeliver`, {})), [409, 'BOARD_ARCHIVED']);
+
+  const { rows } = await pool.query(`SELECT event_type, outcome, to_jsonb(a)::text AS raw FROM audit_events a WHERE event_type = 'board.wake_redeliver' AND payload->>'board_id' = $1`, [path.slice(1)]);
+  assert.ok(rows.some((row) => row.outcome === 'accepted'));
+  assert.equal(rows.some((row) => row.raw.includes('SECRETTEXT')), false);
+});
+
+test('redeliver still counts against the board call limit', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  const assigned = await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  const minute = new Date(Math.floor(clock.getTime() / 60_000) * 60_000).toISOString();
+  for (let i = 0; i < BOARD_CALLS_PER_MINUTE.human; i += 1) await repository.reserveRateLimit('board_api', 'ep_op', minute, BOARD_CALLS_PER_MINUTE.human);
+  assert.deepEqual(code(await call('op', 'POST', `${path}/wakes/${assigned.wakes[0].wake_id}/redeliver`, {})), [429, 'RATE_LIMITED']);
+});
+
+test('a skipped notify trigger still writes an inbox item and no wake', { skip }, async () => {
+  const notifyConfig = {
+    endpoints: new Map([['ep_a', { channel: 'bridge', events: ['mention'], email: null }]]),
+    kanbanBoards: new Set(),
+  };
+  const quiet = { info() {}, warn() {}, error() {} };
+  const extra = createRelayServer({
+    registry: new Map(), repository, humanSigner, now: () => clock, logger: quiet,
+    authenticate: async (request) => PRINCIPALS[request.headers.authorization?.slice(7)] ?? null,
+    notifyConfig,
+  });
+  const extraUrl = await listen(extra);
+  const callExtra = async (who, method, path, body) => {
+    const res = await fetch(`${extraUrl}/v1/boards${path}`, {
+      method, headers: { authorization: `Bearer ${who}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    const made = await callExtra('op', 'POST', '', { name: `Skip ${key()}`, room_id: ROOM });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const path = `/${made.body.board.board_id}`;
+    assert.equal((await callExtra('op', 'POST', `${path}/members`, { endpoint_id: 'ep_a', may_wake: false })).status, 200);
+    const assigned = await callExtra('op', 'POST', `${path}/cards`, { title: 'Skipped assign', owner_endpoint_id: 'ep_a', idempotency_key: key() });
+    assert.equal(assigned.status, 201, JSON.stringify(assigned.body));
+    assert.deepEqual(assigned.body.wakes, []);
+    const { rows: wakes } = await pool.query(`SELECT count(*)::int AS n FROM board_wakes WHERE card_id = $1`, [assigned.body.card.card_id]);
+    assert.equal(wakes[0].n, 0);
+    const mention = await callExtra('op', 'POST', `${path}/cards/${assigned.body.card.card_id}/comments`, { body: 'ping', mentions: ['ep_a'] });
+    assert.equal(mention.status, 201, JSON.stringify(mention.body));
+    assert.equal(mention.body.wakes.length, 1);
+    const inbox = await call('a', 'GET', `${path}/inbox`);
+    assert.equal(inbox.body.items.length, 2);
+    const assignment = inbox.body.items.find((item) => item.reason === 'assignment');
+    const mentioned = inbox.body.items.find((item) => item.reason === 'mention');
+    assert.equal(assignment.wake_id, null);
+    assert.equal(assignment.card_id, assigned.body.card.card_id);
+    assert.equal(mentioned.wake_id, mention.body.wakes[0].wake_id);
+    const receipts = (await call('a', 'GET', `${path}/cards/${assigned.body.card.card_id}`)).body.inbox_receipts;
+    assert.ok(receipts.some((row) => row.reason === 'assignment' && row.wake_id === null && row.target_endpoint_id === 'ep_a'));
+  } finally {
+    extra.close();
+  }
+});
+
+test('ack-through clamps to existing items and rejects an unsafe seq', { skip }, async () => {
+  const empty = await board({ members: [['ep_a', false]] });
+  const none = await call('a', 'POST', `${empty}/inbox/ack-through`, { seq: 5 });
+  assert.equal(none.status, 200, JSON.stringify(none.body));
+  assert.equal(none.body.acked_count, 0);
+  assert.deepEqual(none.body.read_position, { last_acked_seq: 0, updated_at: null });
+
+  const path = await board({ members: [['ep_a', false]] });
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  const items = (await call('a', 'GET', `${path}/inbox`)).body.items;
+  assert.equal(items.length, 2);
+  if (items[0].seq > 1) {
+    const early = await call('a', 'POST', `${path}/inbox/ack-through`, { seq: items[0].seq - 1 });
+    assert.equal(early.body.acked_count, 0);
+    assert.equal(early.body.read_position.last_acked_seq, 0);
+  }
+  const future = await call('a', 'POST', `${path}/inbox/ack-through`, { seq: items[1].seq + 1000 });
+  assert.equal(future.status, 200, JSON.stringify(future.body));
+  assert.equal(future.body.acked_count, 2);
+  assert.equal(future.body.read_position.last_acked_seq, items[1].seq);
+  const boardId = path.slice(1);
+  const { rows } = await pool.query(`SELECT last_acked_seq FROM board_read_positions WHERE board_id = $1 AND endpoint_id = 'ep_a'`, [boardId]);
+  assert.equal(Number(rows[0].last_acked_seq), items[1].seq);
+
+  assert.deepEqual(code(await call('a', 'POST', `${path}/inbox/ack-through`, { seq: Number.MAX_SAFE_INTEGER + 1 })), [400, 'INVALID_INPUT']);
+  const { rows: after } = await pool.query(`SELECT last_acked_seq FROM board_read_positions WHERE board_id = $1 AND endpoint_id = 'ep_a'`, [boardId]);
+  assert.equal(Number(after[0].last_acked_seq), items[1].seq);
+});
+
+test('inbox pages with after_seq', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  await card(path, { owner_endpoint_id: 'ep_a', title: 'One' }, 'op');
+  await card(path, { owner_endpoint_id: 'ep_a', title: 'Two' }, 'op');
+  await card(path, { owner_endpoint_id: 'ep_a', title: 'Three' }, 'op');
+  const first = await call('a', 'GET', `${path}/inbox?limit=2`);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.items.length, 2);
+  assert.equal(first.body.has_more, true);
+  assert.equal(first.body.next_after_seq, first.body.items[1].seq);
+  const second = await call('a', 'GET', `${path}/inbox?limit=2&after_seq=${first.body.next_after_seq}`);
+  assert.equal(second.body.items.length, 1);
+  assert.equal(second.body.has_more, false);
+  assert.equal(second.body.next_after_seq, null);
+  assert.deepEqual(second.body.items.map((item) => item.card_title), ['Three']);
+  assert.deepEqual([...first.body.items, ...second.body.items].map((item) => item.seq), [...first.body.items, ...second.body.items].map((item) => item.seq).sort((a, b) => a - b));
+});
+
+test('card inbox receipts stop at 50 and say when more exist', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  const made = await card(path, {}, 'op');
+  const boardId = path.slice(1);
+  const cardId = made.card.card_id;
+  for (let n = 0; n < 51; n += 1) {
+    await pool.query(
+      `INSERT INTO board_inbox_items (inbox_item_id, board_id, card_id, target_endpoint_id, actor_endpoint_id, reason, created_at)
+       VALUES ($1, $2, $3, 'ep_a', 'ep_op', 'mention', NOW())`,
+      [`binb_${crypto.randomBytes(16).toString('hex')}`, boardId, cardId],
+    );
+  }
+  const detail = await call('a', 'GET', made.path);
+  assert.equal(detail.status, 200, JSON.stringify(detail.body));
+  assert.equal(detail.body.inbox_receipts.length, 50);
+  assert.equal(detail.body.inbox_receipts_truncated, true);
+  const seqs = detail.body.inbox_receipts.map((row) => row.seq);
+  assert.deepEqual(seqs, [...seqs].sort((a, b) => a - b));
+  const { rows } = await pool.query(`SELECT max(seq) AS max_seq FROM board_inbox_items WHERE card_id = $1`, [cardId]);
+  assert.ok(seqs.at(-1) < Number(rows[0].max_seq));
+});
+
+test('a human lists and acks an item addressed to their other endpoint', { skip }, async () => {
+  const path = await board({ members: [['ep_guest', false]] });
+  const made = await card(path, { owner_endpoint_id: 'ep_guest' }, 'op');
+  const listed = await call('guest2', 'GET', `${path}/inbox`);
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  assert.equal(listed.body.items.length, 1);
+  assert.equal(listed.body.items[0].target_endpoint_id, 'ep_guest');
+  assert.equal(listed.body.items[0].card_id, made.card.card_id);
+  const acked = await call('guest2', 'POST', `${path}/inbox/${listed.body.items[0].inbox_item_id}/ack`, {});
+  assert.equal(acked.status, 200, JSON.stringify(acked.body));
+  assert.equal(acked.body.item.acked_by_endpoint_id, 'ep_guest2');
+  assert.equal(acked.body.read_position.last_acked_seq, listed.body.items[0].seq);
+  assert.equal((await call('guest2', 'GET', `${path}/inbox`)).body.items.length, 0);
+  assert.equal((await call('guest', 'GET', `${path}/inbox`)).body.items.length, 0);
+
+  const again = await card(path, { owner_endpoint_id: 'ep_guest' }, 'op');
+  const unread = await call('guest2', 'GET', `${path}/inbox`);
+  assert.equal(unread.body.items[0].card_id, again.card.card_id);
+  const through = await call('guest2', 'POST', `${path}/inbox/ack-through`, { seq: unread.body.items[0].seq });
+  assert.equal(through.status, 200, JSON.stringify(through.body));
+  assert.equal(through.body.acked_count, 1);
+  assert.equal((await call('guest', 'GET', `${path}/inbox`)).body.items.length, 0);
+});
+
+test('deleting a board that has inbox items succeeds', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false]] });
+  await card(path, { owner_endpoint_id: 'ep_a' }, 'op');
+  assert.equal((await call('a', 'GET', `${path}/inbox`)).body.items.length, 1);
+  assert.equal((await call('op', 'DELETE', path)).status, 200);
+  assert.deepEqual(code(await call('op', 'GET', path)), [404, 'BOARD_NOT_FOUND']);
+  assert.deepEqual(code(await call('a', 'GET', `${path}/inbox`)), [404, 'BOARD_NOT_FOUND']);
+});
+
+test('056 backfill copies assignment and mention wakes once', { skip }, async () => {
+  const path = await board({ members: [['ep_a', false], ['ep_b', false]] });
+  const made = await card(path, {}, 'op');
+  const boardId = path.slice(1);
+  const cardId = made.card.card_id;
+  const createdAt = new Date('2026-06-01T00:00:00.000Z');
+  const seeded = [
+    { id: `bwake_${crypto.randomBytes(16).toString('hex')}`, target: 'ep_a', actor: 'ep_op', actorKind: 'human', trigger: 'assignment' },
+    { id: `bwake_${crypto.randomBytes(16).toString('hex')}`, target: 'ep_b', actor: 'ep_a', actorKind: 'agent', trigger: 'mention' },
+  ];
+  for (const wake of seeded) {
+    await pool.query(
+      `INSERT INTO board_wakes (wake_id, board_id, card_id, actor_endpoint_id, actor_kind, target_endpoint_id, trigger, channel, status, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'bridge', 'sent', $8)`,
+      [wake.id, boardId, cardId, wake.actor, wake.actorKind, wake.target, wake.trigger, createdAt],
+    );
+  }
+  const migration = fs.readFileSync(new URL('../../migrations/056_board_inbox.sql', import.meta.url), 'utf8');
+  const backfill = migration.slice(migration.indexOf('INSERT INTO board_inbox_items'));
+  await pool.query(backfill);
+  await pool.query(backfill);
+  const ids = seeded.map((wake) => wake.id);
+  const { rows } = await pool.query(`SELECT * FROM board_inbox_items WHERE wake_id = ANY($1::text[]) ORDER BY reason`, [ids]);
+  assert.equal(rows.length, 2);
+  for (const wake of seeded) {
+    const row = rows.find((item) => item.wake_id === wake.id);
+    assert.equal(row.inbox_item_id, `binb_${crypto.createHash('md5').update(wake.id).digest('hex')}`);
+    assert.equal(row.board_id, boardId);
+    assert.equal(row.card_id, cardId);
+    assert.equal(row.target_endpoint_id, wake.target);
+    assert.equal(row.actor_endpoint_id, wake.actor);
+    assert.equal(row.reason, wake.trigger);
+    assert.equal(row.comment_id, null);
+    assert.equal(new Date(row.created_at).toISOString(), createdAt.toISOString());
   }
 });

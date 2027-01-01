@@ -42,7 +42,20 @@ function fake(cards: Card[], over: Partial<ApiClient> = {}) {
     listBoards: vi.fn(async () => [sigilBoard, dayBoard]),
     readBoard: vi.fn(async (id: string) => ({ board: id === 'board_s' ? sigilBoard : dayBoard, members })),
     listCards: vi.fn(async (id: string) => ({ items: [...store.values()].filter((card) => card.board_id === id), has_more: false, next_changed_since: 0 })),
-    readCard: vi.fn(async (_board: string, id: string) => ({ card: store.get(id)!, links: [], comments: [], comments_truncated: false })),
+    readCard: vi.fn(async (_board: string, id: string) => ({ card: store.get(id)!, links: [], comments: [], comments_truncated: false, inbox_receipts: [] })),
+    listBoardInbox: vi.fn(async () => ({ items: [], read_position: { last_acked_seq: 0, updated_at: null }, has_more: false, next_after_seq: null })),
+    ackBoardInboxItem: vi.fn(async () => ({ item: {}, already_acked: false, read_position: { last_acked_seq: 0, updated_at: null } })),
+    ackBoardInboxThrough: vi.fn(async () => ({ acked_count: 0, read_position: { last_acked_seq: 0, updated_at: null } })),
+    listBoardWakes: vi.fn(async () => ({ wakes: [], stale_minutes: 30 })),
+    redeliverBoardWake: vi.fn(async () => ({
+      wake: {
+        wake_id: 'bwake_new', board_id: 'board_d', card_id: 'card_1', card_title: 'Rotate keys', card_state: 'inbox' as const,
+        actor_endpoint_id: 'ep_chris', actor_kind: 'human' as const, target_endpoint_id: 'ep_codex', trigger: 'assignment' as const,
+        status: 'sent' as const, reason: null, created_at: '2026-12-20T00:00:00Z', finished_at: '2026-12-20T00:00:00Z',
+        inbox_item_id: 'binb_new', acked_at: null, acked_by_endpoint_id: null, attention_reason: null,
+      },
+      original_wake_id: 'bwake_1',
+    })),
     listComments: vi.fn(async () => ({ items: [], has_more: false })),
     createCard: vi.fn(async (_board: string, input: { title: string }) => {
       const card = makeCard({ card_id: 'card_new', title: input.title });
@@ -371,6 +384,7 @@ describe('board management', () => {
     await screen.findByRole('button', { name: 'New card' });
     expect(screen.queryByRole('button', { name: 'New board' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Board settings' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Wakes needing attention' })).toBeNull();
   });
 
   it('renames a board and attaches it to a room', async () => {

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Board, BoardMember, BoardWake, Card, CardLink, CardMove, CardState, CardWrite } from '../api/types';
+import type { Board, BoardMember, BoardWake, Card, CardLink, CardMove, CardState, CardWrite, InboxReceipt } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import type { NameFor } from '../rooms/useContacts';
 import { CardComments } from './CardComments';
@@ -83,6 +83,26 @@ function ProposeForm({ pending, onPropose, onCancel }: { pending: boolean; onPro
   );
 }
 
+function InboxReceipts({ receipts, members, nameFor }: { receipts: InboxReceipt[]; members: BoardMember[]; nameFor: NameFor }) {
+  if (receipts.length === 0) return null;
+  return (
+    <section>
+      <h3>Seen by</h3>
+      <ul className="card-receipts">
+        {receipts.map((receipt) => (
+          <li key={receipt.inbox_item_id}>
+            <Person endpointId={receipt.target_endpoint_id} members={members} nameFor={nameFor} />
+            <span className="badge">{receipt.reason}</span>
+            {receipt.acked_at
+              ? <span className="card-muted">Acked <time dateTime={receipt.acked_at}>{fullTime(receipt.acked_at)}</time></span>
+              : <span className="card-muted">not acked</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function CardFacts({ card, links, members, nameFor }: { card: Card; links: CardLink[]; members: BoardMember[]; nameFor: NameFor }) {
   return (
     <dl className="card-facts">
@@ -133,7 +153,7 @@ export function CardPanel({ board, cardId, members, nameFor, notice, onClose }: 
       </Panel>
     );
   }
-  const { card, links } = query.data;
+  const { card, links, inbox_receipts: receipts = [] } = query.data;
   // The relay's rule for a pick: the owner's own browser session. A token never qualifies.
   const readOnlyReason = mode !== 'cookie' || !session ? 'Sign in through the browser to decide.'
     : session.human_id !== board.owner_human_id ? 'Only the board owner can decide.' : null;
@@ -155,6 +175,7 @@ export function CardPanel({ board, cardId, members, nameFor, notice, onClose }: 
           {write.error ? <p role="alert">{describeBoardError(write.error)}</p> : null}
           <MoveForm key={card.state} card={card} pending={write.isPending} onMove={(move) => write.mutate(() => client.moveCard(board.board_id, cardId, move))} />
           <CardFacts card={card} links={links} members={members} nameFor={nameFor} />
+          <InboxReceipts receipts={receipts} members={members} nameFor={nameFor} />
           {card.decision_question ? (
             // Keyed by its text: a reworded question must not inherit a choice made for the old one.
             <DecisionBlock

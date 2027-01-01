@@ -400,6 +400,69 @@ export interface CardDetail {
   /** The newest 50, newest first. */
   comments: CardComment[];
   comments_truncated: boolean;
+  /** Oldest 50 assignment and mention receipts (`seq` ascending). */
+  inbox_receipts?: InboxReceipt[];
+  inbox_receipts_truncated: boolean;
+}
+
+export type InboxReason = 'assignment' | 'mention';
+
+export interface BoardReadPosition {
+  last_acked_seq: number;
+  updated_at: string | null;
+}
+
+export interface BoardInboxItem {
+  inbox_item_id: string;
+  seq: number;
+  board_id: string;
+  card_id: string;
+  comment_id: number | null;
+  wake_id: string | null;
+  target_endpoint_id: string;
+  actor_endpoint_id: string;
+  reason: InboxReason;
+  created_at: string;
+  acked_at: string | null;
+  acked_by_endpoint_id: string | null;
+  card_state: CardState;
+  card_title: string;
+  wake_status: 'pending' | 'sent' | 'refused' | 'failed' | null;
+  wake_reason: string | null;
+  wake_channel: NotifyChannel | null;
+}
+
+export interface InboxReceipt {
+  inbox_item_id: string;
+  seq: number;
+  wake_id: string | null;
+  target_endpoint_id: string;
+  actor_endpoint_id: string;
+  reason: InboxReason;
+  created_at: string;
+  acked_at: string | null;
+  acked_by_endpoint_id: string | null;
+  wake_status: 'pending' | 'sent' | 'refused' | 'failed' | null;
+  wake_reason: string | null;
+  wake_channel: NotifyChannel | null;
+}
+
+export interface BoardInboxResponse {
+  items: BoardInboxItem[];
+  /** Null when the owner lists every member (`endpoint_id=all`). */
+  read_position: BoardReadPosition | null;
+  has_more: boolean;
+  /** Last returned item's seq when `has_more` is true. Pass it back as `after_seq`. */
+  next_after_seq: number | null;
+}
+
+export type BoardInboxPage = BoardInboxResponse;
+
+export interface BoardInboxAckResponse {
+  item: BoardInboxItem;
+  already_acked: boolean;
+  read_position: BoardReadPosition;
+  untrusted_fields: string[];
 }
 
 export interface CommentPage {
@@ -415,6 +478,28 @@ export interface BoardWake {
   channel?: NotifyChannel;
   status: 'pending' | 'sent' | 'refused' | 'failed';
   reason: string | null;
+}
+
+export type WakeAttentionReason = 'refused' | 'failed' | 'unacked';
+
+export interface BoardAttentionWake extends BoardWake {
+  board_id: string;
+  card_id: string;
+  card_title: string;
+  card_state: CardState;
+  actor_endpoint_id: string;
+  actor_kind: 'human' | 'agent';
+  created_at: string;
+  finished_at: string | null;
+  inbox_item_id: string | null;
+  acked_at: string | null;
+  acked_by_endpoint_id: string | null;
+  attention_reason: WakeAttentionReason | null;
+}
+
+export interface BoardWakesPage {
+  wakes: BoardAttentionWake[];
+  stale_minutes: number;
 }
 
 export interface CardFields {
