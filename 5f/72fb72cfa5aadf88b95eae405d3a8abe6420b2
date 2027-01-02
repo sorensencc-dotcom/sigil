@@ -1,0 +1,49 @@
+sigil/scripts/worker-sandbox.mjs
+  s_2a69912025dfa6::t_aca0c2ce41fa03 11
+  s_2a69912025dfa6::t_aa19e87d5fefd5 58-60
+sigil/cli/agent-daemon.mjs
+  s_2a69912025dfa6::t_ad0459acb6b983 125
+  s_2a69912025dfa6::t_341b60c4d8b77f 171
+  s_2a69912025dfa6::t_371bc26c7deec9 10
+  s_2a69912025dfa6::t_034364874739e6 146-148
+sigil/scripts/codex-cli-worker.mjs
+  s_2a69912025dfa6::t_affe55e8fde27f 8
+  s_2a69912025dfa6::t_d4c21e15eb2c76 16-22
+  s_2a69912025dfa6::t_1f580349ca8d4e 1
+sigil/scripts/worker-sandbox.test.mjs
+  s_2a69912025dfa6::t_a4a387ac71e7e4 48-53
+  s_2a69912025dfa6::t_d94a5058c9c5a5 80
+docs/threat-model.md
+  s_2a69912025dfa6::t_12ceffd9927d0c 105-108,111-115
+sigil/scripts/claude-cli-worker.mjs
+  s_2a69912025dfa6::t_87528283cbd2e6 14-21
+  s_2a69912025dfa6::t_3192d1517bbee8 1
+  s_2a69912025dfa6::t_d6818d8dafeb97 8
+sigil/scripts/agent-guard.mjs
+  s_2a69912025dfa6::t_59e1e4330aa9b1 85,90,92
+  s_2a69912025dfa6::t_d9bf190413e98c 54-57
+  s_2a69912025dfa6::t_7f9bd57d4b0208 1-53,58-84,86-89,91,93-96
+sigil/scripts/agent-guard.test.mjs
+  s_2a69912025dfa6::t_01ed56676780ce 56-62
+  s_2a69912025dfa6::t_322dacdab6d7a7 1-55,63-123
+sigil/bridges/v1/cli-runner.mjs
+  s_2a69912025dfa6::t_a3a0ea56242242 6
+  s_2a69912025dfa6::t_d8c9a7fb9e7609 37,39
+  s_2a69912025dfa6::t_b267f5e2119e15 73-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5f72fb72cfa5aadf88b95eae405d3a8abe6420b2",
+  "prompts": {},
+  "sessions": {
+    "s_2a69912025dfa6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "976d0a2f-eb88-49b1-996a-85cbc55ad0ae",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
