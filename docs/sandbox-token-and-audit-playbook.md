@@ -1,6 +1,6 @@
 # Sandbox Token Scoping, Audit-Log Retention, and Credential-Rotation Playbook
 
-Issue #523. Documents the current GitHub token scoping posture for `sorensencc-dotcom/sigil`, the >30-day retention target for repository access records, and the response playbook if a third-party AI coding sandbox reports unauthorized access.
+Issue #525. Documents the current GitHub token scoping posture for `sorensencc-dotcom/sigil`, the >30-day retention target for repository access records, and the response playbook if a third-party AI coding sandbox reports unauthorized access.
 
 ## 1. Token Scoping Audit (2026-12-30)
 
@@ -16,7 +16,7 @@ Issue #523. Documents the current GitHub token scoping posture for `sorensencc-d
 
 ## 2. Git & Audit-Log Retention (>30 Days)
 
-- **What GitHub keeps for this repository:** `sorensencc-dotcom/sigil` belongs to a personal account, not an organization. GitHub's audit log with Git events (`git.clone`, `git.push`) is an organization and enterprise feature, so there is no per-person clone record for this repository. What GitHub does keep is the repository activity feed (pushes, force pushes, merges, branch creation and deletion), clone *counts* (total and unique cloners per day, last 14 days only, with no names), and the account owner's own security log.
+- **What GitHub keeps for this repository:** `sorensencc-dotcom/sigil` belongs to a personal account, not an organization. GitHub's audit log with individual Git events (`git.clone`, `git.push`) is an organization and enterprise feature, so there is no per-person clone-event record for this personal repository. What GitHub does keep is the repository activity feed (pushes, force pushes, merges, branch creation and deletion), clone *counts* (total and unique cloners per day, last 14 days only, with no names), and the account owner's own security log.
 - **Target control:** Keep those records off GitHub for **>30 days** (aligning with the 35-day backup retention in `docs/backup-runbook.md` and 30-day standard retention in `docs/agentmail-ingress.md`).
 - **External GitHub snapshot archival:** `sigil/scripts/archive-github-audit.mjs` reads every page of the last week of `activity`, the 14-day `traffic/clones` counts, deploy `keys`, `hooks`, and the last 3 days of `actions/runs` for `sorensencc-dotcom/sigil`, writes them to `github-audit-YYYY-MM-DD.json`, and then removes snapshots older than the retention (`--keep-days 35` default, minimum `31`). The windows overlap, so a missed day loses nothing as long as the next run is within 3 days. If any endpoint fails, nothing is written and nothing is removed.
 
@@ -25,7 +25,7 @@ Issue #523. Documents the current GitHub token scoping posture for `sorensencc-d
   ```
 
   It needs `gh` 2.48 or later, signed in with admin access to the repository (webhooks and deploy keys are admin-only; clone counts need push access). Webhook secrets come back masked, but webhook URLs, deploy key titles and GitHub logins are in the file, so keep the folder private.
-- **Scheduling:** Nothing runs the archiver yet. Run it at least every 3 days. A scheduled task under S4U probably cannot read `gh`'s saved sign-in from the Windows credential store, so a daily task needs its own read-only token decision first.
+- **Scheduling:** The retention control is active when this archiver is scheduled at least every 3 days; deployment must install that schedule and point --out-dir at an off-host, private sync directory. The archive is not considered verified until a run succeeds and the resulting snapshot is present off-host. A scheduled task under S4U probably cannot read `gh`'s saved sign-in from the Windows credential store, so a daily task needs its own read-only token decision first.
 - **Sigil relay audit rows:** `sigil backup create` (`docs/backup-runbook.md`) includes Postgres `audit` rows in the encrypted nightly off-host backup (35-day retention).
 
 ## 3. Credential-Rotation Playbook (Third-Party Sandbox Breach)
