@@ -1,0 +1,22 @@
+docs/sandbox-token-and-audit-playbook.md
+  s_9c318f6a857cde::t_700899f04a0d1c 3,19,28
+tests/trm-act-1798645283094.test.mjs
+  s_9c318f6a857cde::t_cd7ccb7b19c93f 6,11
+  s_9c318f6a857cde::t_0f9708266bc7a9 1,4-5,7-10,12-56,58-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4d91ef3feebb4acf6cf0fda8a93104123eb8fe13",
+  "prompts": {},
+  "sessions": {
+    "s_9c318f6a857cde": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2d54e-a984-7d71-8d88-7f46f18a3df9",
+        "model": "gpt-5.6-luna"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
