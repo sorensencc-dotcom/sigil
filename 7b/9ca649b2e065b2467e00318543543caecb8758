@@ -1,0 +1,33 @@
+docs/threat-model.md
+  s_2a69912025dfa6::t_cd544e2a69e0da 115-118
+  s_2a69912025dfa6::t_a0a93397224bf5 105-108
+sigil/scripts/agent-guard.mjs
+  s_2a69912025dfa6::t_fcdb5f095f0d42 48-55,60
+sigil/connectors/v1/claude-process-adapter.mjs
+  s_2a69912025dfa6::t_9d1fd27ccd9227 12
+  s_2a69912025dfa6::t_dec0b80359d904 2
+sigil/scripts/agent-guard.test.mjs
+  s_2a69912025dfa6::t_abcb151114e677 8-19
+sigil/cli/agent-daemon.mjs
+  s_2a69912025dfa6::t_de466c1a6c359c 10-17
+  s_2a69912025dfa6::t_e606fa87e87043 146
+sigil/cli/sigil.mjs
+  s_2a69912025dfa6::t_3c1ef1fdedd993 1598-1599
+  s_2a69912025dfa6::t_71a550c3c3cea0 1577
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7b9ca649b2e065b2467e00318543543caecb8758",
+  "prompts": {},
+  "sessions": {
+    "s_2a69912025dfa6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "976d0a2f-eb88-49b1-996a-85cbc55ad0ae",
+        "model": "claude-sonnet-5-6"
+      },
+      "human_author": "Chris Sorensen <sorensencc@gmail.com>"
+    }
+  }
+}
