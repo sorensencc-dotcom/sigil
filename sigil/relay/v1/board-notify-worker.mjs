@@ -8,6 +8,8 @@ import { boardStore } from './board-store.mjs';
 
 export const EMAIL_BACKOFF_MS = Object.freeze([30_000, 120_000, 600_000, 3_600_000, 21_600_000]);
 export const EMAIL_MAX_ATTEMPTS = 6;
+// While a redelivery of this wake holds its dispatch lock, the job waits this long and tries again.
+export const DISPATCH_LOCK_RETRY_MS = 30_000;
 const JOB_TYPE = 'board_notify';
 
 function counts() {
@@ -35,6 +37,9 @@ async function preSendFailure(repository, notifyConfig, payload) {
 
   // A wake queued before the board was archived or deleted is not sent.
   if (!(await boardStore.boardIsOpen(repository.pool, payload.board_id))) return 'board_closed';
+
+  // The owner delivered this wake again; the replacement has its own job.
+  if (await boardStore.findRedelivery(repository.pool, payload.wake_id)) return 'wake_redelivered';
 
   const target = await boardStore.lookupMember(repository.pool, payload.board_id, payload.target_endpoint_id);
   if (!target || target.status !== 'active') return 'target_not_board_member';
@@ -74,15 +79,35 @@ export async function runBoardNotifyWorkerPass({
     const wakeId = payload.wake_id;
     const channel = payload.channel ?? 'email';
 
+    // The same advisory lock that redelivery takes: held across the check and the
+    // send, so a redelivery cannot commit between them and both emails go out.
+    let lockClient = null;
+    let locked = false;
     try {
+      lockClient = await repository.pool.connect();
+      locked = await boardStore.tryWakeDispatchLock(lockClient, wakeId);
+      if (!locked) {
+        const fin = await finalizeWakeJob(
+          repository,
+          row,
+          'pending',
+          { attemptCount: row.attemptCount, nextAttemptAt: new Date(now.getTime() + DISPATCH_LOCK_RETRY_MS), reasonCode: 'WAKE_DISPATCH_LOCKED' },
+          null,
+          now,
+        );
+        if (fin.updated) result.requeued += 1;
+        continue;
+      }
+
       const refusal = await preSendFailure(repository, notifyConfig, payload);
       if (refusal) {
+        // A redelivered original keeps its own status; only its email is dropped.
         const fin = await finalizeWakeJob(
           repository,
           row,
           'rejected',
           { attemptCount: row.attemptCount, reasonCode: refusal },
-          { status: 'refused', reason: refusal },
+          refusal === 'wake_redelivered' ? null : { status: 'refused', reason: refusal },
           now,
         );
         if (fin.updated) {
@@ -187,6 +212,11 @@ export async function runBoardNotifyWorkerPass({
       }
     } catch (error) {
       logger?.error?.({ event: 'board_notify.error', wake_id: wakeId, channel, code: error?.code ?? null });
+    } finally {
+      if (lockClient) {
+        if (locked) await boardStore.unlockWakeDispatch(lockClient, wakeId).catch(() => {});
+        lockClient.release();
+      }
     }
   }
 

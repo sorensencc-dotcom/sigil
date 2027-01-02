@@ -153,6 +153,17 @@ describe('board inbox', () => {
     expect(await screen.findByRole('complementary', { name: 'Card' })).toBeInTheDocument();
   });
 
+  it('says when a card has more receipts than it shows', async () => {
+    const client = fake({
+      readCard: vi.fn(async () => ({ card: makeCard(), links: [], comments: [], comments_truncated: false, inbox_receipts: [receipt], inbox_receipts_truncated: true })),
+    });
+    renderWithClient(<BoardsPage />, client, { mode: 'cookie', session: OWNER });
+    const inbox = within(await screen.findByRole('region', { name: 'Board inbox' }));
+    await userEvent.click(await inbox.findByRole('button', { name: 'Rotate keys' }));
+    const panel = within(await screen.findByRole('complementary', { name: 'Card' }));
+    expect(await panel.findByText(/Showing the oldest 1 receipts/)).toBeInTheDocument();
+  });
+
   it('hides the attention wakes from a member who is not the owner', async () => {
     const client = fake();
     renderWithClient(<BoardsPage />, client, { mode: 'cookie', session: GUEST });

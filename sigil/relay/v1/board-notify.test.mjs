@@ -163,10 +163,15 @@ test('worker: sends pointer email with Reply-To, handles retryable + dead_letter
   const calls = [];
   const finalized = [];
   const wakeUpdates = [];
-  const makeRepo = (jobs, memberActive = true, boardOpen = true) => ({
+  const makeRepo = (jobs, memberActive = true, boardOpen = true, redelivered = false, lockFree = true) => ({
     pool: {
+      connect: async () => ({
+        query: async (sql) => (sql.includes('pg_try_advisory_lock') ? { rows: [{ locked: lockFree }] } : { rows: [] }),
+        release() {},
+      }),
       query: async (sql, params) => {
         if (sql.includes('FROM boards WHERE board_id')) return { rows: boardOpen ? [{ '?column?': 1 }] : [] };
+        if (sql.includes('WHERE redelivered_from = $1')) return { rows: redelivered ? [{ wake_id: 'bwake_new' }] : [] };
         if (sql.includes('FROM board_members')) {
           return {
             rows: memberActive
@@ -265,6 +270,38 @@ test('worker: sends pointer email with Reply-To, handles retryable + dead_letter
   assert.equal(fetchCalled, false);
   assert.equal(finalized[0].patch.reasonCode, 'board_closed');
   assert.equal(wakeUpdates[0][1], 'refused');
+
+  // 5. A wake the owner delivered again is not sent; the replacement has its own job
+  finalized.length = 0;
+  wakeUpdates.length = 0;
+  fetchCalled = false;
+  const res5 = await runBoardNotifyWorkerPass({
+    repository: makeRepo([{ id: 5, claimToken: 'tok5', attemptCount: 1, payload: jobPayload }], true, true, true),
+    notifyConfig,
+    now: new Date('2026-12-27T12:00:05.000Z'),
+    fetchImpl: async () => { fetchCalled = true; return new Response('{}', { status: 200 }); },
+  });
+  assert.equal(res5.refused, 1);
+  assert.equal(fetchCalled, false);
+  assert.equal(finalized[0].patch.reasonCode, 'wake_redelivered');
+  assert.equal(wakeUpdates.length, 0, 'the redelivered original keeps its own status');
+
+  // 6. While a redelivery holds the wake's dispatch lock, the job waits and nothing is sent
+  finalized.length = 0;
+  wakeUpdates.length = 0;
+  fetchCalled = false;
+  const res6 = await runBoardNotifyWorkerPass({
+    repository: makeRepo([{ id: 6, claimToken: 'tok6', attemptCount: 1, payload: jobPayload }], true, true, false, false),
+    notifyConfig,
+    now: new Date('2026-12-27T12:00:05.000Z'),
+    fetchImpl: async () => { fetchCalled = true; return new Response('{}', { status: 200 }); },
+  });
+  assert.equal(res6.requeued, 1);
+  assert.equal(fetchCalled, false);
+  assert.equal(finalized[0].state, 'pending');
+  assert.equal(finalized[0].patch.attemptCount, 1);
+  assert.equal(finalized[0].patch.reasonCode, 'WAKE_DISPATCH_LOCKED');
+  assert.equal(wakeUpdates.length, 0);
 });
 
 test('notify config: kanban_boards defaults fail-closed and rejects malformed entries', () => {

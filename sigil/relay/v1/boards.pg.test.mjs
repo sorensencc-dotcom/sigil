@@ -821,6 +821,9 @@ test('the owner redelivers a wake through the same wake rules, and a missing tar
   assert.equal(again.body.wake.status, 'sent');
   const inbox = await call('a', 'GET', `${path}/inbox?include_acked=true`);
   assert.ok(inbox.body.items.some((item) => item.wake_id === again.body.wake.wake_id));
+  // The event keeps one inbox item, now on the new wake.
+  assert.equal(inbox.body.items.filter((item) => item.card_id === refused.card.card_id).length, 1);
+  assert.equal(inbox.body.items.some((item) => item.wake_id === originalId), false);
   const { rows: original } = await pool.query(`SELECT status, reason, redelivered_from FROM board_wakes WHERE wake_id = $1`, [originalId]);
   assert.deepEqual(original[0], { status: 'refused', reason: 'not_allowlisted', redelivered_from: null });
 
@@ -841,7 +844,10 @@ test('the owner redelivers a wake through the same wake rules, and a missing tar
   const kept = (await call('op', 'GET', `${path}/wakes`)).body.wakes.find((wake) => wake.wake_id === originalId);
   assert.deepEqual({ status: kept.status, reason: kept.reason }, { status: 'refused', reason: 'not_allowlisted' });
 
-  await call('a', 'POST', `${path}/inbox/${originalId}/ack`, {});
+  // An ack that names the original wake id still finds the moved item.
+  const ackByOld = await call('a', 'POST', `${path}/inbox/${originalId}/ack`, {});
+  assert.equal(ackByOld.status, 200, JSON.stringify(ackByOld.body));
+  assert.equal(ackByOld.body.item.wake_id, again.body.wake.wake_id);
   const replayAfterAck = await call('op', 'POST', `${path}/wakes/${originalId}/redeliver`, {});
   assert.equal(replayAfterAck.status, 200, JSON.stringify(replayAfterAck.body));
   assert.equal(replayAfterAck.body.wake.wake_id, again.body.wake.wake_id);
@@ -1117,6 +1123,12 @@ test('a human lists and acks an item addressed to their other endpoint', { skip 
   assert.equal(listed.status, 200, JSON.stringify(listed.body));
   assert.equal(listed.body.items.length, 1);
   assert.equal(listed.body.items[0].target_endpoint_id, 'ep_guest');
+  // Naming one of your endpoints, this one or another, narrows the list to it.
+  assert.equal((await call('guest2', 'GET', `${path}/inbox?endpoint_id=ep_guest2`)).body.items.length, 0);
+  const sibling = await call('guest2', 'GET', `${path}/inbox?endpoint_id=ep_guest`);
+  assert.equal(sibling.status, 200, JSON.stringify(sibling.body));
+  assert.equal(sibling.body.items.length, 1);
+  assert.deepEqual(code(await call('guest2', 'GET', `${path}/inbox?endpoint_id=ep_op`)), [403, 'FORBIDDEN']);
   assert.equal(listed.body.items[0].card_id, made.card.card_id);
   const acked = await call('guest2', 'POST', `${path}/inbox/${listed.body.items[0].inbox_item_id}/ack`, {});
   assert.equal(acked.status, 200, JSON.stringify(acked.body));

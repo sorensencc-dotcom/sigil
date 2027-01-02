@@ -301,10 +301,16 @@ async function requestWakes({ client, actor, board, mayWake, now, notifyConfig =
     const wake = { wake_id: `bwake_${crypto.randomBytes(16).toString('hex')}`, target_endpoint_id: target.endpoint_id, trigger, channel, status: reason ? 'refused' : 'pending', reason };
     if (!reason && actor.kind === 'agent') { used += 1; await store.setAgentWakes(client, card.card_id, used); }
     await store.insertWake(client, { wakeId: wake.wake_id, boardId: board.board_id, cardId: card.card_id, actor, targetEndpointId: target.endpoint_id, trigger, channel, status: wake.status, reason, now, redeliveredFrom });
-    await store.insertInboxItem(client, {
-      boardId: board.board_id, cardId: card.card_id, commentId, wakeId: wake.wake_id,
-      targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
-    });
+    // A redelivery keeps the event's one inbox item and hands it to the new wake.
+    const moved = redeliveredFrom
+      ? await store.moveInboxItemToWake(client, { boardId: board.board_id, fromWakeId: redeliveredFrom, toWakeId: wake.wake_id })
+      : false;
+    if (!moved) {
+      await store.insertInboxItem(client, {
+        boardId: board.board_id, cardId: card.card_id, commentId, wakeId: wake.wake_id,
+        targetEndpointId: target.endpoint_id, actorEndpointId: actor.endpointId, reason: trigger, now,
+      });
+    }
     wakes.push(wake);
     if (!reason && (channel === 'email' || channel === 'webhook')) pendingJobs.push(wake);
   }
@@ -626,11 +632,16 @@ const HANDLERS = {
     const afterSeq = seqParam(query, 'after_seq');
     const asked = query.has('endpoint_id') ? text(query.get('endpoint_id'), 'endpoint_id', { min: 1, max: 200 }) : null;
     const owner = actor.kind === 'human' && actor.humanId === board.owner_human_id;
-    const ownHuman = actor.kind === 'human' && (asked === null || asked === actor.endpointId);
-    let targetEndpointId = ownHuman ? null : actor.endpointId;
+    // No endpoint_id: a human sees every human endpoint of theirs. Naming one of
+    // theirs, the current one or another, narrows the list to that endpoint.
+    const ownHuman = actor.kind === 'human' && asked === null;
+    const namedOwn = asked !== null && asked !== 'all' && (asked === actor.endpointId
+      || (actor.kind === 'human' && await store.isHumanEndpointOf(client, { endpointId: asked, humanId: actor.humanId })));
+    let targetEndpointId = ownHuman ? null : (namedOwn ? asked : actor.endpointId);
+    // Acks advance the caller's own position, so that is the one shown for their own items.
     let positionEndpointId = actor.endpointId;
     let matchHuman = ownHuman;
-    if (asked !== null && asked !== actor.endpointId) {
+    if (asked !== null && !namedOwn) {
       if (!owner) refuse(403, 'FORBIDDEN', 'Only the board owner can read another member\'s inbox');
       matchHuman = false;
       if (asked === 'all') targetEndpointId = null;
